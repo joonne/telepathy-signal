@@ -53,6 +53,26 @@ private Q_SLOTS:
         QCOMPARE(field(parts.at(1), "content-type").toString(), QStringLiteral("text/plain"));
         QCOMPARE(field(parts.at(1), "content").toString(), QStringLiteral("hello"));
     }
+
+    void outgoingTextComesFromThePlainTextPart()
+    {
+        Tp::MessagePart header;
+        header[QStringLiteral("x-commhistory-event-id")] = QDBusVariant(42);
+        Tp::MessagePart body;
+        body[QStringLiteral("content-type")] = QDBusVariant(QStringLiteral("text/plain"));
+        body[QStringLiteral("content")] = QDBusVariant(QStringLiteral("reply"));
+
+        QCOMPARE(outgoingText({header, body}), std::optional<QString>(QStringLiteral("reply")));
+    }
+
+    void outgoingWithoutPlainTextHasNoText()
+    {
+        Tp::MessagePart header;
+        Tp::MessagePart image;
+        image[QStringLiteral("content-type")] = QDBusVariant(QStringLiteral("image/jpeg"));
+
+        QCOMPARE(outgoingText({header, image}), std::optional<QString>());
+    }
 };
 
 QTEST_GUILESS_MAIN(TestMessageParts)

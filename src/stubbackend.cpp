@@ -10,3 +10,7 @@ void StubBackend::start()
 void StubBackend::stop()
 {
 }
+
+void StubBackend::send(const OutgoingMessage &)
+{
+}

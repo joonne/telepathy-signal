@@ -59,7 +59,9 @@ SignalConnection::SignalConnection(const QDBusConnection &dbusConnection, const 
     , m_account(account)
     , m_backend(std::move(backend))
 {
-    plugInterface(Tp::BaseConnectionRequestsInterface::create(this));
+    auto requests = Tp::BaseConnectionRequestsInterface::create(this);
+    requests->requestableChannelClasses = {TextChannel::requestableClass()};
+    plugInterface(requests);
     auto contacts = Tp::BaseConnectionContactsInterface::create();
     contacts->setGetContactAttributesCallback(
         Tp::memFun(this, &SignalConnection::contactAttributes));
@@ -72,10 +74,12 @@ SignalConnection::SignalConnection(const QDBusConnection &dbusConnection, const 
     setConnectCallback(Tp::memFun(this, &SignalConnection::doConnect));
     setCreateChannelCallback(Tp::memFun(this, &SignalConnection::channelFor));
     setInspectHandlesCallback(Tp::memFun(this, &SignalConnection::inspectHandles));
+    setRequestHandlesCallback(Tp::memFun(this, &SignalConnection::requestHandles));
     connect(m_backend.get(), &Backend::connected, this, &SignalConnection::onBackendConnected);
     connect(m_backend.get(), &Backend::failed, this, &SignalConnection::onBackendFailed);
     connect(m_backend.get(), &Backend::messageReceived, this,
             &SignalConnection::onMessageReceived);
+    connect(m_backend.get(), &Backend::sendFailed, this, &SignalConnection::onSendFailed);
     // BaseConnection emits disconnected() for the D-Bus Disconnect method.
     connect(this, &Tp::BaseConnection::disconnected, this,
             &SignalConnection::onDisconnectRequested);
@@ -150,26 +154,21 @@ void SignalConnection::onMessageReceived(const IncomingMessage &message)
     if (m_delivered.contains(key))
         return;
     const uint sender = m_handles.ensure(message.sender);
-    const QVariantMap request{
-        {channelKey("ChannelType"), TP_QT_IFACE_CHANNEL_TYPE_TEXT},
-        {channelKey("TargetHandleType"), uint(Tp::HandleTypeContact)},
-        {channelKey("TargetHandle"), sender},
-        {channelKey("InitiatorHandle"), sender},
-    };
-    bool yours = false;
-    Tp::DBusError error;
-    const Tp::BaseChannelPtr channel = ensureChannel(request, yours, false, &error);
-    if (channel.isNull())
+    TextChannel *channel = channelWith(sender);
+    if (!channel)
         return;
-    static_cast<TextChannel *>(channel.data())
-        ->receive(incomingParts(message, sender, QDateTime::currentDateTimeUtc()));
+    channel->receive(incomingParts(message, sender, QDateTime::currentDateTimeUtc()));
     m_delivered.insert(key);
 }
 
 Tp::BaseChannelPtr SignalConnection::channelFor(const QVariantMap &request, Tp::DBusError *error)
 {
-    const uint target =
-        request.value(channelKey("TargetHandle")).toUInt();
+    // tp-qt passes a request by TargetID on unchanged.
+    const uint target = request.contains(channelKey("TargetHandle"))
+        ? request.value(channelKey("TargetHandle")).toUInt()
+        : requestHandles(Tp::HandleTypeContact,
+                         {request.value(channelKey("TargetID")).toString()}, error)
+              .value(0);
     const QString targetID = m_handles.id(target);
     if (targetID.isEmpty()) {
         error->set(TP_QT_ERROR_INVALID_HANDLE, QStringLiteral("Unknown contact handle"));
@@ -178,7 +177,9 @@ Tp::BaseChannelPtr SignalConnection::channelFor(const QVariantMap &request, Tp::
     const uint initiator =
         request.value(channelKey("InitiatorHandle"), selfHandle())
             .toUInt();
-    return Tp::BaseChannelPtr(new TextChannel(this, target, targetID, initiator, idFor(initiator)));
+    return Tp::BaseChannelPtr(new TextChannel(
+        this, target, targetID, initiator, idFor(initiator),
+        [this, targetID](const QString &text) { return send(targetID, text); }));
 }
 
 QString SignalConnection::idFor(uint handle) const
@@ -199,4 +200,76 @@ QStringList SignalConnection::inspectHandles(uint handleType, const Tp::UIntList
         ids << id;
     }
     return ids;
+}
+
+Tp::UIntList SignalConnection::requestHandles(uint handleType, const QStringList &ids,
+                                              Tp::DBusError *error)
+{
+    Tp::UIntList handles;
+    for (const QString &id : ids) {
+        const std::optional<QString> aci =
+            handleType == Tp::HandleTypeContact ? parseAci(id) : std::nullopt;
+        if (!aci) {
+            error->set(TP_QT_ERROR_INVALID_HANDLE, QStringLiteral("Not a Signal contact ID"));
+            return Tp::UIntList();
+        }
+        handles << m_handles.ensure(*aci);
+    }
+    return handles;
+}
+
+// tp-qt compares a requested TargetID as given; peers are matched by their
+// canonical ACI.
+bool SignalConnection::matchChannel(const Tp::BaseChannelPtr &channel,
+                                    const QVariantMap &request, Tp::DBusError *error)
+{
+    if (request.contains(channelKey("TargetHandle")) || !request.contains(channelKey("TargetID")))
+        return Tp::BaseConnection::matchChannel(channel, request, error);
+    const std::optional<QString> aci = parseAci(request.value(channelKey("TargetID")).toString());
+    if (!aci)
+        return false;
+    QVariantMap canonical = request;
+    canonical[channelKey("TargetID")] = *aci;
+    return Tp::BaseConnection::matchChannel(channel, canonical, error);
+}
+
+QString SignalConnection::send(const QString &recipient, const QString &text)
+{
+    // The timestamp identifies the message to Signal, so keep it unique.
+    m_lastSentAt = qMax(quint64(QDateTime::currentMSecsSinceEpoch()), m_lastSentAt + 1);
+    OutgoingMessage message;
+    message.recipient = recipient;
+    message.sentAt = m_lastSentAt;
+    message.text = text;
+    m_backend->send(message);
+    return messageToken(recipient, message.sentAt);
+}
+
+void SignalConnection::onSendFailed(const QString &recipient, quint64 sentAt,
+                                    Backend::SendFailure failure)
+{
+    const uint peer = m_handles.ensure(recipient);
+    TextChannel *channel = channelWith(peer);
+    if (!channel)
+        return;
+    const Tp::DeliveryStatus status = failure == Backend::SendFailure::Permanent
+        ? Tp::DeliveryStatusPermanentlyFailed
+        : Tp::DeliveryStatusTemporarilyFailed;
+    channel->receive(deliveryReport(messageToken(recipient, sentAt), peer, recipient, status));
+}
+
+// The peer's channel, announced as an incoming one if it is not open.
+TextChannel *SignalConnection::channelWith(uint peer)
+{
+    const QVariantMap request{
+        {channelKey("ChannelType"), TP_QT_IFACE_CHANNEL_TYPE_TEXT},
+        {channelKey("TargetHandleType"), uint(Tp::HandleTypeContact)},
+        {channelKey("TargetHandle"), peer},
+        {channelKey("InitiatorHandle"), peer},
+    };
+    bool yours = false;
+    Tp::DBusError error;
+    const Tp::BaseChannelPtr channel = ensureChannel(request, yours, false, &error);
+    // Every channel of this connection comes from channelFor().
+    return static_cast<TextChannel *>(channel.data());
 }

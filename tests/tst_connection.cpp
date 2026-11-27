@@ -20,9 +20,11 @@ class FakeBackend : public Backend
 public:
     void start() override { ++starts; }
     void stop() override { ++stops; }
+    void send(const OutgoingMessage &message) override { sent << message; }
 
     int starts = 0;
     int stops = 0;
+    QList<OutgoingMessage> sent;
 };
 
 // Records the connection's StatusChanged D-Bus signals.
@@ -49,6 +51,26 @@ public Q_SLOTS:
     void newChannels(const QDBusMessage &message)
     {
         channels << qdbus_cast<Tp::ChannelDetailsList>(message.arguments().value(0));
+    }
+};
+
+// Records a channel's Messages.MessageSent and MessageReceived D-Bus signals.
+class MessageRecorder : public QObject
+{
+    Q_OBJECT
+
+public:
+    QStringList sentTokens;
+    Tp::MessagePartListList received;
+
+public Q_SLOTS:
+    void messageSent(const QDBusMessage &message)
+    {
+        sentTokens << message.arguments().value(2).toString();
+    }
+    void messageReceived(const QDBusMessage &message)
+    {
+        received << qdbus_cast<Tp::MessagePartList>(message.arguments().value(0));
     }
 };
 
@@ -341,11 +363,186 @@ private Q_SLOTS:
                  QVariant(Alice));
     }
 
+    void offersOneToOneTextChannels()
+    {
+        QDBusMessage get = QDBusMessage::createMethodCall(
+            m_connection->busName(), m_connection->objectPath(),
+            QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("Get"));
+        get << TP_QT_IFACE_CONNECTION_INTERFACE_REQUESTS
+            << QStringLiteral("RequestableChannelClasses");
+        const QDBusMessage reply = m_bus->connection().call(get);
+        const auto classes = qdbus_cast<Tp::RequestableChannelClassList>(
+            reply.arguments().value(0).value<QDBusVariant>().variant().value<QDBusArgument>());
+
+        QCOMPARE(classes.size(), 1);
+        QCOMPARE(classes.first().fixedProperties.value(channelKey("ChannelType")).toString(),
+                 TP_QT_IFACE_CHANNEL_TYPE_TEXT);
+        QCOMPARE(classes.first().fixedProperties.value(channelKey("TargetHandleType")).toUInt(),
+                 uint(Tp::HandleTypeContact));
+        QVERIFY(classes.first().allowedProperties.contains(channelKey("TargetID")));
+    }
+
+    void ensureChannelOpensAChatWithANewPeer()
+    {
+        connectAndGoOnline();
+
+        const QDBusMessage reply = ensureTextChannel(Alice);
+
+        QCOMPARE(reply.errorName(), QString());
+        QCOMPARE(reply.type(), QDBusMessage::ReplyMessage);
+        QCOMPARE(reply.arguments().value(0).toBool(), true);
+        const QVariantMap properties = qdbus_cast<QVariantMap>(reply.arguments().value(2));
+        QCOMPARE(properties.value(channelKey("TargetID")).toString(), Alice);
+        QCOMPARE(properties.value(channelKey("Requested")).toBool(), true);
+        QCOMPARE(properties.value(channelKey("InitiatorID")).toString(), Account);
+    }
+
+    void ensureChannelReturnsTheChannelOfIncomingMessages()
+    {
+        connectAndGoOnline();
+        ChannelRecorder recorder;
+        QVERIFY(recordNewChannels(&recorder));
+        Q_EMIT m_backend->messageReceived(messageFrom(Alice, 1764250000123, QStringLiteral("hi")));
+        QTRY_COMPARE(recorder.channels.size(), 1);
+
+        const QDBusMessage reply = ensureTextChannel(Alice.toUpper());
+
+        QCOMPARE(reply.errorName(), QString());
+        QCOMPARE(reply.arguments().value(0).toBool(), false);
+        QCOMPARE(reply.arguments().value(1).value<QDBusObjectPath>(),
+                 recorder.channels.first().channel);
+    }
+
+    void ensureChannelRefusesWhatIsNotAnAci()
+    {
+        connectAndGoOnline();
+
+        const QDBusMessage reply = ensureTextChannel(QStringLiteral("+358401234567"));
+
+        QCOMPARE(reply.errorName(), TP_QT_ERROR_INVALID_HANDLE);
+    }
+
+    void sendMessageHandsTheTextToTheBackend()
+    {
+        connectAndGoOnline();
+        const QDBusObjectPath channel =
+            ensureTextChannel(Alice).arguments().value(1).value<QDBusObjectPath>();
+
+        const QDBusMessage reply = sendText(channel, QStringLiteral("reply"));
+
+        QCOMPARE(reply.errorName(), QString());
+        QCOMPARE(m_backend->sent.size(), 1);
+        const OutgoingMessage sent = m_backend->sent.first();
+        QCOMPARE(sent.recipient, Alice);
+        QCOMPARE(sent.text, QStringLiteral("reply"));
+        QVERIFY(sent.sentAt > 0);
+        QCOMPARE(reply.arguments().value(0).toString(),
+                 Alice + QLatin1Char('/') + QString::number(sent.sentAt));
+    }
+
+    // commhistoryd stores anything but MessageSent as a second outbound event.
+    void successfulSendEmitsOnlyMessageSent()
+    {
+        connectAndGoOnline();
+        const QDBusObjectPath channel =
+            ensureTextChannel(Alice).arguments().value(1).value<QDBusObjectPath>();
+        MessageRecorder recorder;
+        QVERIFY(recordMessages(channel, &recorder));
+
+        const QString token = sendText(channel, QStringLiteral("reply")).arguments().value(0).toString();
+
+        QTRY_COMPARE(recorder.sentTokens, QStringList{token});
+        QTest::qWait(100);
+        QCOMPARE(recorder.received.size(), 0);
+        QCOMPARE(pendingMessages(channel).size(), 0);
+    }
+
+    void failedSendIsReportedTruthfully_data()
+    {
+        QTest::addColumn<Backend::SendFailure>("failure");
+        QTest::addColumn<uint>("status");
+        QTest::newRow("temporary")
+            << Backend::SendFailure::Temporary << uint(Tp::DeliveryStatusTemporarilyFailed);
+        QTest::newRow("permanent")
+            << Backend::SendFailure::Permanent << uint(Tp::DeliveryStatusPermanentlyFailed);
+    }
+
+    void failedSendIsReportedTruthfully()
+    {
+        QFETCH(Backend::SendFailure, failure);
+        QFETCH(uint, status);
+        connectAndGoOnline();
+        const QDBusObjectPath channel =
+            ensureTextChannel(Alice).arguments().value(1).value<QDBusObjectPath>();
+        MessageRecorder recorder;
+        QVERIFY(recordMessages(channel, &recorder));
+        const QString token = sendText(channel, QStringLiteral("reply")).arguments().value(0).toString();
+        const OutgoingMessage sent = m_backend->sent.first();
+
+        Q_EMIT m_backend->sendFailed(sent.recipient, sent.sentAt, failure);
+
+        QTRY_COMPARE(recorder.received.size(), 1);
+        const Tp::MessagePart header = recorder.received.first().value(0);
+        QCOMPARE(header.value(QStringLiteral("message-type")).variant().toUInt(),
+                 uint(Tp::ChannelTextMessageTypeDeliveryReport));
+        QCOMPARE(header.value(QStringLiteral("delivery-status")).variant().toUInt(), status);
+        QCOMPARE(header.value(QStringLiteral("delivery-token")).variant().toString(), token);
+        QVERIFY(!header.contains(QStringLiteral("delivery-echo")));
+    }
+
 private:
+    bool recordMessages(const QDBusObjectPath &channel, MessageRecorder *recorder)
+    {
+        const QString service = m_connection->busName();
+        return m_bus->connection().connect(service, channel.path(),
+                                           TP_QT_IFACE_CHANNEL_INTERFACE_MESSAGES,
+                                           QStringLiteral("MessageSent"), recorder,
+                                           SLOT(messageSent(QDBusMessage)))
+            && m_bus->connection().connect(service, channel.path(),
+                                           TP_QT_IFACE_CHANNEL_INTERFACE_MESSAGES,
+                                           QStringLiteral("MessageReceived"), recorder,
+                                           SLOT(messageReceived(QDBusMessage)));
+    }
+
+    QDBusMessage sendText(const QDBusObjectPath &channel, const QString &text)
+    {
+        Tp::MessagePart header;
+        header[QStringLiteral("x-commhistory-event-id")] = QDBusVariant(42);
+        Tp::MessagePart body;
+        body[QStringLiteral("content-type")] = QDBusVariant(QStringLiteral("text/plain"));
+        body[QStringLiteral("content")] = QDBusVariant(text);
+        QDBusMessage send = QDBusMessage::createMethodCall(
+            m_connection->busName(), channel.path(), TP_QT_IFACE_CHANNEL_INTERFACE_MESSAGES,
+            QStringLiteral("SendMessage"));
+        send << QVariant::fromValue(Tp::MessagePartList{header, body}) << 0u;
+        return m_bus->connection().call(send);
+    }
+
+    QDBusMessage ensureTextChannel(const QString &targetID)
+    {
+        const QVariantMap request{
+            {channelKey("ChannelType"), TP_QT_IFACE_CHANNEL_TYPE_TEXT},
+            {channelKey("TargetHandleType"), uint(Tp::HandleTypeContact)},
+            {channelKey("TargetID"), targetID},
+        };
+        return call(TP_QT_IFACE_CONNECTION_INTERFACE_REQUESTS, QStringLiteral("EnsureChannel"),
+                    {request});
+    }
+
+    static QString channelKey(const char *property)
+    {
+        return TP_QT_IFACE_CHANNEL + QLatin1Char('.') + QLatin1String(property);
+    }
+
     Tp::MessagePartListList pendingMessages(const Tp::ChannelDetails &channel)
     {
+        return pendingMessages(channel.channel);
+    }
+
+    Tp::MessagePartListList pendingMessages(const QDBusObjectPath &channel)
+    {
         QDBusMessage call = QDBusMessage::createMethodCall(
-            m_connection->busName(), channel.channel.path(),
+            m_connection->busName(), channel.path(),
             QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("Get"));
         call << TP_QT_IFACE_CHANNEL_INTERFACE_MESSAGES << QStringLiteral("PendingMessages");
         const QDBusMessage reply = m_bus->connection().call(call);

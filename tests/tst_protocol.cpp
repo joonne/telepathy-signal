@@ -3,9 +3,11 @@
 #include <TelepathyQt/BaseConnection>
 #include <TelepathyQt/BaseProtocol>
 #include <TelepathyQt/ProtocolParameterList>
+#include <TelepathyQt/RequestableChannelClassSpec>
 #include <TelepathyQt/Types>
 
 #include "protocol.h"
+#include "textchannel.h"
 
 namespace {
 
@@ -15,6 +17,31 @@ Tp::SharedPtr<SignalProtocol> makeProtocol()
         QDBusConnection::sessionBus(), QStringLiteral("signal"), [](const QString &) {
             return std::unique_ptr<Backend>();
         }));
+}
+
+using KeyFile = QHash<QString, QHash<QString, QString>>;
+
+// The manager file is a GKeyFile, which QSettings misreads (';' starts a
+// comment there): group -> key -> raw value.
+KeyFile readKeyFile(const QString &path)
+{
+    QFile file(path);
+    file.open(QIODevice::ReadOnly | QIODevice::Text);
+    KeyFile groups;
+    QString group;
+    for (const QString &line : QString::fromUtf8(file.readAll()).split(QLatin1Char('\n'))) {
+        if (line.startsWith(QLatin1Char('[')) && line.endsWith(QLatin1Char(']')))
+            group = line.mid(1, line.size() - 2);
+        else if (line.contains(QLatin1Char('=')) && !line.startsWith(QLatin1Char('#')))
+            groups[group].insert(line.section(QLatin1Char('='), 0, 0).trimmed(),
+                                 line.section(QLatin1Char('='), 1).trimmed());
+    }
+    return groups;
+}
+
+QStringList keyFileList(const QString &value)
+{
+    return value.split(QLatin1Char(';'), QString::SkipEmptyParts);
 }
 
 } // namespace
@@ -68,8 +95,8 @@ private Q_SLOTS:
     // Mission Control reads the .manager file, not the running process.
     void managerFileDeclaresTheProtocolParameters()
     {
-        QSettings manager(QStringLiteral(MANAGER_FILE), QSettings::IniFormat);
-        manager.beginGroup(QStringLiteral("Protocol signal"));
+        const QHash<QString, QString> protocol =
+            readKeyFile(QStringLiteral(MANAGER_FILE)).value(QStringLiteral("Protocol signal"));
         QStringList declared;
         for (const Tp::ProtocolParameter &parameter : makeProtocol()->parameters()) {
             declared << QStringLiteral("param-%1=%2%3")
@@ -78,12 +105,32 @@ private Q_SLOTS:
         }
 
         QStringList listed;
-        for (const QString &key : manager.childKeys()) {
-            if (key.startsWith(QLatin1String("param-")))
-                listed << key + QLatin1Char('=') + manager.value(key).toString();
+        for (auto entry = protocol.constBegin(); entry != protocol.constEnd(); ++entry) {
+            if (entry.key().startsWith(QLatin1String("param-")))
+                listed << entry.key() + QLatin1Char('=') + entry.value();
         }
 
         QCOMPARE(listed, declared);
+    }
+
+    void protocolAndManagerFileOfferOneToOneTextChannels()
+    {
+        const Tp::RequestableChannelClassSpecList classes =
+            makeProtocol()->requestableChannelClasses();
+        QCOMPARE(classes.size(), 1);
+        QCOMPARE(classes.first().bareClass(), TextChannel::requestableClass());
+
+        const KeyFile manager = readKeyFile(QStringLiteral(MANAGER_FILE));
+        QCOMPARE(keyFileList(manager.value(QStringLiteral("Protocol signal"))
+                                 .value(QStringLiteral("RequestableChannelClasses"))),
+                 QStringList{QStringLiteral("text-1on1")});
+        const QHash<QString, QString> textChat = manager.value(QStringLiteral("text-1on1"));
+        QCOMPARE(textChat.value(TP_QT_IFACE_CHANNEL + QLatin1String(".ChannelType s")),
+                 TP_QT_IFACE_CHANNEL_TYPE_TEXT);
+        QCOMPARE(textChat.value(TP_QT_IFACE_CHANNEL + QLatin1String(".TargetHandleType u")),
+                 QStringLiteral("1"));
+        QCOMPARE(keyFileList(textChat.value(QStringLiteral("allowed"))),
+                 classes.first().allowedProperties());
     }
 };
 

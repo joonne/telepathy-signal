@@ -13,4 +13,5 @@ public:
 
     void start() override;
     void stop() override;
+    void send(const OutgoingMessage &message) override;
 };

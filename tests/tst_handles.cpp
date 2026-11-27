@@ -37,6 +37,27 @@ private Q_SLOTS:
         QCOMPARE(handles.id(alice + 100), QString());
     }
 
+    void parsesAnAciCaseInsensitively()
+    {
+        QCOMPARE(parseAci(Alice.toUpper()), std::optional<QString>(Alice));
+    }
+
+    void refusesWhatIsNotAnAci_data()
+    {
+        QTest::addColumn<QString>("id");
+        QTest::newRow("empty") << QString();
+        QTest::newRow("phone number") << QStringLiteral("+358401234567");
+        QTest::newRow("braced") << QLatin1Char('{') + Alice + QLatin1Char('}');
+        QTest::newRow("truncated") << Alice.left(30);
+    }
+
+    void refusesWhatIsNotAnAci()
+    {
+        QFETCH(QString, id);
+
+        QCOMPARE(parseAci(id), std::optional<QString>());
+    }
+
     void neverHandsOutTheSelfHandle()
     {
         Handles handles;

@@ -1,10 +1,12 @@
 #include "protocol.h"
 
 #include "connection.h"
+#include "textchannel.h"
 
 #include <QRegularExpression>
 #include <TelepathyQt/BaseConnection>
 #include <TelepathyQt/ProtocolParameterList>
+#include <TelepathyQt/RequestableChannelClassSpec>
 
 #include <optional>
 
@@ -32,6 +34,9 @@ SignalProtocol::SignalProtocol(const QDBusConnection &dbusConnection, const QStr
     setParameters(Tp::ProtocolParameterList()
                   << Tp::ProtocolParameter(AccountParameter, QStringLiteral("s"),
                                            Tp::ConnMgrParamFlagRequired));
+    setRequestableChannelClasses(
+        Tp::RequestableChannelClassSpecList{Tp::RequestableChannelClassSpec(
+            TextChannel::requestableClass())});
     setCreateConnectionCallback(Tp::memFun(this, &SignalProtocol::connectionFor));
 }
 

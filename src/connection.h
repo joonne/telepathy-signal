@@ -10,6 +10,8 @@
 #include "backend.h"
 #include "handles.h"
 
+class TextChannel;
+
 class SignalConnection : public Tp::BaseConnection
 {
     Q_OBJECT
@@ -20,15 +22,23 @@ public:
                      const QString &account, std::unique_ptr<Backend> backend);
     ~SignalConnection() override;
 
+protected:
+    bool matchChannel(const Tp::BaseChannelPtr &channel, const QVariantMap &request,
+                      Tp::DBusError *error) override;
+
 private:
     void doConnect(Tp::DBusError *error);
     void onBackendConnected();
     void onBackendFailed(Backend::Failure failure);
     void onDisconnectRequested();
     void onMessageReceived(const IncomingMessage &message);
+    void onSendFailed(const QString &recipient, quint64 sentAt, Backend::SendFailure failure);
+    TextChannel *channelWith(uint peer);
     Tp::BaseChannelPtr channelFor(const QVariantMap &request, Tp::DBusError *error);
     QStringList inspectHandles(uint handleType, const Tp::UIntList &handles, Tp::DBusError *error);
+    Tp::UIntList requestHandles(uint handleType, const QStringList &ids, Tp::DBusError *error);
     QString idFor(uint handle) const;
+    QString send(const QString &recipient, const QString &text);
     uint setPresence(const QString &status, const QString &message, Tp::DBusError *error);
     Tp::ContactAttributesMap contactAttributes(const Tp::UIntList &handles,
                                                const QStringList &interfaces, Tp::DBusError *error);
@@ -41,4 +51,5 @@ private:
     // Signal identifies a message by its sender and timestamp. Presage does not
     // replay acknowledged messages, so remembering this connection's is enough.
     QSet<QPair<QString, quint64>> m_delivered;
+    quint64 m_lastSentAt = 0;
 };
