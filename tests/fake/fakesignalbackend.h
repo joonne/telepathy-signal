@@ -1,0 +1,29 @@
+#pragma once
+
+#include <signal_backend.h>
+
+#include <string>
+#include <vector>
+
+struct FakeSent
+{
+    std::string recipient;
+    uint64_t sentAt;
+    std::string text;
+};
+
+// Stands in for the Rust implementation of signal_backend.h.
+struct SignalBackend
+{
+    std::string account;
+    SignalBackendCallbacks callbacks;
+    int starts = 0;
+    int stops = 0;
+    std::vector<FakeSent> sent;
+};
+
+namespace fake {
+// The most recently created back end, or null once it is freed.
+SignalBackend *current();
+int freed();
+}

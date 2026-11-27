@@ -1,0 +1,48 @@
+#pragma once
+
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// One Signal account's connection, implemented in Rust on top of Presage.
+typedef struct SignalBackend SignalBackend;
+
+// Values of SignalBackendCallbacks.failed.
+enum {
+    SIGNAL_FAILURE_NOT_REGISTERED = 0,
+    SIGNAL_FAILURE_UNREACHABLE = 1,
+};
+
+// Values of SignalBackendCallbacks.send_failed.
+enum {
+    SIGNAL_SEND_TEMPORARY = 0,
+    SIGNAL_SEND_PERMANENT = 1,
+};
+
+// Called from any thread until signal_backend_free() returns. Strings are
+// UTF-8 and valid only during the call. sender and recipient are ACIs;
+// timestamps are milliseconds since the epoch; expire_timer is in seconds.
+typedef struct {
+    void *context;
+    void (*connected)(void *context);
+    void (*failed)(void *context, int32_t failure);
+    void (*message_received)(void *context, const char *sender, uint64_t sent_at,
+                             const char *text, uint32_t expire_timer);
+    void (*send_failed)(void *context, const char *recipient, uint64_t sent_at,
+                        int32_t failure);
+} SignalBackendCallbacks;
+
+// account is the registered phone number in E.164 form.
+SignalBackend *signal_backend_new(const char *account, SignalBackendCallbacks callbacks);
+void signal_backend_start(SignalBackend *backend);
+void signal_backend_stop(SignalBackend *backend);
+void signal_backend_send(SignalBackend *backend, const char *recipient, uint64_t sent_at,
+                         const char *text);
+// No callback runs after this returns.
+void signal_backend_free(SignalBackend *backend);
+
+#ifdef __cplusplus
+}
+#endif

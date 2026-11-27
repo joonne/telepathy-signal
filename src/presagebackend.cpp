@@ -1,0 +1,93 @@
+#include "presagebackend.h"
+
+#include "handles.h"
+
+namespace {
+
+PresageBackend *backendFor(void *context)
+{
+    return static_cast<PresageBackend *>(context);
+}
+
+void onConnected(void *context)
+{
+    Q_EMIT backendFor(context)->connected();
+}
+
+// Any code but a missing registration ends the connection as unreachable.
+Backend::Failure failureFrom(int32_t code)
+{
+    return code == SIGNAL_FAILURE_NOT_REGISTERED ? Backend::Failure::NotRegistered
+                                                 : Backend::Failure::Unreachable;
+}
+
+void onFailed(void *context, int32_t code)
+{
+    Q_EMIT backendFor(context)->failed(failureFrom(code));
+}
+
+void onMessageReceived(void *context, const char *sender, uint64_t sentAt, const char *text,
+                       uint32_t expireTimer)
+{
+    const std::optional<QString> aci = parseAci(QString::fromUtf8(sender));
+    if (!aci)
+        return;
+    IncomingMessage message;
+    message.sender = *aci;
+    message.sentAt = sentAt;
+    message.text = QString::fromUtf8(text);
+    message.expireTimer = expireTimer;
+    Q_EMIT backendFor(context)->messageReceived(message);
+}
+
+// Any code but a temporary failure is final.
+Backend::SendFailure sendFailureFrom(int32_t code)
+{
+    return code == SIGNAL_SEND_TEMPORARY ? Backend::SendFailure::Temporary
+                                         : Backend::SendFailure::Permanent;
+}
+
+void onSendFailed(void *context, const char *recipient, uint64_t sentAt, int32_t code)
+{
+    const std::optional<QString> aci = parseAci(QString::fromUtf8(recipient));
+    if (!aci)
+        return;
+    Q_EMIT backendFor(context)->sendFailed(*aci, sentAt, sendFailureFrom(code));
+}
+
+SignalBackendCallbacks callbacksFor(PresageBackend *backend)
+{
+    return {backend, onConnected, onFailed, onMessageReceived, onSendFailed};
+}
+
+} // namespace
+
+PresageBackend::PresageBackend(const QString &account)
+    : m_backend(signal_backend_new(account.toUtf8().constData(), callbacksFor(this)))
+{
+    // Callbacks emit on a Presage thread; receivers here get them queued.
+    qRegisterMetaType<IncomingMessage>();
+    qRegisterMetaType<Backend::Failure>();
+    qRegisterMetaType<Backend::SendFailure>();
+}
+
+PresageBackend::~PresageBackend()
+{
+    signal_backend_free(m_backend);
+}
+
+void PresageBackend::start()
+{
+    signal_backend_start(m_backend);
+}
+
+void PresageBackend::stop()
+{
+    signal_backend_stop(m_backend);
+}
+
+void PresageBackend::send(const OutgoingMessage &message)
+{
+    signal_backend_send(m_backend, message.recipient.toUtf8().constData(), message.sentAt,
+                        message.text.toUtf8().constData());
+}

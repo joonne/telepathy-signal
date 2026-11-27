@@ -21,6 +21,14 @@ add_library(signal-cm STATIC
 target_include_directories(signal-cm PUBLIC src)
 target_link_libraries(signal-cm PUBLIC Qt5::Core Qt5::DBus PkgConfig::TP)
 
+# Adapts the C interface of the Presage back end; the implementation is
+# linked in separately (a fake in tests).
+add_library(signal-presage STATIC
+    src/presagebackend.cpp
+    src/signal_backend.h
+)
+target_link_libraries(signal-presage PUBLIC signal-cm)
+
 add_executable(telepathy-signal src/main.cpp)
 target_link_libraries(telepathy-signal PRIVATE signal-cm)
 
@@ -38,3 +46,7 @@ foreach(test protocol connection stubbackend handles messageparts)
         MANAGER_FILE="${CMAKE_CURRENT_SOURCE_DIR}/data/signal.manager")
     add_test(NAME ${test} COMMAND tst_${test})
 endforeach()
+
+add_executable(tst_presagebackend tests/tst_presagebackend.cpp tests/fake/fakesignalbackend.cpp)
+target_link_libraries(tst_presagebackend PRIVATE signal-presage Qt5::Test)
+add_test(NAME presagebackend COMMAND tst_presagebackend)

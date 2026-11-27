@@ -1,0 +1,46 @@
+#include "fakesignalbackend.h"
+
+namespace {
+SignalBackend *s_current = nullptr;
+int s_freed = 0;
+}
+
+SignalBackend *fake::current()
+{
+    return s_current;
+}
+
+int fake::freed()
+{
+    return s_freed;
+}
+
+SignalBackend *signal_backend_new(const char *account, SignalBackendCallbacks callbacks)
+{
+    s_current = new SignalBackend{account, callbacks};
+    return s_current;
+}
+
+void signal_backend_start(SignalBackend *backend)
+{
+    ++backend->starts;
+}
+
+void signal_backend_stop(SignalBackend *backend)
+{
+    ++backend->stops;
+}
+
+void signal_backend_send(SignalBackend *backend, const char *recipient, uint64_t sent_at,
+                         const char *text)
+{
+    backend->sent.push_back({recipient, sent_at, text});
+}
+
+void signal_backend_free(SignalBackend *backend)
+{
+    if (backend == s_current)
+        s_current = nullptr;
+    ++s_freed;
+    delete backend;
+}

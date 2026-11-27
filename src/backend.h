@@ -55,6 +55,7 @@ Q_SIGNALS:
     void sendFailed(const QString &recipient, quint64 sentAt, Backend::SendFailure failure);
 };
 
+Q_DECLARE_METATYPE(IncomingMessage)
 Q_DECLARE_METATYPE(Backend::Failure)
 Q_DECLARE_METATYPE(Backend::SendFailure)
 

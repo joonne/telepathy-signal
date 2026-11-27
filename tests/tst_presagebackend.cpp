@@ -1,0 +1,196 @@
+#include <QtTest>
+
+#include <thread>
+
+#include "fake/fakesignalbackend.h"
+#include "presagebackend.h"
+
+class TestPresageBackend : public QObject
+{
+    Q_OBJECT
+
+private Q_SLOTS:
+    void opensTheAccount()
+    {
+        PresageBackend backend(QStringLiteral("+358401234567"));
+
+        QCOMPARE(fake::current()->account, std::string("+358401234567"));
+    }
+
+    void startsTheSignalBackend()
+    {
+        PresageBackend backend(QStringLiteral("+358401234567"));
+
+        backend.start();
+
+        QCOMPARE(fake::current()->starts, 1);
+    }
+
+    void stopsTheSignalBackend()
+    {
+        PresageBackend backend(QStringLiteral("+358401234567"));
+
+        backend.stop();
+
+        QCOMPARE(fake::current()->stops, 1);
+    }
+
+    void sendsThroughTheSignalBackend()
+    {
+        PresageBackend backend(QStringLiteral("+358401234567"));
+        OutgoingMessage message;
+        message.recipient = QStringLiteral("0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a");
+        message.sentAt = 1700000000123;
+        message.text = QStringLiteral("Hyvää päivää");
+
+        backend.send(message);
+
+        QCOMPARE(fake::current()->sent.size(), size_t(1));
+        const FakeSent &sent = fake::current()->sent.front();
+        QCOMPARE(sent.recipient, std::string("0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a"));
+        QCOMPARE(sent.sentAt, uint64_t(1700000000123));
+        QCOMPARE(QString::fromStdString(sent.text), QStringLiteral("Hyvää päivää"));
+    }
+
+    void freesTheSignalBackend()
+    {
+        const int freed = fake::freed();
+        {
+            PresageBackend backend(QStringLiteral("+358401234567"));
+        }
+
+        QCOMPARE(fake::freed(), freed + 1);
+    }
+
+    void reportsConnected()
+    {
+        PresageBackend backend(QStringLiteral("+358401234567"));
+        QSignalSpy connected(&backend, &Backend::connected);
+        const SignalBackendCallbacks callbacks = fake::current()->callbacks;
+
+        callbacks.connected(callbacks.context);
+
+        QTRY_COMPARE(connected.count(), 1);
+    }
+
+    void reportsFailures_data()
+    {
+        QTest::addColumn<int>("code");
+        QTest::addColumn<Backend::Failure>("failure");
+        QTest::newRow("not registered")
+            << int(SIGNAL_FAILURE_NOT_REGISTERED) << Backend::Failure::NotRegistered;
+        QTest::newRow("unreachable")
+            << int(SIGNAL_FAILURE_UNREACHABLE) << Backend::Failure::Unreachable;
+        // The connection must still end when the codes drift apart.
+        QTest::newRow("unknown") << 99 << Backend::Failure::Unreachable;
+    }
+
+    void reportsFailures()
+    {
+        QFETCH(int, code);
+        QFETCH(Backend::Failure, failure);
+        PresageBackend backend(QStringLiteral("+358401234567"));
+        QList<Backend::Failure> failures;
+        connect(&backend, &Backend::failed, this,
+                [&failures](Backend::Failure f) { failures << f; });
+        const SignalBackendCallbacks callbacks = fake::current()->callbacks;
+
+        callbacks.failed(callbacks.context, code);
+
+        QTRY_COMPARE(failures, QList<Backend::Failure>{failure});
+    }
+
+    void deliversMessages()
+    {
+        PresageBackend backend(QStringLiteral("+358401234567"));
+        QList<IncomingMessage> messages;
+        connect(&backend, &Backend::messageReceived, this,
+                [&messages](const IncomingMessage &m) { messages << m; });
+        const SignalBackendCallbacks callbacks = fake::current()->callbacks;
+
+        callbacks.message_received(callbacks.context, "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a",
+                                   1700000000123, u8"Hyvää päivää", 3600);
+
+        QTRY_COMPARE(messages.size(), 1);
+        QCOMPARE(messages[0].sender, QStringLiteral("0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a"));
+        QCOMPARE(messages[0].sentAt, quint64(1700000000123));
+        QCOMPARE(messages[0].text, QStringLiteral("Hyvää päivää"));
+        QCOMPARE(messages[0].expireTimer, uint(3600));
+    }
+
+    void reportsSendFailures_data()
+    {
+        QTest::addColumn<int>("code");
+        QTest::addColumn<Backend::SendFailure>("failure");
+        QTest::newRow("temporary") << int(SIGNAL_SEND_TEMPORARY) << Backend::SendFailure::Temporary;
+        QTest::newRow("permanent") << int(SIGNAL_SEND_PERMANENT) << Backend::SendFailure::Permanent;
+        // Never suggest a retry the back end did not ask for.
+        QTest::newRow("unknown") << 99 << Backend::SendFailure::Permanent;
+    }
+
+    void reportsSendFailures()
+    {
+        QFETCH(int, code);
+        QFETCH(Backend::SendFailure, failure);
+        PresageBackend backend(QStringLiteral("+358401234567"));
+        QSignalSpy failed(&backend, &Backend::sendFailed);
+        const SignalBackendCallbacks callbacks = fake::current()->callbacks;
+
+        callbacks.send_failed(callbacks.context, "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a",
+                              1700000000123, code);
+
+        QTRY_COMPARE(failed.count(), 1);
+        QCOMPARE(failed[0][0].toString(), QStringLiteral("0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a"));
+        QCOMPARE(failed[0][1].value<quint64>(), quint64(1700000000123));
+        QCOMPARE(failed[0][2].value<Backend::SendFailure>(), failure);
+    }
+
+    void deliversCallbacksFromOtherThreadsOnItsOwn()
+    {
+        PresageBackend backend(QStringLiteral("+358401234567"));
+        QList<QThread *> threads;
+        connect(&backend, &Backend::messageReceived, this,
+                [&threads](const IncomingMessage &) { threads << QThread::currentThread(); });
+        const SignalBackendCallbacks callbacks = fake::current()->callbacks;
+
+        std::thread([callbacks] {
+            callbacks.message_received(callbacks.context, "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a",
+                                       1700000000123, "", 0);
+        }).join();
+
+        QTRY_COMPARE(threads, QList<QThread *>{QThread::currentThread()});
+    }
+
+    void dropsMessagesWithoutAnAciSender()
+    {
+        PresageBackend backend(QStringLiteral("+358401234567"));
+        QSignalSpy received(&backend, &Backend::messageReceived);
+        const SignalBackendCallbacks callbacks = fake::current()->callbacks;
+
+        callbacks.message_received(callbacks.context, nullptr, 1700000000123, "", 0);
+        callbacks.message_received(callbacks.context, "+358401234567", 1700000000124, "", 0);
+        callbacks.message_received(callbacks.context, "0B2F7A4E-5D1C-4C3E-9A8B-7F6E5D4C3B2A",
+                                   1700000000125, "", 0);
+
+        QCOMPARE(received.count(), 1);
+        QCOMPARE(received[0][0].value<IncomingMessage>().sender,
+                 QStringLiteral("0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a"));
+    }
+
+    void dropsSendFailuresWithoutAnAciRecipient()
+    {
+        PresageBackend backend(QStringLiteral("+358401234567"));
+        QSignalSpy failed(&backend, &Backend::sendFailed);
+        const SignalBackendCallbacks callbacks = fake::current()->callbacks;
+
+        callbacks.send_failed(callbacks.context, nullptr, 1700000000123, SIGNAL_SEND_PERMANENT);
+        callbacks.send_failed(callbacks.context, "0B2F7A4E-5D1C-4C3E-9A8B-7F6E5D4C3B2A",
+                              1700000000124, SIGNAL_SEND_PERMANENT);
+
+        QCOMPARE(failed.count(), 1);
+        QCOMPARE(failed[0][0].toString(), QStringLiteral("0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a"));
+    }
+};
+
+QTEST_GUILESS_MAIN(TestPresageBackend)
+#include "tst_presagebackend.moc"

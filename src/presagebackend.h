@@ -1,0 +1,21 @@
+#pragma once
+
+#include "backend.h"
+#include "signal_backend.h"
+
+// The Presage back end, reached through its C interface.
+class PresageBackend : public Backend
+{
+    Q_OBJECT
+
+public:
+    explicit PresageBackend(const QString &account);
+    ~PresageBackend() override;
+
+    void start() override;
+    void stop() override;
+    void send(const OutgoingMessage &message) override;
+
+private:
+    SignalBackend *m_backend;
+};
