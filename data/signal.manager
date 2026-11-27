@@ -1,0 +1,11 @@
+[ConnectionManager]
+Name = signal
+BusName = org.freedesktop.Telepathy.ConnectionManager.signal
+ObjectPath = /org/freedesktop/Telepathy/ConnectionManager/signal
+
+[Protocol signal]
+param-account=s required
+EnglishName=Signal
+Icon=im-signal
+VCardField=tel
+ConnectionInterfaces=org.freedesktop.Telepathy.Connection.Interface.Requests;org.freedesktop.Telepathy.Connection.Interface.Contacts;org.freedesktop.Telepathy.Connection.Interface.SimplePresence;

@@ -1,0 +1,38 @@
+cmake_minimum_required(VERSION 3.16)
+project(telepathy-signal VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_AUTOMOC ON)
+
+include(GNUInstallDirs)
+find_package(Qt5 REQUIRED COMPONENTS Core DBus Test)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(TP REQUIRED IMPORTED_TARGET TelepathyQt5 TelepathyQt5Service)
+
+add_library(signal-cm STATIC
+    src/backend.h
+    src/connection.cpp
+    src/protocol.cpp
+    src/stubbackend.cpp
+)
+target_include_directories(signal-cm PUBLIC src)
+target_link_libraries(signal-cm PUBLIC Qt5::Core Qt5::DBus PkgConfig::TP)
+
+add_executable(telepathy-signal src/main.cpp)
+target_link_libraries(telepathy-signal PRIVATE signal-cm)
+
+install(TARGETS telepathy-signal DESTINATION ${CMAKE_INSTALL_LIBEXECDIR})
+install(FILES data/signal.manager DESTINATION ${CMAKE_INSTALL_DATADIR}/telepathy/managers)
+install(FILES data/org.freedesktop.Telepathy.ConnectionManager.signal.service
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/dbus-1/services)
+
+enable_testing()
+foreach(test protocol connection stubbackend)
+    add_executable(tst_${test} tests/tst_${test}.cpp)
+    target_link_libraries(tst_${test} PRIVATE signal-cm Qt5::Test)
+    target_compile_definitions(tst_${test} PRIVATE
+        TEST_BUS_CONFIG="${CMAKE_CURRENT_SOURCE_DIR}/tests/test-bus.conf"
+        MANAGER_FILE="${CMAKE_CURRENT_SOURCE_DIR}/data/signal.manager")
+    add_test(NAME ${test} COMMAND tst_${test})
+endforeach()
