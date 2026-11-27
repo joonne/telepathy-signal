@@ -1,0 +1,20 @@
+[package]
+name = "signal-backend"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+publish = false
+
+# Linked into telepathy-signal through src/signal_backend.h.
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+presage = { git = "https://github.com/whisperfish/presage", rev = "c16d00bba8679aa2f1f694b6496fd5e897b44991" }
+
+[dev-dependencies]
+chrono = "0.4"
+
+# Unoptimized ML-KEM can overflow the stack (as in Presage's workspace).
+[profile.dev.package.libcrux-ml-kem]
+opt-level = 3

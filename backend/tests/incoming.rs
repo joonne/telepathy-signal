@@ -1,0 +1,140 @@
+use chrono::{TimeZone, Utc};
+use presage::libsignal_service::content::{
+    Content, ContentBody, DataMessage, GroupContextV2, Metadata, ReceiptMessage,
+};
+use presage::libsignal_service::prelude::Uuid;
+use presage::libsignal_service::proto::data_message::StoryContext;
+use presage::libsignal_service::protocol::{Aci, DeviceId, Pni, ServiceId};
+use signal_backend::incoming::{Incoming, incoming};
+
+const PEER: &str = "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a";
+const ME: &str = "5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9";
+
+fn aci(uuid: &str) -> ServiceId {
+    ServiceId::Aci(Aci::from(Uuid::parse_str(uuid).unwrap()))
+}
+
+fn metadata(sender: ServiceId) -> Metadata {
+    Metadata {
+        sender,
+        destination: aci(ME),
+        sender_device: DeviceId::new(1).unwrap(),
+        pni_verified: None,
+        client_timestamp: Utc.timestamp_millis_opt(1_700_000_000_123).unwrap(),
+        server_timestamp: Utc.timestamp_millis_opt(1_700_000_000_456).unwrap(),
+        needs_receipt: true,
+        unidentified_sender: true,
+        was_plaintext: false,
+        server_guid: None,
+    }
+}
+
+fn text(body: &str) -> DataMessage {
+    DataMessage {
+        body: Some(body.to_owned()),
+        timestamp: Some(1_700_000_000_123),
+        ..Default::default()
+    }
+}
+
+fn content(sender: ServiceId, body: ContentBody) -> Content {
+    Content {
+        metadata: metadata(sender),
+        body,
+    }
+}
+
+#[test]
+fn delivers_a_text_message_from_a_peer() {
+    let message = content(aci(PEER), ContentBody::DataMessage(text("Hyvää päivää")));
+
+    assert_eq!(
+        incoming(&message),
+        Some(Incoming {
+            sender: PEER.to_owned(),
+            sent_at: 1_700_000_000_123,
+            text: "Hyvää päivää".to_owned(),
+            expire_timer: 0,
+        })
+    );
+}
+
+#[test]
+fn passes_on_the_disappearing_timer() {
+    let message = content(
+        aci(PEER),
+        ContentBody::DataMessage(DataMessage {
+            expire_timer: Some(3600),
+            ..text("Hei")
+        }),
+    );
+
+    assert_eq!(incoming(&message).map(|m| m.expire_timer), Some(3600));
+}
+
+#[test]
+fn drops_messages_from_a_phone_number_identity() {
+    let pni = ServiceId::Pni(Pni::from(Uuid::parse_str(PEER).unwrap()));
+    let message = content(pni, ContentBody::DataMessage(text("Hei")));
+
+    assert_eq!(incoming(&message), None);
+}
+
+#[test]
+fn drops_content_other_than_data_messages() {
+    let message = content(
+        aci(PEER),
+        ContentBody::ReceiptMessage(ReceiptMessage::default()),
+    );
+
+    assert_eq!(incoming(&message), None);
+}
+
+#[test]
+fn drops_group_messages() {
+    let message = content(
+        aci(PEER),
+        ContentBody::DataMessage(DataMessage {
+            group_v2: Some(GroupContextV2::default()),
+            ..text("Hei")
+        }),
+    );
+
+    assert_eq!(incoming(&message), None);
+}
+
+#[test]
+fn drops_replies_to_stories() {
+    let message = content(
+        aci(PEER),
+        ContentBody::DataMessage(DataMessage {
+            story_context: Some(StoryContext::default()),
+            ..text("Hei")
+        }),
+    );
+
+    assert_eq!(incoming(&message), None);
+}
+
+#[test]
+fn drops_messages_without_text() {
+    let message = content(aci(PEER), ContentBody::DataMessage(text("")));
+
+    assert_eq!(incoming(&message), None);
+}
+
+#[test]
+fn falls_back_to_the_envelope_timestamp() {
+    let message = content(
+        aci(PEER),
+        ContentBody::DataMessage(DataMessage {
+            timestamp: None,
+            ..text("Hei")
+        }),
+    );
+
+    assert_eq!(
+        incoming(&message).map(|m| m.sent_at),
+        Some(1_700_000_000_123)
+    );
+}
