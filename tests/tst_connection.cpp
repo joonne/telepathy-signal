@@ -37,6 +37,32 @@ public Q_SLOTS:
     void statusChanged(uint status, uint reason) { changes.append({status, reason}); }
 };
 
+// Records the connection's Requests.NewChannels D-Bus signals.
+class ChannelRecorder : public QObject
+{
+    Q_OBJECT
+
+public:
+    Tp::ChannelDetailsList channels;
+
+public Q_SLOTS:
+    void newChannels(const QDBusMessage &message)
+    {
+        channels << qdbus_cast<Tp::ChannelDetailsList>(message.arguments().value(0));
+    }
+};
+
+const QString Alice = QStringLiteral("1d4a6a5e-0e2f-4c2b-9a51-6a0f7e1c2b3d");
+
+IncomingMessage messageFrom(const QString &sender, quint64 sentAt, const QString &text)
+{
+    IncomingMessage message;
+    message.sender = sender;
+    message.sentAt = sentAt;
+    message.text = text;
+    return message;
+}
+
 } // namespace
 
 class TestConnection : public QObject
@@ -212,7 +238,135 @@ private Q_SLOTS:
         QTRY_VERIFY(!m_bus->connection().interface()->isServiceRegistered(busName));
     }
 
+    void incomingMessageAnnouncesAChannelForTheSender()
+    {
+        connectAndGoOnline();
+        ChannelRecorder recorder;
+        QVERIFY(recordNewChannels(&recorder));
+
+        Q_EMIT m_backend->messageReceived(messageFrom(Alice, 1764250000123, QStringLiteral("hi")));
+
+        QTRY_COMPARE(recorder.channels.size(), 1);
+        const QVariantMap properties = recorder.channels.first().properties;
+        QCOMPARE(properties.value(TP_QT_IFACE_CHANNEL + QLatin1String(".ChannelType")).toString(),
+                 TP_QT_IFACE_CHANNEL_TYPE_TEXT);
+        QCOMPARE(properties.value(TP_QT_IFACE_CHANNEL + QLatin1String(".TargetHandleType")).toUInt(),
+                 uint(Tp::HandleTypeContact));
+        QCOMPARE(properties.value(TP_QT_IFACE_CHANNEL + QLatin1String(".TargetID")).toString(), Alice);
+        QCOMPARE(properties.value(TP_QT_IFACE_CHANNEL + QLatin1String(".Requested")).toBool(), false);
+    }
+
+    void incomingMessageIsPendingOnTheChannel()
+    {
+        connectAndGoOnline();
+        ChannelRecorder recorder;
+        QVERIFY(recordNewChannels(&recorder));
+
+        Q_EMIT m_backend->messageReceived(messageFrom(Alice, 1764250000123, QStringLiteral("hi")));
+
+        QTRY_COMPARE(recorder.channels.size(), 1);
+        const Tp::MessagePartListList pending = pendingMessages(recorder.channels.first());
+        QCOMPARE(pending.size(), 1);
+        QCOMPARE(pending.first().value(0).value(QStringLiteral("message-sender-id")).variant(),
+                 QVariant(Alice));
+        QCOMPARE(pending.first().value(1).value(QStringLiteral("content")).variant(),
+                 QVariant(QStringLiteral("hi")));
+    }
+
+    void laterMessageFromTheSameSenderUsesTheSameChannel()
+    {
+        connectAndGoOnline();
+        ChannelRecorder recorder;
+        QVERIFY(recordNewChannels(&recorder));
+
+        Q_EMIT m_backend->messageReceived(messageFrom(Alice, 1764250000123, QStringLiteral("hi")));
+        Q_EMIT m_backend->messageReceived(messageFrom(Alice, 1764250009000, QStringLiteral("again")));
+
+        QTRY_COMPARE(recorder.channels.size(), 1);
+        QCOMPARE(pendingMessages(recorder.channels.first()).size(), 2);
+    }
+
+    // commhistoryd does not de-duplicate; delivering twice logs two events.
+    void sameMessageIsNotDeliveredTwice()
+    {
+        connectAndGoOnline();
+        ChannelRecorder recorder;
+        QVERIFY(recordNewChannels(&recorder));
+
+        Q_EMIT m_backend->messageReceived(messageFrom(Alice, 1764250000123, QStringLiteral("hi")));
+        Q_EMIT m_backend->messageReceived(messageFrom(Alice, 1764250000123, QStringLiteral("hi")));
+
+        QTRY_COMPARE(recorder.channels.size(), 1);
+        QCOMPARE(pendingMessages(recorder.channels.first()).size(), 1);
+    }
+
+    // Until expiry is implemented, a disappearing message must not land in
+    // commhistory, where it would stay forever.
+    void disappearingMessageIsHeldBack()
+    {
+        connectAndGoOnline();
+        ChannelRecorder recorder;
+        QVERIFY(recordNewChannels(&recorder));
+        IncomingMessage disappearing = messageFrom(Alice, 1764250000123, QStringLiteral("hi"));
+        disappearing.expireTimer = 3600;
+
+        Q_EMIT m_backend->messageReceived(disappearing);
+        Q_EMIT m_backend->messageReceived(messageFrom(Alice, 1764250009000, QStringLiteral("later")));
+
+        QTRY_COMPARE(recorder.channels.size(), 1);
+        const Tp::MessagePartListList pending = pendingMessages(recorder.channels.first());
+        QCOMPARE(pending.size(), 1);
+        QCOMPARE(pending.first().value(1).value(QStringLiteral("content")).variant(),
+                 QVariant(QStringLiteral("later")));
+    }
+
+    void resolvesTheSenderOfAMessage()
+    {
+        connectAndGoOnline();
+        ChannelRecorder recorder;
+        QVERIFY(recordNewChannels(&recorder));
+        Q_EMIT m_backend->messageReceived(messageFrom(Alice, 1764250000123, QStringLiteral("hi")));
+        QTRY_COMPARE(recorder.channels.size(), 1);
+        const uint sender = recorder.channels.first()
+                                .properties.value(TP_QT_IFACE_CHANNEL + QLatin1String(".TargetHandle"))
+                                .toUInt();
+
+        const QDBusMessage reply =
+            call(TP_QT_IFACE_CONNECTION_INTERFACE_CONTACTS, QStringLiteral("GetContactAttributes"),
+                 {QVariant::fromValue(Tp::UIntList{sender}), QStringList(), true});
+
+        QCOMPARE(reply.type(), QDBusMessage::ReplyMessage);
+        const auto attributes = qdbus_cast<Tp::ContactAttributesMap>(reply.arguments().value(0));
+        QCOMPARE(attributes.value(sender).value(TP_QT_IFACE_CONNECTION + QLatin1String("/contact-id")),
+                 QVariant(Alice));
+    }
+
 private:
+    Tp::MessagePartListList pendingMessages(const Tp::ChannelDetails &channel)
+    {
+        QDBusMessage call = QDBusMessage::createMethodCall(
+            m_connection->busName(), channel.channel.path(),
+            QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("Get"));
+        call << TP_QT_IFACE_CHANNEL_INTERFACE_MESSAGES << QStringLiteral("PendingMessages");
+        const QDBusMessage reply = m_bus->connection().call(call);
+        return qdbus_cast<Tp::MessagePartListList>(
+            reply.arguments().value(0).value<QDBusVariant>().variant().value<QDBusArgument>());
+    }
+
+    void connectAndGoOnline()
+    {
+        callConnection(QStringLiteral("Connect"));
+        Q_EMIT m_backend->connected();
+    }
+
+    bool recordNewChannels(ChannelRecorder *recorder)
+    {
+        return m_bus->connection().connect(m_connection->busName(), m_connection->objectPath(),
+                                           TP_QT_IFACE_CONNECTION_INTERFACE_REQUESTS,
+                                           QStringLiteral("NewChannels"), recorder,
+                                           SLOT(newChannels(QDBusMessage)));
+    }
+
     bool recordStatusChanges(StatusRecorder *recorder)
     {
         return m_bus->connection().connect(m_connection->busName(), m_connection->objectPath(),

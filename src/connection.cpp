@@ -2,9 +2,15 @@
 
 #include <TelepathyQt/Constants>
 
+#include "messageparts.h"
+#include "textchannel.h"
+
 namespace {
 
-const uint SelfHandle = 1;
+QString channelKey(const char *property)
+{
+    return TP_QT_IFACE_CHANNEL + QLatin1Char('.') + QLatin1String(property);
+}
 
 const QString Available = QStringLiteral("available");
 const QString Offline = QStringLiteral("offline");
@@ -64,8 +70,12 @@ SignalConnection::SignalConnection(const QDBusConnection &dbusConnection, const 
     plugInterface(m_presence);
 
     setConnectCallback(Tp::memFun(this, &SignalConnection::doConnect));
+    setCreateChannelCallback(Tp::memFun(this, &SignalConnection::channelFor));
+    setInspectHandlesCallback(Tp::memFun(this, &SignalConnection::inspectHandles));
     connect(m_backend.get(), &Backend::connected, this, &SignalConnection::onBackendConnected);
     connect(m_backend.get(), &Backend::failed, this, &SignalConnection::onBackendFailed);
+    connect(m_backend.get(), &Backend::messageReceived, this,
+            &SignalConnection::onMessageReceived);
     // BaseConnection emits disconnected() for the D-Bus Disconnect method.
     connect(this, &Tp::BaseConnection::disconnected, this,
             &SignalConnection::onDisconnectRequested);
@@ -88,10 +98,10 @@ void SignalConnection::doConnect(Tp::DBusError *)
 
 void SignalConnection::onBackendConnected()
 {
-    setSelfContact(SelfHandle, m_account);
+    setSelfContact(Handles::Self, m_account);
     setStatus(Tp::ConnectionStatusConnected, Tp::ConnectionStatusReasonRequested);
     m_presence->setPresences(
-        {{SelfHandle, presence(Tp::ConnectionPresenceTypeAvailable, Available)}});
+        {{Handles::Self, presence(Tp::ConnectionPresenceTypeAvailable, Available)}});
 }
 
 void SignalConnection::onBackendFailed(Backend::Failure failure)
@@ -111,7 +121,7 @@ void SignalConnection::onDisconnectRequested()
 
 uint SignalConnection::setPresence(const QString &, const QString &, Tp::DBusError *)
 {
-    return SelfHandle;
+    return Handles::Self;
 }
 
 Tp::ContactAttributesMap SignalConnection::contactAttributes(const Tp::UIntList &handles,
@@ -120,11 +130,73 @@ Tp::ContactAttributesMap SignalConnection::contactAttributes(const Tp::UIntList 
 {
     Tp::ContactAttributesMap attributes;
     for (const uint handle : handles) {
-        if (handle != SelfHandle || selfID().isEmpty()) {
+        const QString id = idFor(handle);
+        if (id.isEmpty()) {
             error->set(TP_QT_ERROR_INVALID_HANDLE, QStringLiteral("Unknown contact handle"));
             return Tp::ContactAttributesMap();
         }
-        attributes[handle][TP_QT_IFACE_CONNECTION + QLatin1String("/contact-id")] = selfID();
+        attributes[handle][TP_QT_IFACE_CONNECTION + QLatin1String("/contact-id")] = id;
     }
     return attributes;
+}
+
+void SignalConnection::onMessageReceived(const IncomingMessage &message)
+{
+    // Held back until expiry is implemented (milestone 6): commhistory would
+    // keep a disappearing message forever.
+    if (message.expireTimer > 0)
+        return;
+    const QPair<QString, quint64> key(message.sender, message.sentAt);
+    if (m_delivered.contains(key))
+        return;
+    const uint sender = m_handles.ensure(message.sender);
+    const QVariantMap request{
+        {channelKey("ChannelType"), TP_QT_IFACE_CHANNEL_TYPE_TEXT},
+        {channelKey("TargetHandleType"), uint(Tp::HandleTypeContact)},
+        {channelKey("TargetHandle"), sender},
+        {channelKey("InitiatorHandle"), sender},
+    };
+    bool yours = false;
+    Tp::DBusError error;
+    const Tp::BaseChannelPtr channel = ensureChannel(request, yours, false, &error);
+    if (channel.isNull())
+        return;
+    static_cast<TextChannel *>(channel.data())
+        ->receive(incomingParts(message, sender, QDateTime::currentDateTimeUtc()));
+    m_delivered.insert(key);
+}
+
+Tp::BaseChannelPtr SignalConnection::channelFor(const QVariantMap &request, Tp::DBusError *error)
+{
+    const uint target =
+        request.value(channelKey("TargetHandle")).toUInt();
+    const QString targetID = m_handles.id(target);
+    if (targetID.isEmpty()) {
+        error->set(TP_QT_ERROR_INVALID_HANDLE, QStringLiteral("Unknown contact handle"));
+        return Tp::BaseChannelPtr();
+    }
+    const uint initiator =
+        request.value(channelKey("InitiatorHandle"), selfHandle())
+            .toUInt();
+    return Tp::BaseChannelPtr(new TextChannel(this, target, targetID, initiator, idFor(initiator)));
+}
+
+QString SignalConnection::idFor(uint handle) const
+{
+    return handle == selfHandle() ? selfID() : m_handles.id(handle);
+}
+
+QStringList SignalConnection::inspectHandles(uint handleType, const Tp::UIntList &handles,
+                                             Tp::DBusError *error)
+{
+    QStringList ids;
+    for (const uint handle : handles) {
+        const QString id = handleType == Tp::HandleTypeContact ? idFor(handle) : QString();
+        if (id.isEmpty()) {
+            error->set(TP_QT_ERROR_INVALID_HANDLE, QStringLiteral("Unknown contact handle"));
+            return QStringList();
+        }
+        ids << id;
+    }
+    return ids;
 }

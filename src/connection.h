@@ -2,9 +2,13 @@
 
 #include <TelepathyQt/BaseConnection>
 
+#include <QPair>
+#include <QSet>
+
 #include <memory>
 
 #include "backend.h"
+#include "handles.h"
 
 class SignalConnection : public Tp::BaseConnection
 {
@@ -21,6 +25,10 @@ private:
     void onBackendConnected();
     void onBackendFailed(Backend::Failure failure);
     void onDisconnectRequested();
+    void onMessageReceived(const IncomingMessage &message);
+    Tp::BaseChannelPtr channelFor(const QVariantMap &request, Tp::DBusError *error);
+    QStringList inspectHandles(uint handleType, const Tp::UIntList &handles, Tp::DBusError *error);
+    QString idFor(uint handle) const;
     uint setPresence(const QString &status, const QString &message, Tp::DBusError *error);
     Tp::ContactAttributesMap contactAttributes(const Tp::UIntList &handles,
                                                const QStringList &interfaces, Tp::DBusError *error);
@@ -29,4 +37,8 @@ private:
 
     const QString m_account;
     std::unique_ptr<Backend> m_backend;
+    Handles m_handles;
+    // Signal identifies a message by its sender and timestamp. Presage does not
+    // replay acknowledged messages, so remembering this connection's is enough.
+    QSet<QPair<QString, quint64>> m_delivered;
 };

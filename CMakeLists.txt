@@ -13,8 +13,10 @@ pkg_check_modules(TP REQUIRED IMPORTED_TARGET TelepathyQt5 TelepathyQt5Service)
 add_library(signal-cm STATIC
     src/backend.h
     src/connection.cpp
+    src/messageparts.cpp
     src/protocol.cpp
     src/stubbackend.cpp
+    src/textchannel.cpp
 )
 target_include_directories(signal-cm PUBLIC src)
 target_link_libraries(signal-cm PUBLIC Qt5::Core Qt5::DBus PkgConfig::TP)
@@ -28,7 +30,7 @@ install(FILES data/org.freedesktop.Telepathy.ConnectionManager.signal.service
         DESTINATION ${CMAKE_INSTALL_DATADIR}/dbus-1/services)
 
 enable_testing()
-foreach(test protocol connection stubbackend)
+foreach(test protocol connection stubbackend handles messageparts)
     add_executable(tst_${test} tests/tst_${test}.cpp)
     target_link_libraries(tst_${test} PRIVATE signal-cm Qt5::Test)
     target_compile_definitions(tst_${test} PRIVATE
