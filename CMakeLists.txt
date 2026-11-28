@@ -29,10 +29,23 @@ add_library(signal-presage STATIC
 )
 target_link_libraries(signal-presage PUBLIC signal-cm)
 
-add_executable(telepathy-signal src/main.cpp)
-target_link_libraries(telepathy-signal PRIVATE signal-cm)
+# The Rust back end (backend/), built by cargo before CMake runs, as
+# rpm/telepathy-signal.spec does. Without it only the tests are built.
+set(SIGNAL_BACKEND_LIBRARY "" CACHE FILEPATH "libsignal_backend.a from backend/")
+if(SIGNAL_BACKEND_LIBRARY)
+    add_library(signal-backend STATIC IMPORTED)
+    # The system libraries cargo reports with --print native-static-libs.
+    set_target_properties(signal-backend PROPERTIES
+        IMPORTED_LOCATION ${SIGNAL_BACKEND_LIBRARY}
+        INTERFACE_LINK_LIBRARIES "crypto;gcc_s;util;rt;pthread;m;dl;c")
 
-install(TARGETS telepathy-signal DESTINATION ${CMAKE_INSTALL_LIBEXECDIR})
+    add_executable(telepathy-signal src/main.cpp)
+    target_link_libraries(telepathy-signal PRIVATE signal-presage signal-backend)
+
+    install(TARGETS telepathy-signal DESTINATION ${CMAKE_INSTALL_LIBEXECDIR})
+else()
+    message(STATUS "SIGNAL_BACKEND_LIBRARY not set: building the tests only")
+endif()
 install(FILES data/signal.manager DESTINATION ${CMAKE_INSTALL_DATADIR}/telepathy/managers)
 install(FILES data/org.freedesktop.Telepathy.ConnectionManager.signal.service
         DESTINATION ${CMAKE_INSTALL_DATADIR}/dbus-1/services)

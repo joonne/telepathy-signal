@@ -4,7 +4,7 @@
 #include <TelepathyQt/Types>
 
 #include "protocol.h"
-#include "stubbackend.h"
+#include "presagebackend.h"
 
 int main(int argc, char *argv[])
 {
@@ -15,8 +15,8 @@ int main(int argc, char *argv[])
 
     const QString name = QStringLiteral("signal");
     Tp::BaseProtocolPtr protocol(
-        new SignalProtocol(QDBusConnection::sessionBus(), name, [](const QString &) {
-            return std::unique_ptr<Backend>(new StubBackend);
+        new SignalProtocol(QDBusConnection::sessionBus(), name, [](const QString &account) {
+            return std::unique_ptr<Backend>(new PresageBackend(account));
         }));
     Tp::BaseConnectionManagerPtr manager = Tp::BaseConnectionManager::create(name);
     if (!manager->addProtocol(protocol))
