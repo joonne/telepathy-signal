@@ -22,7 +22,7 @@ enum {
 };
 
 // Called from any thread until signal_backend_free() returns. Strings are
-// UTF-8 and valid only during the call. sender and recipient are ACIs;
+// UTF-8 and valid only during the call. sender, recipient and peer are ACIs;
 // timestamps are milliseconds since the epoch; expire_timer is in seconds.
 typedef struct {
     void *context;
@@ -32,6 +32,8 @@ typedef struct {
                              const char *text, uint32_t expire_timer);
     void (*send_failed)(void *context, const char *recipient, uint64_t sent_at,
                         int32_t failure);
+    // The peer's phone got our message sent at sent_at.
+    void (*delivered)(void *context, const char *peer, uint64_t sent_at);
 } SignalBackendCallbacks;
 
 // account is the registered phone number in E.164 form.

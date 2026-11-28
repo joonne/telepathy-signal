@@ -53,6 +53,8 @@ Q_SIGNALS:
     void failed(Backend::Failure failure);
     void messageReceived(const IncomingMessage &message);
     void sendFailed(const QString &recipient, quint64 sentAt, Backend::SendFailure failure);
+    // The peer's phone got our message sent at sentAt.
+    void delivered(const QString &peer, quint64 sentAt);
 };
 
 Q_DECLARE_METATYPE(IncomingMessage)

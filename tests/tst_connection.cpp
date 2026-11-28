@@ -524,6 +524,27 @@ private Q_SLOTS:
         QVERIFY(!header.contains(QStringLiteral("delivery-echo")));
     }
 
+    void deliveryIsReportedForTheSentMessage()
+    {
+        connectAndGoOnline();
+        const QDBusObjectPath channel =
+            ensureTextChannel(Alice).arguments().value(1).value<QDBusObjectPath>();
+        MessageRecorder recorder;
+        QVERIFY(recordMessages(channel, &recorder));
+        const QString token = sendText(channel, QStringLiteral("reply")).arguments().value(0).toString();
+        const OutgoingMessage sent = m_backend->sent.first();
+
+        Q_EMIT m_backend->delivered(sent.recipient, sent.sentAt);
+
+        QTRY_COMPARE(recorder.received.size(), 1);
+        const Tp::MessagePart header = recorder.received.first().value(0);
+        QCOMPARE(header.value(QStringLiteral("message-type")).variant().toUInt(),
+                 uint(Tp::ChannelTextMessageTypeDeliveryReport));
+        QCOMPARE(header.value(QStringLiteral("delivery-status")).variant().toUInt(),
+                 uint(Tp::DeliveryStatusDelivered));
+        QCOMPARE(header.value(QStringLiteral("delivery-token")).variant().toString(), token);
+    }
+
 private:
     bool recordMessages(const QDBusObjectPath &channel, MessageRecorder *recorder)
     {

@@ -3,7 +3,9 @@ use std::rc::Rc;
 
 use chrono::{TimeZone, Utc};
 use futures_util::stream::{self, LocalBoxStream, StreamExt};
-use presage::libsignal_service::content::{Content, ContentBody, DataMessage, Metadata};
+use presage::libsignal_service::content::{
+    Content, ContentBody, DataMessage, Metadata, ReceiptMessage,
+};
 use presage::libsignal_service::prelude::Uuid;
 use presage::libsignal_service::protocol::{Aci, DeviceId, ServiceId};
 use signal_backend::incoming::Incoming;
@@ -18,8 +20,7 @@ fn aci(uuid: &str) -> ServiceId {
     ServiceId::Aci(Aci::from(Uuid::parse_str(uuid).unwrap()))
 }
 
-/// A text message from PEER, sent at `sent_at`.
-fn text_from_peer(text: &str, sent_at: u64) -> Content {
+fn from_peer(sent_at: u64, body: ContentBody) -> Content {
     Content {
         metadata: Metadata {
             sender: aci(PEER),
@@ -33,12 +34,31 @@ fn text_from_peer(text: &str, sent_at: u64) -> Content {
             was_plaintext: false,
             server_guid: None,
         },
-        body: ContentBody::DataMessage(DataMessage {
+        body,
+    }
+}
+
+/// A text message from PEER, sent at `sent_at`.
+fn text_from_peer(text: &str, sent_at: u64) -> Content {
+    from_peer(
+        sent_at,
+        ContentBody::DataMessage(DataMessage {
             body: Some(text.into()),
             timestamp: Some(sent_at),
             ..Default::default()
         }),
-    }
+    )
+}
+
+/// PEER's phone got our messages sent at `sent_at`.
+fn delivery_from_peer(sent_at: &[u64]) -> Content {
+    from_peer(
+        1_700_000_009_000,
+        ContentBody::ReceiptMessage(ReceiptMessage {
+            r#type: None,
+            timestamp: sent_at.to_vec(),
+        }),
+    )
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -47,6 +67,7 @@ enum Seen {
     Failed(Failure),
     Message(Incoming),
     SendFailed(String, u64, SendFailure),
+    Delivered(String, u64),
 }
 
 #[derive(Clone, Default)]
@@ -77,6 +98,11 @@ impl Events for Recorder {
         self.0
             .borrow_mut()
             .push(Seen::SendFailed(recipient.into(), sent_at, failure));
+    }
+    fn delivered(&self, peer: &str, sent_at: u64) {
+        self.0
+            .borrow_mut()
+            .push(Seen::Delivered(peer.into(), sent_at));
     }
 }
 
@@ -219,6 +245,23 @@ fn arriving_messages_reach_telepathy_signal() {
                 text: "hello".into(),
                 expire_timer: 0,
             }),
+        ]
+    );
+}
+
+#[test]
+fn delivery_receipts_reach_telepathy_signal() {
+    let signal = FakeSignal {
+        arriving: vec![delivery_from_peer(&[1_700_000_000_002, 1_700_000_000_003])],
+        ..Default::default()
+    };
+
+    assert_eq!(
+        session(FakeOpener::Opens(signal), vec![Command::Start]),
+        vec![
+            Seen::Connected,
+            Seen::Delivered(PEER.into(), 1_700_000_000_002),
+            Seen::Delivered(PEER.into(), 1_700_000_000_003),
         ]
     );
 }

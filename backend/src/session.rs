@@ -14,6 +14,7 @@ use tokio::sync::mpsc;
 
 use crate::incoming::{Incoming, incoming};
 use crate::outgoing::{self, SendFailure};
+use crate::receipt::delivered;
 
 /// Why the connection failed; the values of SIGNAL_FAILURE_* in signal_backend.h.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,6 +30,8 @@ pub trait Events {
     fn failed(&self, failure: Failure);
     fn message_received(&self, message: &Incoming);
     fn send_failed(&self, recipient: &str, sent_at: u64, failure: SendFailure);
+    /// The peer's phone got our message sent at `sent_at`.
+    fn delivered(&self, peer: &str, sent_at: u64);
 }
 
 /// A registered Signal account.
@@ -123,6 +126,11 @@ async fn receive(mut signal: impl Signal, events: Rc<impl Events>) {
     while let Some(content) = messages.next().await {
         if let Some(message) = incoming(&content) {
             events.message_received(&message);
+        }
+        if let Some(delivery) = delivered(&content) {
+            for sent_at in delivery.sent_at {
+                events.delivered(&delivery.peer, sent_at);
+            }
         }
     }
     events.failed(Failure::Unreachable);

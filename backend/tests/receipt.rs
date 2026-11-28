@@ -1,0 +1,60 @@
+use chrono::{TimeZone, Utc};
+use presage::libsignal_service::content::{Content, ContentBody, Metadata, ReceiptMessage};
+use presage::libsignal_service::prelude::Uuid;
+use presage::libsignal_service::proto::receipt_message::Type;
+use presage::libsignal_service::protocol::{Aci, DeviceId, ServiceId};
+use signal_backend::receipt::{Delivered, delivered};
+
+const PEER: &str = "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a";
+const ME: &str = "5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9";
+
+fn aci(uuid: &str) -> ServiceId {
+    ServiceId::Aci(Aci::from(Uuid::parse_str(uuid).unwrap()))
+}
+
+fn receipt(sender: ServiceId, kind: Option<Type>, timestamps: &[u64]) -> Content {
+    Content {
+        metadata: Metadata {
+            sender,
+            destination: aci(ME),
+            sender_device: DeviceId::new(1).unwrap(),
+            pni_verified: None,
+            client_timestamp: Utc.timestamp_millis_opt(1_700_000_009_000).unwrap(),
+            server_timestamp: Utc.timestamp_millis_opt(1_700_000_009_100).unwrap(),
+            needs_receipt: false,
+            unidentified_sender: true,
+            was_plaintext: false,
+            server_guid: None,
+        },
+        body: ContentBody::ReceiptMessage(ReceiptMessage {
+            r#type: kind.map(i32::from),
+            timestamp: timestamps.to_vec(),
+        }),
+    }
+}
+
+#[test]
+fn delivery_receipt_names_the_peer_and_the_messages() {
+    let content = receipt(
+        aci(PEER),
+        Some(Type::Delivery),
+        &[1_700_000_000_123, 1_700_000_000_456],
+    );
+
+    assert_eq!(
+        delivered(&content),
+        Some(Delivered {
+            peer: PEER.to_owned(),
+            sent_at: vec![1_700_000_000_123, 1_700_000_000_456],
+        })
+    );
+}
+
+#[test]
+fn read_and_viewed_receipts_are_not_deliveries() {
+    for kind in [Type::Read, Type::Viewed] {
+        let content = receipt(aci(PEER), Some(kind), &[1_700_000_000_123]);
+
+        assert_eq!(delivered(&content), None, "{kind:?}");
+    }
+}

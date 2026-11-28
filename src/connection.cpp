@@ -82,6 +82,7 @@ SignalConnection::SignalConnection(const QDBusConnection &dbusConnection, const 
     connect(m_backend.get(), &Backend::messageReceived, this,
             &SignalConnection::onMessageReceived);
     connect(m_backend.get(), &Backend::sendFailed, this, &SignalConnection::onSendFailed);
+    connect(m_backend.get(), &Backend::delivered, this, &SignalConnection::onDelivered);
     // BaseConnection emits disconnected() for the D-Bus Disconnect method.
     connect(this, &Tp::BaseConnection::disconnected, this,
             &SignalConnection::onDisconnectRequested);
@@ -257,13 +258,24 @@ QString SignalConnection::send(const QString &recipient, const QString &text)
 void SignalConnection::onSendFailed(const QString &recipient, quint64 sentAt,
                                     Backend::SendFailure failure)
 {
+    reportDelivery(recipient, sentAt,
+                   failure == Backend::SendFailure::Permanent
+                       ? Tp::DeliveryStatusPermanentlyFailed
+                       : Tp::DeliveryStatusTemporarilyFailed);
+}
+
+void SignalConnection::onDelivered(const QString &recipient, quint64 sentAt)
+{
+    reportDelivery(recipient, sentAt, Tp::DeliveryStatusDelivered);
+}
+
+void SignalConnection::reportDelivery(const QString &recipient, quint64 sentAt,
+                                      Tp::DeliveryStatus status)
+{
     const uint peer = m_handles.ensure(recipient);
     TextChannel *channel = channelWith(peer);
     if (!channel)
         return;
-    const Tp::DeliveryStatus status = failure == Backend::SendFailure::Permanent
-        ? Tp::DeliveryStatusPermanentlyFailed
-        : Tp::DeliveryStatusTemporarilyFailed;
     channel->receive(deliveryReport(messageToken(recipient, sentAt), peer, recipient, status));
 }
 

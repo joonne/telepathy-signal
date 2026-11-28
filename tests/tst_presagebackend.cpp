@@ -145,6 +145,21 @@ private Q_SLOTS:
         QCOMPARE(failed[0][2].value<Backend::SendFailure>(), failure);
     }
 
+    void reportsDeliveries()
+    {
+        PresageBackend backend(QStringLiteral("+358401234567"));
+        QSignalSpy delivered(&backend, &Backend::delivered);
+        const SignalBackendCallbacks callbacks = fake::current()->callbacks;
+
+        callbacks.delivered(callbacks.context, "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a",
+                            1700000000123);
+        callbacks.delivered(callbacks.context, "+358401234567", 1700000000124);
+
+        QTRY_COMPARE(delivered.count(), 1);
+        QCOMPARE(delivered[0][0].toString(), QStringLiteral("0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a"));
+        QCOMPARE(delivered[0][1].value<quint64>(), quint64(1700000000123));
+    }
+
     void deliversCallbacksFromOtherThreadsOnItsOwn()
     {
         PresageBackend backend(QStringLiteral("+358401234567"));

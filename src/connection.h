@@ -33,6 +33,8 @@ private:
     void onDisconnectRequested();
     void onMessageReceived(const IncomingMessage &message);
     void onSendFailed(const QString &recipient, quint64 sentAt, Backend::SendFailure failure);
+    void onDelivered(const QString &recipient, quint64 sentAt);
+    void reportDelivery(const QString &recipient, quint64 sentAt, Tp::DeliveryStatus status);
     TextChannel *channelWith(uint peer);
     Tp::BaseChannelPtr channelFor(const QVariantMap &request, Tp::DBusError *error);
     QStringList inspectHandles(uint handleType, const Tp::UIntList &handles, Tp::DBusError *error);

@@ -55,9 +55,17 @@ void onSendFailed(void *context, const char *recipient, uint64_t sentAt, int32_t
     Q_EMIT backendFor(context)->sendFailed(*aci, sentAt, sendFailureFrom(code));
 }
 
+void onDelivered(void *context, const char *peer, uint64_t sentAt)
+{
+    const std::optional<QString> aci = parseAci(QString::fromUtf8(peer));
+    if (!aci)
+        return;
+    Q_EMIT backendFor(context)->delivered(*aci, sentAt);
+}
+
 SignalBackendCallbacks callbacksFor(PresageBackend *backend)
 {
-    return {backend, onConnected, onFailed, onMessageReceived, onSendFailed};
+    return {backend, onConnected, onFailed, onMessageReceived, onSendFailed, onDelivered};
 }
 
 } // namespace

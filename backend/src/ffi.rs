@@ -20,6 +20,7 @@ pub struct SignalBackendCallbacks {
     pub message_received:
         Option<extern "C" fn(*mut c_void, *const c_char, u64, *const c_char, u32)>,
     pub send_failed: Option<extern "C" fn(*mut c_void, *const c_char, u64, i32)>,
+    pub delivered: Option<extern "C" fn(*mut c_void, *const c_char, u64)>,
 }
 
 // signal_backend.h lets the callbacks run on any thread.
@@ -61,6 +62,13 @@ impl Events for SignalBackendCallbacks {
         if let Some(send_failed) = self.send_failed {
             let recipient = c_string(recipient);
             send_failed(self.context, recipient.as_ptr(), sent_at, failure as i32);
+        }
+    }
+
+    fn delivered(&self, peer: &str, sent_at: u64) {
+        if let Some(delivered) = self.delivered {
+            let peer = c_string(peer);
+            delivered(self.context, peer.as_ptr(), sent_at);
         }
     }
 }
