@@ -42,6 +42,12 @@ public:
         Permanent,
     };
 
+    // What became of a message we sent.
+    enum class Receipt {
+        Delivered, // the peer's phone got it
+        Read,
+    };
+
     using QObject::QObject;
 
     virtual void start() = 0;
@@ -53,12 +59,12 @@ Q_SIGNALS:
     void failed(Backend::Failure failure);
     void messageReceived(const IncomingMessage &message);
     void sendFailed(const QString &recipient, quint64 sentAt, Backend::SendFailure failure);
-    // The peer's phone got our message sent at sentAt.
-    void delivered(const QString &peer, quint64 sentAt);
+    void receiptReceived(const QString &peer, quint64 sentAt, Backend::Receipt receipt);
 };
 
 Q_DECLARE_METATYPE(IncomingMessage)
 Q_DECLARE_METATYPE(Backend::Failure)
 Q_DECLARE_METATYPE(Backend::SendFailure)
+Q_DECLARE_METATYPE(Backend::Receipt)
 
 using BackendFactory = std::function<std::unique_ptr<Backend>(const QString &account)>;

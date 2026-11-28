@@ -82,7 +82,7 @@ SignalConnection::SignalConnection(const QDBusConnection &dbusConnection, const 
     connect(m_backend.get(), &Backend::messageReceived, this,
             &SignalConnection::onMessageReceived);
     connect(m_backend.get(), &Backend::sendFailed, this, &SignalConnection::onSendFailed);
-    connect(m_backend.get(), &Backend::delivered, this, &SignalConnection::onDelivered);
+    connect(m_backend.get(), &Backend::receiptReceived, this, &SignalConnection::onReceipt);
     // BaseConnection emits disconnected() for the D-Bus Disconnect method.
     connect(this, &Tp::BaseConnection::disconnected, this,
             &SignalConnection::onDisconnectRequested);
@@ -264,9 +264,12 @@ void SignalConnection::onSendFailed(const QString &recipient, quint64 sentAt,
                        : Tp::DeliveryStatusTemporarilyFailed);
 }
 
-void SignalConnection::onDelivered(const QString &recipient, quint64 sentAt)
+void SignalConnection::onReceipt(const QString &recipient, quint64 sentAt,
+                                 Backend::Receipt receipt)
 {
-    reportDelivery(recipient, sentAt, Tp::DeliveryStatusDelivered);
+    reportDelivery(recipient, sentAt,
+                   receipt == Backend::Receipt::Read ? Tp::DeliveryStatusRead
+                                                     : Tp::DeliveryStatusDelivered);
 }
 
 void SignalConnection::reportDelivery(const QString &recipient, quint64 sentAt,

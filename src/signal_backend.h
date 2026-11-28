@@ -21,6 +21,12 @@ enum {
     SIGNAL_SEND_PERMANENT = 1,
 };
 
+// Values of SignalBackendCallbacks.receipt.
+enum {
+    SIGNAL_RECEIPT_DELIVERED = 0,
+    SIGNAL_RECEIPT_READ = 1,
+};
+
 // Called from any thread until signal_backend_free() returns. Strings are
 // UTF-8 and valid only during the call. sender, recipient and peer are ACIs;
 // timestamps are milliseconds since the epoch; expire_timer is in seconds.
@@ -32,8 +38,8 @@ typedef struct {
                              const char *text, uint32_t expire_timer);
     void (*send_failed)(void *context, const char *recipient, uint64_t sent_at,
                         int32_t failure);
-    // The peer's phone got our message sent at sent_at.
-    void (*delivered)(void *context, const char *peer, uint64_t sent_at);
+    // The peer's phone got, or the peer read, our message sent at sent_at.
+    void (*receipt)(void *context, const char *peer, uint64_t sent_at, int32_t kind);
 } SignalBackendCallbacks;
 
 // account is the registered phone number in E.164 form.

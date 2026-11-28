@@ -524,8 +524,18 @@ private Q_SLOTS:
         QVERIFY(!header.contains(QStringLiteral("delivery-echo")));
     }
 
-    void deliveryIsReportedForTheSentMessage()
+    void receiptIsReportedForTheSentMessage_data()
     {
+        QTest::addColumn<Backend::Receipt>("receipt");
+        QTest::addColumn<uint>("status");
+        QTest::newRow("delivered") << Backend::Receipt::Delivered << uint(Tp::DeliveryStatusDelivered);
+        QTest::newRow("read") << Backend::Receipt::Read << uint(Tp::DeliveryStatusRead);
+    }
+
+    void receiptIsReportedForTheSentMessage()
+    {
+        QFETCH(Backend::Receipt, receipt);
+        QFETCH(uint, status);
         connectAndGoOnline();
         const QDBusObjectPath channel =
             ensureTextChannel(Alice).arguments().value(1).value<QDBusObjectPath>();
@@ -534,14 +544,13 @@ private Q_SLOTS:
         const QString token = sendText(channel, QStringLiteral("reply")).arguments().value(0).toString();
         const OutgoingMessage sent = m_backend->sent.first();
 
-        Q_EMIT m_backend->delivered(sent.recipient, sent.sentAt);
+        Q_EMIT m_backend->receiptReceived(sent.recipient, sent.sentAt, receipt);
 
         QTRY_COMPARE(recorder.received.size(), 1);
         const Tp::MessagePart header = recorder.received.first().value(0);
         QCOMPARE(header.value(QStringLiteral("message-type")).variant().toUInt(),
                  uint(Tp::ChannelTextMessageTypeDeliveryReport));
-        QCOMPARE(header.value(QStringLiteral("delivery-status")).variant().toUInt(),
-                 uint(Tp::DeliveryStatusDelivered));
+        QCOMPARE(header.value(QStringLiteral("delivery-status")).variant().toUInt(), status);
         QCOMPARE(header.value(QStringLiteral("delivery-token")).variant().toString(), token);
     }
 

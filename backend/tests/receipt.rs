@@ -3,7 +3,7 @@ use presage::libsignal_service::content::{Content, ContentBody, Metadata, Receip
 use presage::libsignal_service::prelude::Uuid;
 use presage::libsignal_service::proto::receipt_message::Type;
 use presage::libsignal_service::protocol::{Aci, DeviceId, ServiceId};
-use signal_backend::receipt::{Delivered, delivered};
+use signal_backend::receipt::{Kind, Receipt, receipt};
 
 const PEER: &str = "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a";
 const ME: &str = "5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9";
@@ -12,7 +12,7 @@ fn aci(uuid: &str) -> ServiceId {
     ServiceId::Aci(Aci::from(Uuid::parse_str(uuid).unwrap()))
 }
 
-fn receipt(sender: ServiceId, kind: Option<Type>, timestamps: &[u64]) -> Content {
+fn receipt_from(sender: ServiceId, kind: Option<Type>, timestamps: &[u64]) -> Content {
     Content {
         metadata: Metadata {
             sender,
@@ -35,26 +35,35 @@ fn receipt(sender: ServiceId, kind: Option<Type>, timestamps: &[u64]) -> Content
 
 #[test]
 fn delivery_receipt_names_the_peer_and_the_messages() {
-    let content = receipt(
+    let content = receipt_from(
         aci(PEER),
         Some(Type::Delivery),
         &[1_700_000_000_123, 1_700_000_000_456],
     );
 
     assert_eq!(
-        delivered(&content),
-        Some(Delivered {
+        receipt(&content),
+        Some(Receipt {
             peer: PEER.to_owned(),
+            kind: Kind::Delivered,
             sent_at: vec![1_700_000_000_123, 1_700_000_000_456],
         })
     );
 }
 
 #[test]
-fn read_and_viewed_receipts_are_not_deliveries() {
-    for kind in [Type::Read, Type::Viewed] {
-        let content = receipt(aci(PEER), Some(kind), &[1_700_000_000_123]);
+fn read_receipt_says_the_messages_were_read() {
+    let content = receipt_from(aci(PEER), Some(Type::Read), &[1_700_000_000_123]);
 
-        assert_eq!(delivered(&content), None, "{kind:?}");
-    }
+    assert_eq!(
+        receipt(&content).map(|receipt| receipt.kind),
+        Some(Kind::Read)
+    );
+}
+
+#[test]
+fn viewed_receipts_are_left_out() {
+    let content = receipt_from(aci(PEER), Some(Type::Viewed), &[1_700_000_000_123]);
+
+    assert_eq!(receipt(&content), None);
 }

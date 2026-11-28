@@ -145,19 +145,45 @@ private Q_SLOTS:
         QCOMPARE(failed[0][2].value<Backend::SendFailure>(), failure);
     }
 
-    void reportsDeliveries()
+    void reportsReceipts_data()
     {
+        QTest::addColumn<int>("kind");
+        QTest::addColumn<Backend::Receipt>("receipt");
+        QTest::newRow("delivered") << int(SIGNAL_RECEIPT_DELIVERED) << Backend::Receipt::Delivered;
+        QTest::newRow("read") << int(SIGNAL_RECEIPT_READ) << Backend::Receipt::Read;
+    }
+
+    void reportsReceipts()
+    {
+        QFETCH(int, kind);
+        QFETCH(Backend::Receipt, receipt);
         PresageBackend backend(QStringLiteral("+358401234567"));
-        QSignalSpy delivered(&backend, &Backend::delivered);
+        QSignalSpy receipts(&backend, &Backend::receiptReceived);
         const SignalBackendCallbacks callbacks = fake::current()->callbacks;
 
-        callbacks.delivered(callbacks.context, "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a",
-                            1700000000123);
-        callbacks.delivered(callbacks.context, "+358401234567", 1700000000124);
+        callbacks.receipt(callbacks.context, "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a",
+                          1700000000123, kind);
 
-        QTRY_COMPARE(delivered.count(), 1);
-        QCOMPARE(delivered[0][0].toString(), QStringLiteral("0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a"));
-        QCOMPARE(delivered[0][1].value<quint64>(), quint64(1700000000123));
+        QTRY_COMPARE(receipts.count(), 1);
+        QCOMPARE(receipts[0][0].toString(), QStringLiteral("0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a"));
+        QCOMPARE(receipts[0][1].value<quint64>(), quint64(1700000000123));
+        QCOMPARE(receipts[0][2].value<Backend::Receipt>(), receipt);
+    }
+
+    // Never claim a message was read when the back end did not say so.
+    void dropsUnknownReceiptsAndThoseWithoutAnAciPeer()
+    {
+        PresageBackend backend(QStringLiteral("+358401234567"));
+        QSignalSpy receipts(&backend, &Backend::receiptReceived);
+        const SignalBackendCallbacks callbacks = fake::current()->callbacks;
+
+        callbacks.receipt(callbacks.context, "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a",
+                          1700000000123, 99);
+        callbacks.receipt(callbacks.context, "+358401234567", 1700000000124,
+                          SIGNAL_RECEIPT_DELIVERED);
+
+        QTest::qWait(50);
+        QCOMPARE(receipts.count(), 0);
     }
 
     void deliversCallbacksFromOtherThreadsOnItsOwn()

@@ -8,6 +8,7 @@ use signal_backend::ffi::{
 use signal_backend::incoming::Incoming;
 use signal_backend::outgoing::SendFailure;
 use signal_backend::presage_signal::PresageOpener;
+use signal_backend::receipt::Kind;
 use signal_backend::session::{Events, Failure};
 
 #[derive(Debug, PartialEq, Eq)]
@@ -16,7 +17,7 @@ enum Seen {
     Failed(i32),
     Message(String, u64, String, u32),
     SendFailed(String, u64, i32),
-    Delivered(String, u64),
+    Receipt(String, u64, i32),
 }
 
 type Log = Mutex<Vec<Seen>>;
@@ -64,11 +65,11 @@ extern "C" fn send_failed(
         .push(Seen::SendFailed(string(recipient), sent_at, failure));
 }
 
-extern "C" fn delivered(context: *mut c_void, peer: *const c_char, sent_at: u64) {
+extern "C" fn receipt(context: *mut c_void, peer: *const c_char, sent_at: u64, kind: i32) {
     log(context)
         .lock()
         .unwrap()
-        .push(Seen::Delivered(string(peer), sent_at));
+        .push(Seen::Receipt(string(peer), sent_at, kind));
 }
 
 fn callbacks(log: &'static Log) -> SignalBackendCallbacks {
@@ -78,7 +79,7 @@ fn callbacks(log: &'static Log) -> SignalBackendCallbacks {
         failed: Some(failed),
         message_received: Some(message_received),
         send_failed: Some(send_failed),
-        delivered: Some(delivered),
+        receipt: Some(receipt),
     }
 }
 
@@ -100,7 +101,8 @@ fn events_reach_the_c_callbacks() {
         expire_timer: 0,
     });
     events.send_failed("peer", 8, SendFailure::Permanent);
-    events.delivered("peer", 9);
+    events.receipt("peer", 9, Kind::Delivered);
+    events.receipt("peer", 9, Kind::Read);
 
     assert_eq!(
         *log.lock().unwrap(),
@@ -109,7 +111,8 @@ fn events_reach_the_c_callbacks() {
             Seen::Failed(1),
             Seen::Message("peer".into(), 7, "hello".into(), 0),
             Seen::SendFailed("peer".into(), 8, 1),
-            Seen::Delivered("peer".into(), 9),
+            Seen::Receipt("peer".into(), 9, 0),
+            Seen::Receipt("peer".into(), 9, 1),
         ]
     );
 }

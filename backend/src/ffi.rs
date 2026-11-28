@@ -8,6 +8,7 @@ use tokio::sync::mpsc;
 use crate::incoming::Incoming;
 use crate::outgoing::SendFailure;
 use crate::presage_signal::{PresageOpener, store_path};
+use crate::receipt::Kind;
 use crate::session::{self, Command, Events, Failure, Opener};
 
 /// SignalBackendCallbacks in signal_backend.h.
@@ -20,7 +21,7 @@ pub struct SignalBackendCallbacks {
     pub message_received:
         Option<extern "C" fn(*mut c_void, *const c_char, u64, *const c_char, u32)>,
     pub send_failed: Option<extern "C" fn(*mut c_void, *const c_char, u64, i32)>,
-    pub delivered: Option<extern "C" fn(*mut c_void, *const c_char, u64)>,
+    pub receipt: Option<extern "C" fn(*mut c_void, *const c_char, u64, i32)>,
 }
 
 // signal_backend.h lets the callbacks run on any thread.
@@ -65,10 +66,10 @@ impl Events for SignalBackendCallbacks {
         }
     }
 
-    fn delivered(&self, peer: &str, sent_at: u64) {
-        if let Some(delivered) = self.delivered {
+    fn receipt(&self, peer: &str, sent_at: u64, kind: Kind) {
+        if let Some(receipt) = self.receipt {
             let peer = c_string(peer);
-            delivered(self.context, peer.as_ptr(), sent_at);
+            receipt(self.context, peer.as_ptr(), sent_at, kind as i32);
         }
     }
 }

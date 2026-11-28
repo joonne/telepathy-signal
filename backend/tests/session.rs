@@ -7,9 +7,11 @@ use presage::libsignal_service::content::{
     Content, ContentBody, DataMessage, Metadata, ReceiptMessage,
 };
 use presage::libsignal_service::prelude::Uuid;
+use presage::libsignal_service::proto::receipt_message::Type;
 use presage::libsignal_service::protocol::{Aci, DeviceId, ServiceId};
 use signal_backend::incoming::Incoming;
 use signal_backend::outgoing::SendFailure;
+use signal_backend::receipt::Kind;
 use signal_backend::session::{Command, Events, Failure, Opener, Signal, run};
 use tokio::sync::mpsc;
 
@@ -50,12 +52,12 @@ fn text_from_peer(text: &str, sent_at: u64) -> Content {
     )
 }
 
-/// PEER's phone got our messages sent at `sent_at`.
-fn delivery_from_peer(sent_at: &[u64]) -> Content {
+/// PEER's receipt for our messages sent at `sent_at`.
+fn receipt_from_peer(kind: Type, sent_at: &[u64]) -> Content {
     from_peer(
         1_700_000_009_000,
         ContentBody::ReceiptMessage(ReceiptMessage {
-            r#type: None,
+            r#type: Some(kind.into()),
             timestamp: sent_at.to_vec(),
         }),
     )
@@ -67,7 +69,7 @@ enum Seen {
     Failed(Failure),
     Message(Incoming),
     SendFailed(String, u64, SendFailure),
-    Delivered(String, u64),
+    Receipt(String, u64, Kind),
 }
 
 #[derive(Clone, Default)]
@@ -99,10 +101,10 @@ impl Events for Recorder {
             .borrow_mut()
             .push(Seen::SendFailed(recipient.into(), sent_at, failure));
     }
-    fn delivered(&self, peer: &str, sent_at: u64) {
+    fn receipt(&self, peer: &str, sent_at: u64, kind: Kind) {
         self.0
             .borrow_mut()
-            .push(Seen::Delivered(peer.into(), sent_at));
+            .push(Seen::Receipt(peer.into(), sent_at, kind));
     }
 }
 
@@ -250,9 +252,12 @@ fn arriving_messages_reach_telepathy_signal() {
 }
 
 #[test]
-fn delivery_receipts_reach_telepathy_signal() {
+fn receipts_reach_telepathy_signal() {
     let signal = FakeSignal {
-        arriving: vec![delivery_from_peer(&[1_700_000_000_002, 1_700_000_000_003])],
+        arriving: vec![
+            receipt_from_peer(Type::Delivery, &[1_700_000_000_002, 1_700_000_000_003]),
+            receipt_from_peer(Type::Read, &[1_700_000_000_002]),
+        ],
         ..Default::default()
     };
 
@@ -260,8 +265,9 @@ fn delivery_receipts_reach_telepathy_signal() {
         session(FakeOpener::Opens(signal), vec![Command::Start]),
         vec![
             Seen::Connected,
-            Seen::Delivered(PEER.into(), 1_700_000_000_002),
-            Seen::Delivered(PEER.into(), 1_700_000_000_003),
+            Seen::Receipt(PEER.into(), 1_700_000_000_002, Kind::Delivered),
+            Seen::Receipt(PEER.into(), 1_700_000_000_003, Kind::Delivered),
+            Seen::Receipt(PEER.into(), 1_700_000_000_002, Kind::Read),
         ]
     );
 }

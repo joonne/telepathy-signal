@@ -55,17 +55,29 @@ void onSendFailed(void *context, const char *recipient, uint64_t sentAt, int32_t
     Q_EMIT backendFor(context)->sendFailed(*aci, sentAt, sendFailureFrom(code));
 }
 
-void onDelivered(void *context, const char *peer, uint64_t sentAt)
+std::optional<Backend::Receipt> receiptFrom(int32_t kind)
+{
+    switch (kind) {
+    case SIGNAL_RECEIPT_DELIVERED:
+        return Backend::Receipt::Delivered;
+    case SIGNAL_RECEIPT_READ:
+        return Backend::Receipt::Read;
+    }
+    return std::nullopt;
+}
+
+void onReceipt(void *context, const char *peer, uint64_t sentAt, int32_t kind)
 {
     const std::optional<QString> aci = parseAci(QString::fromUtf8(peer));
-    if (!aci)
+    const std::optional<Backend::Receipt> receipt = receiptFrom(kind);
+    if (!aci || !receipt)
         return;
-    Q_EMIT backendFor(context)->delivered(*aci, sentAt);
+    Q_EMIT backendFor(context)->receiptReceived(*aci, sentAt, *receipt);
 }
 
 SignalBackendCallbacks callbacksFor(PresageBackend *backend)
 {
-    return {backend, onConnected, onFailed, onMessageReceived, onSendFailed, onDelivered};
+    return {backend, onConnected, onFailed, onMessageReceived, onSendFailed, onReceipt};
 }
 
 } // namespace
@@ -77,6 +89,7 @@ PresageBackend::PresageBackend(const QString &account)
     qRegisterMetaType<IncomingMessage>();
     qRegisterMetaType<Backend::Failure>();
     qRegisterMetaType<Backend::SendFailure>();
+    qRegisterMetaType<Backend::Receipt>();
 }
 
 PresageBackend::~PresageBackend()
