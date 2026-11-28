@@ -3,6 +3,7 @@
 #include <TelepathyQt/BaseConnection>
 
 #include <QPair>
+#include <QHash>
 #include <QSet>
 
 #include <memory>
@@ -36,6 +37,7 @@ private:
     void onReceipt(const QString &recipient, quint64 sentAt, Backend::Receipt receipt);
     void reportDelivery(const QString &recipient, quint64 sentAt, Tp::DeliveryStatus status);
     TextChannel *channelWith(uint peer);
+    void onAcknowledged(const QString &token);
     Tp::BaseChannelPtr channelFor(const QVariantMap &request, Tp::DBusError *error);
     QStringList inspectHandles(uint handleType, const Tp::UIntList &handles, Tp::DBusError *error);
     Tp::UIntList requestHandles(uint handleType, const QStringList &ids, Tp::DBusError *error);
@@ -53,5 +55,7 @@ private:
     // Signal identifies a message by its sender and timestamp. Presage does not
     // replay acknowledged messages, so remembering this connection's is enough.
     QSet<QPair<QString, quint64>> m_delivered;
+    // Received messages the client has not stored yet, by message token.
+    QHash<QString, QPair<QString, quint64>> m_unacknowledged;
     quint64 m_lastSentAt = 0;
 };

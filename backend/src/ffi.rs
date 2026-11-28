@@ -163,6 +163,21 @@ pub unsafe extern "C" fn signal_backend_send(
     });
 }
 
+/// # Safety
+/// `backend` comes from signal_backend_new() and is not freed; `sender` is a
+/// NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn signal_backend_acknowledge(
+    backend: *mut SignalBackend,
+    sender: *const c_char,
+    sent_at: u64,
+) {
+    unsafe { &*backend }.command(Command::Acknowledge {
+        sender: rust_string(sender),
+        sent_at,
+    });
+}
+
 /// Ends the session; no callback runs after this returns.
 ///
 /// # Safety

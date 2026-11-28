@@ -15,7 +15,6 @@ add_library(signal-cm STATIC
     src/connection.cpp
     src/messageparts.cpp
     src/protocol.cpp
-    src/stubbackend.cpp
     src/textchannel.cpp
 )
 target_include_directories(signal-cm PUBLIC src)
@@ -51,7 +50,7 @@ install(FILES data/org.freedesktop.Telepathy.ConnectionManager.signal.service
         DESTINATION ${CMAKE_INSTALL_DATADIR}/dbus-1/services)
 
 enable_testing()
-foreach(test protocol connection stubbackend handles messageparts)
+foreach(test protocol connection handles messageparts)
     add_executable(tst_${test} tests/tst_${test}.cpp)
     target_link_libraries(tst_${test} PRIVATE signal-cm Qt5::Test)
     target_compile_definitions(tst_${test} PRIVATE

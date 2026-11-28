@@ -2,8 +2,8 @@ use std::ffi::{CStr, c_char, c_void};
 use std::sync::Mutex;
 
 use signal_backend::ffi::{
-    SignalBackend, SignalBackendCallbacks, signal_backend_free, signal_backend_send,
-    signal_backend_start,
+    SignalBackend, SignalBackendCallbacks, signal_backend_acknowledge, signal_backend_free,
+    signal_backend_send, signal_backend_start,
 };
 use signal_backend::incoming::Incoming;
 use signal_backend::outgoing::SendFailure;
@@ -146,6 +146,8 @@ fn a_backend_without_a_store_reports_not_registered_before_free_returns() {
     unsafe {
         signal_backend_start(backend);
         signal_backend_send(backend, c"peer".as_ptr(), 9, c"hi".as_ptr());
+        // Offline: the receipt is dropped without an event.
+        signal_backend_acknowledge(backend, c"peer".as_ptr(), 10);
         signal_backend_free(backend);
     }
 

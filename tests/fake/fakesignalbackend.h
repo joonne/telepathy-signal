@@ -3,6 +3,7 @@
 #include <signal_backend.h>
 
 #include <string>
+#include <utility>
 #include <vector>
 
 struct FakeSent
@@ -20,6 +21,7 @@ struct SignalBackend
     int starts = 0;
     int stops = 0;
     std::vector<FakeSent> sent;
+    std::vector<std::pair<std::string, uint64_t>> acknowledged;
 };
 
 namespace fake {

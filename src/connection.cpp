@@ -169,6 +169,7 @@ void SignalConnection::onMessageReceived(const IncomingMessage &message)
         return;
     channel->receive(incomingParts(message, sender, QDateTime::currentDateTimeUtc()));
     m_delivered.insert(key);
+    m_unacknowledged.insert(messageToken(message.sender, message.sentAt), key);
 }
 
 Tp::BaseChannelPtr SignalConnection::channelFor(const QVariantMap &request, Tp::DBusError *error)
@@ -189,7 +190,8 @@ Tp::BaseChannelPtr SignalConnection::channelFor(const QVariantMap &request, Tp::
             .toUInt();
     return Tp::BaseChannelPtr(new TextChannel(
         this, target, targetID, initiator, idFor(initiator),
-        [this, targetID](const QString &text) { return send(targetID, text); }));
+        [this, targetID](const QString &text) { return send(targetID, text); },
+        [this](const QString &token) { onAcknowledged(token); }));
 }
 
 QString SignalConnection::idFor(uint handle) const
@@ -280,6 +282,13 @@ void SignalConnection::reportDelivery(const QString &recipient, quint64 sentAt,
     if (!channel)
         return;
     channel->receive(deliveryReport(messageToken(recipient, sentAt), peer, recipient, status));
+}
+
+void SignalConnection::onAcknowledged(const QString &token)
+{
+    const QPair<QString, quint64> message = m_unacknowledged.take(token);
+    if (!message.first.isEmpty())
+        m_backend->acknowledge(message.first, message.second);
 }
 
 // The peer's channel, announced as an incoming one if it is not open.

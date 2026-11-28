@@ -1,12 +1,16 @@
 //! The session's Signal account, through Presage and the store signal-register made.
 
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::fs::Permissions;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use futures_util::StreamExt;
 use futures_util::stream::LocalBoxStream;
 use presage::Manager;
-use presage::libsignal_service::content::{Content, DataMessage};
+use presage::libsignal_service::content::{Content, DataMessage, ReceiptMessage};
+use presage::libsignal_service::proto::receipt_message::Type;
 use presage::libsignal_service::protocol::ServiceId;
 use presage::libsignal_service::push_service::ServiceError;
 use presage::manager::Registered;
@@ -58,6 +62,18 @@ impl PresageOpener {
     }
 }
 
+/// SQLite gives its journals the database's mode, so this keeps them private too.
+fn make_private(store: &Path) {
+    let mut journal = store.as_os_str().to_owned();
+    journal.push("-wal");
+    let mut shared = store.as_os_str().to_owned();
+    shared.push("-shm");
+    for file in [store.into(), PathBuf::from(journal), PathBuf::from(shared)] {
+        // A journal that does not exist yet gets the store's mode.
+        let _ = std::fs::set_permissions(file, Permissions::from_mode(0o600));
+    }
+}
+
 impl Opener for PresageOpener {
     type Signal = Manager<SqliteStore, Registered>;
 
@@ -66,6 +82,7 @@ impl Opener for PresageOpener {
         if !self.store.is_file() {
             return Err(Failure::NotRegistered);
         }
+        make_private(&self.store);
         let path = self.store.to_str().ok_or(Failure::NotRegistered)?;
         let store = SqliteStore::open_with_passphrase(path, None, OnNewIdentity::Trust)
             .await
@@ -107,6 +124,20 @@ impl Signal for Manager<SqliteStore, Registered> {
         sent_at: u64,
     ) -> Result<(), SendFailure> {
         self.send_message(peer, message, sent_at)
+            .await
+            .map(drop)
+            .map_err(|error| send_failure(&error))
+    }
+
+    async fn acknowledge(&mut self, peer: ServiceId, sent_at: u64) -> Result<(), SendFailure> {
+        let receipt = ReceiptMessage {
+            r#type: Some(Type::Delivery.into()),
+            timestamp: vec![sent_at],
+        };
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |since| since.as_millis() as u64);
+        self.send_message(peer, receipt, now)
             .await
             .map(drop)
             .map_err(|error| send_failure(&error))

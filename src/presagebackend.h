@@ -15,6 +15,7 @@ public:
     void start() override;
     void stop() override;
     void send(const OutgoingMessage &message) override;
+    void acknowledge(const QString &sender, quint64 sentAt) override;
 
 private:
     SignalBackend *m_backend;

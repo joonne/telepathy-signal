@@ -45,6 +45,8 @@ pub trait Signal: Clone {
         message: DataMessage,
         sent_at: u64,
     ) -> Result<(), SendFailure>;
+    /// Tells the peer its message sent at `sent_at` was delivered.
+    async fn acknowledge(&mut self, peer: ServiceId, sent_at: u64) -> Result<(), SendFailure>;
 }
 
 /// Opens the account the session is for.
@@ -62,6 +64,11 @@ pub enum Command {
         recipient: String,
         sent_at: u64,
         text: String,
+    },
+    /// The peer's message sent at `sent_at` is in the history.
+    Acknowledge {
+        sender: String,
+        sent_at: u64,
     },
 }
 
@@ -101,6 +108,15 @@ pub async fn run(
                 }
                 None => events.send_failed(&recipient, sent_at, SendFailure::Temporary),
             },
+            // Offline, the receipt is lost: the peer only misses a tick.
+            Command::Acknowledge { sender, sent_at } => {
+                if let (Some(connection), Ok(peer)) = (&connection, outgoing::recipient(&sender)) {
+                    let mut signal = connection.signal.clone();
+                    tokio::task::spawn_local(async move {
+                        let _ = signal.acknowledge(peer, sent_at).await;
+                    });
+                }
+            }
         }
     }
 }

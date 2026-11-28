@@ -53,6 +53,8 @@ public:
     virtual void start() = 0;
     virtual void stop() = 0;
     virtual void send(const OutgoingMessage &message) = 0;
+    // The received message from sender, sent at sentAt, is in the history.
+    virtual void acknowledge(const QString &sender, quint64 sentAt) = 0;
 
 Q_SIGNALS:
     void connected();

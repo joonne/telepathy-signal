@@ -48,6 +48,9 @@ void signal_backend_start(SignalBackend *backend);
 void signal_backend_stop(SignalBackend *backend);
 void signal_backend_send(SignalBackend *backend, const char *recipient, uint64_t sent_at,
                          const char *text);
+// The received message from sender (an ACI), sent at sent_at, reached the
+// history: Signal tells the sender it was delivered.
+void signal_backend_acknowledge(SignalBackend *backend, const char *sender, uint64_t sent_at);
 // No callback runs after this returns.
 void signal_backend_free(SignalBackend *backend);
 

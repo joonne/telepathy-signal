@@ -119,6 +119,7 @@ struct FakeSignal {
     /// Set once the session drops the message stream.
     closed: Rc<Cell<bool>>,
     sent: Rc<RefCell<Vec<(ServiceId, DataMessage, u64)>>>,
+    acknowledged: Rc<RefCell<Vec<(ServiceId, u64)>>>,
 }
 
 impl Signal for FakeSignal {
@@ -153,6 +154,11 @@ impl Signal for FakeSignal {
             return Err(failure);
         }
         self.sent.borrow_mut().push((peer, message, sent_at));
+        Ok(())
+    }
+
+    async fn acknowledge(&mut self, peer: ServiceId, sent_at: u64) -> Result<(), SendFailure> {
+        self.acknowledged.borrow_mut().push((peer, sent_at));
         Ok(())
     }
 }
@@ -425,4 +431,40 @@ fn start_while_connected_keeps_the_connection() {
         ),
         vec![Seen::Connected]
     );
+}
+
+fn acknowledge(sent_at: u64) -> Command {
+    Command::Acknowledge {
+        sender: PEER.into(),
+        sent_at,
+    }
+}
+
+#[test]
+fn acknowledged_messages_get_a_delivery_receipt() {
+    let signal = FakeSignal::default();
+
+    let seen = session(
+        FakeOpener::Opens(signal.clone()),
+        vec![Command::Start, acknowledge(1_700_000_000_001)],
+    );
+
+    assert_eq!(seen, vec![Seen::Connected]);
+    assert_eq!(
+        *signal.acknowledged.borrow(),
+        vec![(aci(PEER), 1_700_000_000_001)]
+    );
+}
+
+#[test]
+fn acknowledgements_while_offline_are_dropped() {
+    let signal = FakeSignal::default();
+
+    let seen = session(
+        FakeOpener::Opens(signal.clone()),
+        vec![acknowledge(1_700_000_000_001)],
+    );
+
+    assert_eq!(seen, vec![]);
+    assert!(signal.acknowledged.borrow().is_empty());
 }

@@ -61,3 +61,32 @@ fn a_missing_store_is_not_registered_and_stays_missing() {
     assert!(matches!(opened, Err(Failure::NotRegistered)));
     assert!(!store.exists());
 }
+
+// The store holds the identity keys and received messages.
+#[test]
+fn opening_makes_the_store_and_its_journals_private() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = tempfile::tempdir().unwrap();
+    let store = home.path().join("store.db3");
+    let files = [
+        store.clone(),
+        home.path().join("store.db3-wal"),
+        home.path().join("store.db3-shm"),
+    ];
+    for file in &files {
+        std::fs::write(file, b"").unwrap();
+        std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o644)).unwrap();
+    }
+
+    let _ = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(PresageOpener::new(store).open());
+
+    for file in &files {
+        let mode = std::fs::metadata(file).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600, "{}", file.display());
+    }
+}

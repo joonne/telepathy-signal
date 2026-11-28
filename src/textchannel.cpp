@@ -7,16 +7,19 @@
 
 TextChannel::TextChannel(Tp::BaseConnection *connection, uint targetHandle,
                          const QString &targetID, uint initiatorHandle,
-                         const QString &initiatorID, Sender sender)
+                         const QString &initiatorID, Sender sender,
+                         Acknowledged acknowledged)
     : Tp::BaseChannel(connection->dbusConnection(), connection, TP_QT_IFACE_CHANNEL_TYPE_TEXT,
                       Tp::HandleTypeContact, targetHandle)
     , m_sender(std::move(sender))
+    , m_acknowledged(std::move(acknowledged))
 {
     setTargetID(targetID);
     setInitiatorHandle(initiatorHandle);
     setInitiatorID(initiatorID);
 
     m_text = Tp::BaseChannelTextType::create(this);
+    m_text->setMessageAcknowledgedCallback(Tp::memFun(this, &TextChannel::onAcknowledged));
     plugInterface(m_text);
     auto messages = Tp::BaseChannelMessagesInterface::create(
         m_text.data(), {QStringLiteral("text/plain")}, {Tp::ChannelTextMessageTypeNormal}, 0, 0);
@@ -32,6 +35,11 @@ QString TextChannel::sendMessage(const Tp::MessagePartList &parts, uint, Tp::DBu
         return QString();
     }
     return m_sender(*text);
+}
+
+void TextChannel::onAcknowledged(QString token)
+{
+    m_acknowledged(token);
 }
 
 Tp::RequestableChannelClass TextChannel::requestableClass()

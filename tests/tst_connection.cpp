@@ -21,10 +21,15 @@ public:
     void start() override { ++starts; }
     void stop() override { ++stops; }
     void send(const OutgoingMessage &message) override { sent << message; }
+    void acknowledge(const QString &sender, quint64 sentAt) override
+    {
+        acknowledged << qMakePair(sender, sentAt);
+    }
 
     int starts = 0;
     int stops = 0;
     QList<OutgoingMessage> sent;
+    QList<QPair<QString, quint64>> acknowledged;
 };
 
 // Records the connection's StatusChanged D-Bus signals.
@@ -354,6 +359,30 @@ private Q_SLOTS:
                  QVariant(QStringLiteral("later")));
     }
 
+    // commhistoryd acknowledges a message once it is in the history; only
+    // then has it reached the user's phone.
+    void storedMessageIsAcknowledgedToTheSender()
+    {
+        connectAndGoOnline();
+        ChannelRecorder recorder;
+        QVERIFY(recordNewChannels(&recorder));
+        Q_EMIT m_backend->messageReceived(messageFrom(Alice, 1764250000123, QStringLiteral("hi")));
+        QTRY_COMPARE(recorder.channels.size(), 1);
+        const QDBusObjectPath channel = recorder.channels.first().channel;
+        const uint id = pendingMessages(channel)
+                            .first()
+                            .value(0)
+                            .value(QStringLiteral("pending-message-id"))
+                            .variant()
+                            .toUInt();
+        QVERIFY(m_backend->acknowledged.isEmpty());
+
+        QCOMPARE(acknowledgePending(channel, {id}).errorName(), QString());
+
+        QCOMPARE(m_backend->acknowledged,
+                 (QList<QPair<QString, quint64>>{qMakePair(Alice, quint64(1764250000123))}));
+    }
+
     void resolvesTheSenderOfAMessage()
     {
         connectAndGoOnline();
@@ -612,6 +641,15 @@ private:
         const QDBusMessage reply = m_bus->connection().call(call);
         return qdbus_cast<Tp::MessagePartListList>(
             reply.arguments().value(0).value<QDBusVariant>().variant().value<QDBusArgument>());
+    }
+
+    QDBusMessage acknowledgePending(const QDBusObjectPath &channel, const Tp::UIntList &ids)
+    {
+        QDBusMessage call = QDBusMessage::createMethodCall(
+            m_connection->busName(), channel.path(), TP_QT_IFACE_CHANNEL_TYPE_TEXT,
+            QStringLiteral("AcknowledgePendingMessages"));
+        call << QVariant::fromValue(ids);
+        return m_bus->connection().call(call);
     }
 
     void connectAndGoOnline()

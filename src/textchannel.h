@@ -10,11 +10,14 @@ class TextChannel : public Tp::BaseChannel
 public:
     // Sends text to the target and returns the message token.
     using Sender = std::function<QString(const QString &text)>;
+    // Told the token of each received message the client has stored.
+    using Acknowledged = std::function<void(const QString &token)>;
 
     // Registers on the connection's bus; BaseChannel::create() would always
     // use the session bus.
     TextChannel(Tp::BaseConnection *connection, uint targetHandle, const QString &targetID,
-                uint initiatorHandle, const QString &initiatorID, Sender sender);
+                uint initiatorHandle, const QString &initiatorID, Sender sender,
+                Acknowledged acknowledged);
 
     void receive(const Tp::MessagePartList &parts);
 
@@ -24,7 +27,9 @@ public:
 
 private:
     QString sendMessage(const Tp::MessagePartList &parts, uint flags, Tp::DBusError *error);
+    void onAcknowledged(QString token);
 
     Tp::BaseChannelTextTypePtr m_text;
     Sender m_sender;
+    Acknowledged m_acknowledged;
 };
