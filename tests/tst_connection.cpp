@@ -193,6 +193,18 @@ private Q_SLOTS:
         QVERIFY(interfaces.contains(TP_QT_IFACE_CONNECTION_INTERFACE_SIMPLE_PRESENCE));
     }
 
+    // commhistoryd tracks a peer's presence only through contact attributes,
+    // and warns that a message might not arrive when it has none.
+    void offersPresenceAsAContactAttribute()
+    {
+        const QStringList interfaces =
+            property(TP_QT_IFACE_CONNECTION_INTERFACE_CONTACTS,
+                     QStringLiteral("ContactAttributeInterfaces"))
+                .toStringList();
+
+        QVERIFY(interfaces.contains(TP_QT_IFACE_CONNECTION_INTERFACE_SIMPLE_PRESENCE));
+    }
+
     void acceptsAvailableAsThePresence()
     {
         callConnection(QStringLiteral("Connect"));
@@ -361,6 +373,28 @@ private Q_SLOTS:
         const auto attributes = qdbus_cast<Tp::ContactAttributesMap>(reply.arguments().value(0));
         QCOMPARE(attributes.value(sender).value(TP_QT_IFACE_CONNECTION + QLatin1String("/contact-id")),
                  QVariant(Alice));
+    }
+
+    // Signal has no presence: a peer is neither online nor offline.
+    void peerPresenceIsUnknown()
+    {
+        connectAndGoOnline();
+        const uint alice =
+            qdbus_cast<Tp::UIntList>(call(TP_QT_IFACE_CONNECTION, QStringLiteral("RequestHandles"),
+                                          {uint(Tp::HandleTypeContact), QStringList{Alice}})
+                                         .arguments()
+                                         .value(0))
+                .value(0);
+
+        const QDBusMessage reply =
+            call(TP_QT_IFACE_CONNECTION_INTERFACE_CONTACTS, QStringLiteral("GetContactAttributes"),
+                 {QVariant::fromValue(Tp::UIntList{alice}),
+                  QStringList{TP_QT_IFACE_CONNECTION_INTERFACE_SIMPLE_PRESENCE}, true});
+
+        const auto attributes = qdbus_cast<Tp::ContactAttributesMap>(reply.arguments().value(0));
+        const auto presence = qdbus_cast<Tp::SimplePresence>(attributes.value(alice).value(
+            TP_QT_IFACE_CONNECTION_INTERFACE_SIMPLE_PRESENCE + QLatin1String("/presence")));
+        QCOMPARE(presence.status, QStringLiteral("unknown"));
     }
 
     void offersOneToOneTextChannels()
@@ -582,10 +616,15 @@ private:
 
     QVariant connectionProperty(const QString &name)
     {
+        return property(TP_QT_IFACE_CONNECTION, name);
+    }
+
+    QVariant property(const QString &interface, const QString &name)
+    {
         QDBusMessage call = QDBusMessage::createMethodCall(
             m_connection->busName(), m_connection->objectPath(),
             QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("Get"));
-        call << TP_QT_IFACE_CONNECTION << name;
+        call << interface << name;
         const QDBusMessage reply = m_bus->connection().call(call);
         return reply.arguments().value(0).value<QDBusVariant>().variant();
     }

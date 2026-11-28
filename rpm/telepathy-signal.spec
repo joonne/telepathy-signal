@@ -1,7 +1,7 @@
 Name:       telepathy-signal
 Summary:    Signal connection manager for Telepathy
 Version:    0.1.0
-Release:    2
+Release:    4
 License:    AGPL-3.0-or-later
 Source0:    %{name}-%{version}.tar.gz
 BuildRequires:  cmake
@@ -77,6 +77,14 @@ ctest --test-dir build --output-on-failure
 
 %install
 %make_install -C build
+
+%post
+# Mission Control reads the managers only when it starts, and skips accounts
+# of a manager it does not know. D-Bus starts it again when next needed.
+if [ "$1" -eq 1 ]; then
+    # Busybox pkill -x sees only the first 15 characters of the name.
+    pkill -f "^/usr/libexec/mission-control-5" || :
+fi
 
 %files
 %{_libexecdir}/telepathy-signal

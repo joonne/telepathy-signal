@@ -22,7 +22,7 @@ inline std::optional<QString> parseAci(const QString &id)
 class Handles
 {
 public:
-    static const uint Self = 1;
+    static constexpr uint Self = 1;
 
     uint ensure(const QString &id)
     {

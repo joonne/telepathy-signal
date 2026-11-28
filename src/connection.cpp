@@ -63,6 +63,8 @@ SignalConnection::SignalConnection(const QDBusConnection &dbusConnection, const 
     requests->requestableChannelClasses = {TextChannel::requestableClass()};
     plugInterface(requests);
     auto contacts = Tp::BaseConnectionContactsInterface::create();
+    contacts->setContactAttributeInterfaces(
+        {TP_QT_IFACE_CONNECTION, TP_QT_IFACE_CONNECTION_INTERFACE_SIMPLE_PRESENCE});
     contacts->setGetContactAttributesCallback(
         Tp::memFun(this, &SignalConnection::contactAttributes));
     plugInterface(contacts);
@@ -129,9 +131,12 @@ uint SignalConnection::setPresence(const QString &, const QString &, Tp::DBusErr
 }
 
 Tp::ContactAttributesMap SignalConnection::contactAttributes(const Tp::UIntList &handles,
-                                                             const QStringList &,
+                                                             const QStringList &interfaces,
                                                              Tp::DBusError *error)
 {
+    const bool withPresence = interfaces.contains(TP_QT_IFACE_CONNECTION_INTERFACE_SIMPLE_PRESENCE);
+    const Tp::SimpleContactPresences presences =
+        withPresence ? m_presence->getPresences(handles) : Tp::SimpleContactPresences();
     Tp::ContactAttributesMap attributes;
     for (const uint handle : handles) {
         const QString id = idFor(handle);
@@ -140,6 +145,10 @@ Tp::ContactAttributesMap SignalConnection::contactAttributes(const Tp::UIntList 
             return Tp::ContactAttributesMap();
         }
         attributes[handle][TP_QT_IFACE_CONNECTION + QLatin1String("/contact-id")] = id;
+        if (withPresence)
+            attributes[handle][TP_QT_IFACE_CONNECTION_INTERFACE_SIMPLE_PRESENCE
+                               + QLatin1String("/presence")] =
+                QVariant::fromValue(presences.value(handle));
     }
     return attributes;
 }
