@@ -3088,6 +3088,7 @@ name = "signal-backend"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "http",
  "presage",
 ]
 

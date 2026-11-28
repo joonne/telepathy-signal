@@ -1,0 +1,48 @@
+use presage::libsignal_service::content::DataMessage;
+use presage::libsignal_service::prelude::Uuid;
+use presage::libsignal_service::protocol::{Aci, ServiceId};
+use signal_backend::outgoing::{SendFailure, outgoing, recipient};
+
+#[test]
+fn builds_a_text_message() {
+    assert_eq!(
+        outgoing("Hyvää päivää", 1_700_000_000_123, None),
+        Ok(DataMessage {
+            body: Some("Hyvää päivää".to_owned()),
+            timestamp: Some(1_700_000_000_123),
+            ..Default::default()
+        })
+    );
+}
+
+#[test]
+fn refuses_chats_with_disappearing_messages() {
+    assert_eq!(
+        outgoing("Hei", 1_700_000_000_123, Some((3600, 2))),
+        Err(SendFailure::Permanent)
+    );
+}
+
+#[test]
+fn sends_to_chats_whose_timer_was_turned_off() {
+    assert!(outgoing("Hei", 1_700_000_000_123, Some((0, 3))).is_ok());
+}
+
+#[test]
+fn addresses_a_peer_by_aci() {
+    let expected = Aci::from(Uuid::parse_str("0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a").unwrap());
+
+    assert_eq!(
+        recipient("0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a"),
+        Ok(ServiceId::Aci(expected))
+    );
+}
+
+#[test]
+fn refuses_recipients_that_are_not_acis() {
+    assert_eq!(recipient("+358401234567"), Err(SendFailure::Permanent));
+    assert_eq!(
+        recipient("PNI:0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a"),
+        Err(SendFailure::Permanent)
+    );
+}

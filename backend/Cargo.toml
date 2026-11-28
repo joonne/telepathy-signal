@@ -13,6 +13,7 @@ crate-type = ["staticlib", "rlib"]
 presage = { git = "https://github.com/whisperfish/presage", rev = "c16d00bba8679aa2f1f694b6496fd5e897b44991" }
 
 [dev-dependencies]
+http = "1"
 chrono = "0.4"
 
 # Unoptimized ML-KEM can overflow the stack (as in Presage's workspace).
