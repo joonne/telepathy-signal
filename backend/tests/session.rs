@@ -1,0 +1,379 @@
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+use chrono::{TimeZone, Utc};
+use futures_util::stream::{self, LocalBoxStream, StreamExt};
+use presage::libsignal_service::content::{Content, ContentBody, DataMessage, Metadata};
+use presage::libsignal_service::prelude::Uuid;
+use presage::libsignal_service::protocol::{Aci, DeviceId, ServiceId};
+use signal_backend::incoming::Incoming;
+use signal_backend::outgoing::SendFailure;
+use signal_backend::session::{Command, Events, Failure, Opener, Signal, run};
+use tokio::sync::mpsc;
+
+const PEER: &str = "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a";
+const ME: &str = "5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9";
+
+fn aci(uuid: &str) -> ServiceId {
+    ServiceId::Aci(Aci::from(Uuid::parse_str(uuid).unwrap()))
+}
+
+/// A text message from PEER, sent at `sent_at`.
+fn text_from_peer(text: &str, sent_at: u64) -> Content {
+    Content {
+        metadata: Metadata {
+            sender: aci(PEER),
+            destination: aci(ME),
+            sender_device: DeviceId::new(1).unwrap(),
+            pni_verified: None,
+            client_timestamp: Utc.timestamp_millis_opt(sent_at as i64).unwrap(),
+            server_timestamp: Utc.timestamp_millis_opt(sent_at as i64).unwrap(),
+            needs_receipt: true,
+            unidentified_sender: true,
+            was_plaintext: false,
+            server_guid: None,
+        },
+        body: ContentBody::DataMessage(DataMessage {
+            body: Some(text.into()),
+            timestamp: Some(sent_at),
+            ..Default::default()
+        }),
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Seen {
+    Connected,
+    Failed(Failure),
+    Message(Incoming),
+    SendFailed(String, u64, SendFailure),
+}
+
+#[derive(Clone, Default)]
+struct Recorder(Rc<RefCell<Vec<Seen>>>);
+
+impl Recorder {
+    fn seen(&self) -> Vec<Seen> {
+        self.0.take()
+    }
+}
+
+impl Events for Recorder {
+    fn connected(&self) {
+        self.0.borrow_mut().push(Seen::Connected);
+    }
+    fn failed(&self, failure: Failure) {
+        self.0.borrow_mut().push(Seen::Failed(failure));
+    }
+    fn message_received(&self, message: &Incoming) {
+        self.0.borrow_mut().push(Seen::Message(Incoming {
+            sender: message.sender.clone(),
+            sent_at: message.sent_at,
+            text: message.text.clone(),
+            expire_timer: message.expire_timer,
+        }));
+    }
+    fn send_failed(&self, recipient: &str, sent_at: u64, failure: SendFailure) {
+        self.0
+            .borrow_mut()
+            .push(Seen::SendFailed(recipient.into(), sent_at, failure));
+    }
+}
+
+/// A registered account whose messages and sends the test scripts.
+#[derive(Clone, Default)]
+struct FakeSignal {
+    arriving: Vec<Content>,
+    /// Whether the connection drops after the arriving messages.
+    drops: bool,
+    chat_timer: Option<(u32, u32)>,
+    send_fails: Option<SendFailure>,
+    /// Set once the session drops the message stream.
+    closed: Rc<Cell<bool>>,
+    sent: Rc<RefCell<Vec<(ServiceId, DataMessage, u64)>>>,
+}
+
+impl Signal for FakeSignal {
+    async fn messages(&mut self) -> Result<LocalBoxStream<'static, Content>, Failure> {
+        // An open connection: nothing arrives until the test says so.
+        let arriving = stream::iter(self.arriving.clone());
+        let messages = if self.drops {
+            arriving.boxed_local()
+        } else {
+            arriving.chain(stream::pending()).boxed_local()
+        };
+        let closed = Closed(self.closed.clone());
+        Ok(messages
+            .map(move |content| {
+                let _ = &closed;
+                content
+            })
+            .boxed_local())
+    }
+
+    async fn chat_timer(&self, _peer: &ServiceId) -> Option<(u32, u32)> {
+        self.chat_timer
+    }
+
+    async fn send(
+        &mut self,
+        peer: ServiceId,
+        message: DataMessage,
+        sent_at: u64,
+    ) -> Result<(), SendFailure> {
+        if let Some(failure) = self.send_fails {
+            return Err(failure);
+        }
+        self.sent.borrow_mut().push((peer, message, sent_at));
+        Ok(())
+    }
+}
+
+struct Closed(Rc<Cell<bool>>);
+
+impl Drop for Closed {
+    fn drop(&mut self) {
+        self.0.set(true);
+    }
+}
+
+enum FakeOpener {
+    Fails(Failure),
+    Opens(FakeSignal),
+}
+
+impl Opener for FakeOpener {
+    type Signal = FakeSignal;
+
+    async fn open(&self) -> Result<FakeSignal, Failure> {
+        match self {
+            FakeOpener::Fails(failure) => Err(*failure),
+            FakeOpener::Opens(signal) => Ok(signal.clone()),
+        }
+    }
+}
+
+async fn settle() {
+    for _ in 0..20 {
+        tokio::task::yield_now().await;
+    }
+}
+
+/// Runs the session for `commands`, letting it settle after each, then ends it.
+fn session(opener: FakeOpener, commands: Vec<Command>) -> Vec<Seen> {
+    let events = Recorder::default();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let local = tokio::task::LocalSet::new();
+    let (sender, receiver) = mpsc::unbounded_channel();
+    let session = local.spawn_local(run(opener, events.clone(), receiver));
+    local.block_on(&runtime, async {
+        for command in commands {
+            sender.send(command).unwrap();
+            settle().await;
+        }
+        drop(sender);
+        session.await.unwrap();
+    });
+    events.seen()
+}
+
+#[test]
+fn start_reports_an_account_that_cannot_be_opened() {
+    assert_eq!(
+        session(
+            FakeOpener::Fails(Failure::NotRegistered),
+            vec![Command::Start]
+        ),
+        vec![Seen::Failed(Failure::NotRegistered)]
+    );
+}
+
+#[test]
+fn start_reports_connected_once_messages_flow() {
+    assert_eq!(
+        session(
+            FakeOpener::Opens(FakeSignal::default()),
+            vec![Command::Start]
+        ),
+        vec![Seen::Connected]
+    );
+}
+
+#[test]
+fn arriving_messages_reach_telepathy_signal() {
+    let signal = FakeSignal {
+        arriving: vec![text_from_peer("hello", 1_700_000_000_001)],
+        ..Default::default()
+    };
+
+    assert_eq!(
+        session(FakeOpener::Opens(signal), vec![Command::Start]),
+        vec![
+            Seen::Connected,
+            Seen::Message(Incoming {
+                sender: PEER.into(),
+                sent_at: 1_700_000_000_001,
+                text: "hello".into(),
+                expire_timer: 0,
+            }),
+        ]
+    );
+}
+
+#[test]
+fn a_dropped_connection_is_reported() {
+    let signal = FakeSignal {
+        drops: true,
+        ..Default::default()
+    };
+
+    assert_eq!(
+        session(FakeOpener::Opens(signal), vec![Command::Start]),
+        vec![Seen::Connected, Seen::Failed(Failure::Unreachable)]
+    );
+}
+
+fn send(text: &str, sent_at: u64) -> Command {
+    Command::Send {
+        recipient: PEER.into(),
+        sent_at,
+        text: text.into(),
+    }
+}
+
+#[test]
+fn sends_go_to_the_peer() {
+    let signal = FakeSignal::default();
+
+    let seen = session(
+        FakeOpener::Opens(signal.clone()),
+        vec![Command::Start, send("hi", 1_700_000_000_002)],
+    );
+
+    assert_eq!(seen, vec![Seen::Connected]);
+    assert_eq!(
+        *signal.sent.borrow(),
+        vec![(
+            aci(PEER),
+            DataMessage {
+                body: Some("hi".into()),
+                timestamp: Some(1_700_000_000_002),
+                ..Default::default()
+            },
+            1_700_000_000_002
+        )]
+    );
+}
+
+#[test]
+fn sends_to_disappearing_chats_are_refused() {
+    let signal = FakeSignal {
+        chat_timer: Some((3600, 2)),
+        ..Default::default()
+    };
+
+    let seen = session(
+        FakeOpener::Opens(signal.clone()),
+        vec![Command::Start, send("hi", 1_700_000_000_002)],
+    );
+
+    assert_eq!(
+        seen,
+        vec![
+            Seen::Connected,
+            Seen::SendFailed(PEER.into(), 1_700_000_000_002, SendFailure::Permanent)
+        ]
+    );
+    assert!(signal.sent.borrow().is_empty());
+}
+
+#[test]
+fn failed_sends_are_reported() {
+    let signal = FakeSignal {
+        send_fails: Some(SendFailure::Temporary),
+        ..Default::default()
+    };
+
+    assert_eq!(
+        session(
+            FakeOpener::Opens(signal),
+            vec![Command::Start, send("hi", 1_700_000_000_002)]
+        ),
+        vec![
+            Seen::Connected,
+            Seen::SendFailed(PEER.into(), 1_700_000_000_002, SendFailure::Temporary)
+        ]
+    );
+}
+
+#[test]
+fn sends_to_a_malformed_aci_are_refused() {
+    let command = Command::Send {
+        recipient: "not-an-aci".into(),
+        sent_at: 1_700_000_000_002,
+        text: "hi".into(),
+    };
+
+    assert_eq!(
+        session(
+            FakeOpener::Opens(FakeSignal::default()),
+            vec![Command::Start, command]
+        ),
+        vec![
+            Seen::Connected,
+            Seen::SendFailed(
+                "not-an-aci".into(),
+                1_700_000_000_002,
+                SendFailure::Permanent
+            )
+        ]
+    );
+}
+
+#[test]
+fn sends_before_start_fail_for_now() {
+    assert_eq!(
+        session(
+            FakeOpener::Opens(FakeSignal::default()),
+            vec![send("hi", 1_700_000_000_002)]
+        ),
+        vec![Seen::SendFailed(
+            PEER.into(),
+            1_700_000_000_002,
+            SendFailure::Temporary
+        )]
+    );
+}
+
+#[test]
+fn stop_closes_the_connection() {
+    let signal = FakeSignal::default();
+
+    let seen = session(
+        FakeOpener::Opens(signal.clone()),
+        vec![Command::Start, Command::Stop, send("hi", 1_700_000_000_002)],
+    );
+
+    assert!(signal.closed.get());
+    assert_eq!(
+        seen,
+        vec![
+            Seen::Connected,
+            Seen::SendFailed(PEER.into(), 1_700_000_000_002, SendFailure::Temporary)
+        ]
+    );
+}
+
+#[test]
+fn start_while_connected_keeps_the_connection() {
+    assert_eq!(
+        session(
+            FakeOpener::Opens(FakeSignal::default()),
+            vec![Command::Start, Command::Start]
+        ),
+        vec![Seen::Connected]
+    );
+}

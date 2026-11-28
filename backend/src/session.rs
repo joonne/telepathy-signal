@@ -1,0 +1,146 @@
+//! One account's connection to Signal, independent of Presage and of C.
+//!
+//! Presage futures are not `Send`: the session runs on one thread, so its
+//! traits need no `Send` bounds.
+#![allow(async_fn_in_trait)]
+
+use std::rc::Rc;
+
+use futures_util::StreamExt;
+use futures_util::stream::LocalBoxStream;
+use presage::libsignal_service::content::{Content, DataMessage};
+use presage::libsignal_service::protocol::ServiceId;
+use tokio::sync::mpsc;
+
+use crate::incoming::{Incoming, incoming};
+use crate::outgoing::{self, SendFailure};
+
+/// Why the connection failed; the values of SIGNAL_FAILURE_* in signal_backend.h.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(i32)]
+pub enum Failure {
+    NotRegistered = 0,
+    Unreachable = 1,
+}
+
+/// What telepathy-signal hears from the session.
+pub trait Events {
+    fn connected(&self);
+    fn failed(&self, failure: Failure);
+    fn message_received(&self, message: &Incoming);
+    fn send_failed(&self, recipient: &str, sent_at: u64, failure: SendFailure);
+}
+
+/// A registered Signal account.
+pub trait Signal: Clone {
+    async fn messages(&mut self) -> Result<LocalBoxStream<'static, Content>, Failure>;
+    /// The chat's disappearing timer and its version, if the chat has one.
+    async fn chat_timer(&self, peer: &ServiceId) -> Option<(u32, u32)>;
+    async fn send(
+        &mut self,
+        peer: ServiceId,
+        message: DataMessage,
+        sent_at: u64,
+    ) -> Result<(), SendFailure>;
+}
+
+/// Opens the account the session is for.
+pub trait Opener {
+    type Signal: Signal + 'static;
+    async fn open(&self) -> Result<Self::Signal, Failure>;
+}
+
+#[derive(Debug)]
+pub enum Command {
+    Start,
+    Stop,
+    /// A text message to the peer with this ACI.
+    Send {
+        recipient: String,
+        sent_at: u64,
+        text: String,
+    },
+}
+
+/// Serves `commands` until their sender is gone. Runs inside a `LocalSet`.
+pub async fn run(
+    opener: impl Opener,
+    events: impl Events + 'static,
+    mut commands: mpsc::UnboundedReceiver<Command>,
+) {
+    let events = Rc::new(events);
+    let mut connection = None;
+    while let Some(command) = commands.recv().await {
+        match command {
+            Command::Start if connection.is_some() => {}
+            Command::Start => match opener.open().await {
+                Ok(signal) => {
+                    let receiving =
+                        tokio::task::spawn_local(receive(signal.clone(), events.clone()));
+                    connection = Some(Connection { signal, receiving });
+                }
+                Err(failure) => events.failed(failure),
+            },
+            Command::Stop => connection = None,
+            Command::Send {
+                recipient,
+                sent_at,
+                text,
+            } => match &connection {
+                Some(connection) => {
+                    tokio::task::spawn_local(send(
+                        connection.signal.clone(),
+                        events.clone(),
+                        recipient,
+                        sent_at,
+                        text,
+                    ));
+                }
+                None => events.send_failed(&recipient, sent_at, SendFailure::Temporary),
+            },
+        }
+    }
+}
+
+/// A started session: receiving until dropped.
+struct Connection<S> {
+    signal: S,
+    receiving: tokio::task::JoinHandle<()>,
+}
+
+impl<S> Drop for Connection<S> {
+    fn drop(&mut self) {
+        self.receiving.abort();
+    }
+}
+
+async fn receive(mut signal: impl Signal, events: Rc<impl Events>) {
+    let mut messages = match signal.messages().await {
+        Ok(messages) => messages,
+        Err(failure) => return events.failed(failure),
+    };
+    events.connected();
+    while let Some(content) = messages.next().await {
+        if let Some(message) = incoming(&content) {
+            events.message_received(&message);
+        }
+    }
+    events.failed(Failure::Unreachable);
+}
+
+async fn send(
+    mut signal: impl Signal,
+    events: Rc<impl Events>,
+    recipient: String,
+    sent_at: u64,
+    text: String,
+) {
+    let sent = async {
+        let peer = outgoing::recipient(&recipient)?;
+        let message = outgoing::outgoing(&text, sent_at, signal.chat_timer(&peer).await)?;
+        signal.send(peer, message, sent_at).await
+    };
+    if let Err(failure) = sent.await {
+        events.send_failed(&recipient, sent_at, failure);
+    }
+}

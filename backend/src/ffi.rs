@@ -1,0 +1,166 @@
+//! The C interface in src/signal_backend.h.
+
+use std::ffi::{CStr, CString, c_char, c_void};
+use std::thread::JoinHandle;
+
+use tokio::sync::mpsc;
+
+use crate::incoming::Incoming;
+use crate::outgoing::SendFailure;
+use crate::presage_signal::{PresageOpener, store_path};
+use crate::session::{self, Command, Events, Failure, Opener};
+
+/// SignalBackendCallbacks in signal_backend.h.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SignalBackendCallbacks {
+    pub context: *mut c_void,
+    pub connected: Option<extern "C" fn(*mut c_void)>,
+    pub failed: Option<extern "C" fn(*mut c_void, i32)>,
+    pub message_received:
+        Option<extern "C" fn(*mut c_void, *const c_char, u64, *const c_char, u32)>,
+    pub send_failed: Option<extern "C" fn(*mut c_void, *const c_char, u64, i32)>,
+}
+
+// signal_backend.h lets the callbacks run on any thread.
+unsafe impl Send for SignalBackendCallbacks {}
+
+/// C strings end at NUL, so a NUL inside Signal text shows as U+FFFD.
+fn c_string(text: &str) -> CString {
+    CString::new(text.replace('\0', "\u{FFFD}")).expect("no NUL left")
+}
+
+impl Events for SignalBackendCallbacks {
+    fn connected(&self) {
+        if let Some(connected) = self.connected {
+            connected(self.context);
+        }
+    }
+
+    fn failed(&self, failure: Failure) {
+        if let Some(failed) = self.failed {
+            failed(self.context, failure as i32);
+        }
+    }
+
+    fn message_received(&self, message: &Incoming) {
+        if let Some(message_received) = self.message_received {
+            let sender = c_string(&message.sender);
+            let text = c_string(&message.text);
+            message_received(
+                self.context,
+                sender.as_ptr(),
+                message.sent_at,
+                text.as_ptr(),
+                message.expire_timer,
+            );
+        }
+    }
+
+    fn send_failed(&self, recipient: &str, sent_at: u64, failure: SendFailure) {
+        if let Some(send_failed) = self.send_failed {
+            let recipient = c_string(recipient);
+            send_failed(self.context, recipient.as_ptr(), sent_at, failure as i32);
+        }
+    }
+}
+
+/// SignalBackend in signal_backend.h: the session on a thread of its own.
+pub struct SignalBackend {
+    commands: mpsc::UnboundedSender<Command>,
+    thread: JoinHandle<()>,
+}
+
+impl SignalBackend {
+    /// Starts a session for the account `opener` opens; free it with
+    /// signal_backend_free().
+    pub fn spawn(
+        opener: impl Opener + Send + 'static,
+        callbacks: SignalBackendCallbacks,
+    ) -> *mut SignalBackend {
+        let (commands, receiver) = mpsc::unbounded_channel();
+        let thread = std::thread::spawn(move || {
+            let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+            else {
+                return;
+            };
+            let local = tokio::task::LocalSet::new();
+            // Dropping the LocalSet cancels any send still in flight.
+            local.block_on(&runtime, session::run(opener, callbacks, receiver));
+        });
+        Box::into_raw(Box::new(SignalBackend { commands, thread }))
+    }
+
+    fn command(&self, command: Command) {
+        // The session outlives every command: it ends only in signal_backend_free().
+        let _ = self.commands.send(command);
+    }
+}
+
+fn rust_string(text: *const c_char) -> String {
+    unsafe { CStr::from_ptr(text) }
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// # Safety
+/// `account` is a NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn signal_backend_new(
+    account: *const c_char,
+    callbacks: SignalBackendCallbacks,
+) -> *mut SignalBackend {
+    let account = rust_string(account);
+    // Without a home there is no store, and the session reports NotRegistered.
+    let store = store_path(
+        std::env::var_os("XDG_DATA_HOME"),
+        std::env::var_os("HOME"),
+        &account,
+    )
+    .unwrap_or_default();
+    SignalBackend::spawn(PresageOpener::new(store), callbacks)
+}
+
+/// # Safety
+/// `backend` comes from signal_backend_new() and is not freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn signal_backend_start(backend: *mut SignalBackend) {
+    unsafe { &*backend }.command(Command::Start);
+}
+
+/// # Safety
+/// `backend` comes from signal_backend_new() and is not freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn signal_backend_stop(backend: *mut SignalBackend) {
+    unsafe { &*backend }.command(Command::Stop);
+}
+
+/// # Safety
+/// `backend` comes from signal_backend_new() and is not freed; `recipient`
+/// and `text` are NUL-terminated strings.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn signal_backend_send(
+    backend: *mut SignalBackend,
+    recipient: *const c_char,
+    sent_at: u64,
+    text: *const c_char,
+) {
+    unsafe { &*backend }.command(Command::Send {
+        recipient: rust_string(recipient),
+        sent_at,
+        text: rust_string(text),
+    });
+}
+
+/// Ends the session; no callback runs after this returns.
+///
+/// # Safety
+/// `backend` comes from signal_backend_new() and is not freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn signal_backend_free(backend: *mut SignalBackend) {
+    let SignalBackend { commands, thread } = *unsafe { Box::from_raw(backend) };
+    drop(commands);
+    let _ = thread.join();
+}

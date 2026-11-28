@@ -1,0 +1,142 @@
+use std::ffi::{CStr, c_char, c_void};
+use std::sync::Mutex;
+
+use signal_backend::ffi::{
+    SignalBackend, SignalBackendCallbacks, signal_backend_free, signal_backend_send,
+    signal_backend_start,
+};
+use signal_backend::incoming::Incoming;
+use signal_backend::outgoing::SendFailure;
+use signal_backend::presage_signal::PresageOpener;
+use signal_backend::session::{Events, Failure};
+
+#[derive(Debug, PartialEq, Eq)]
+enum Seen {
+    Connected,
+    Failed(i32),
+    Message(String, u64, String, u32),
+    SendFailed(String, u64, i32),
+}
+
+type Log = Mutex<Vec<Seen>>;
+
+fn log(context: *mut c_void) -> &'static Log {
+    unsafe { &*(context as *const Log) }
+}
+
+fn string(text: *const c_char) -> String {
+    unsafe { CStr::from_ptr(text) }.to_str().unwrap().into()
+}
+
+extern "C" fn connected(context: *mut c_void) {
+    log(context).lock().unwrap().push(Seen::Connected);
+}
+
+extern "C" fn failed(context: *mut c_void, failure: i32) {
+    log(context).lock().unwrap().push(Seen::Failed(failure));
+}
+
+extern "C" fn message_received(
+    context: *mut c_void,
+    sender: *const c_char,
+    sent_at: u64,
+    text: *const c_char,
+    expire_timer: u32,
+) {
+    log(context).lock().unwrap().push(Seen::Message(
+        string(sender),
+        sent_at,
+        string(text),
+        expire_timer,
+    ));
+}
+
+extern "C" fn send_failed(
+    context: *mut c_void,
+    recipient: *const c_char,
+    sent_at: u64,
+    failure: i32,
+) {
+    log(context)
+        .lock()
+        .unwrap()
+        .push(Seen::SendFailed(string(recipient), sent_at, failure));
+}
+
+fn callbacks(log: &'static Log) -> SignalBackendCallbacks {
+    SignalBackendCallbacks {
+        context: log as *const Log as *mut c_void,
+        connected: Some(connected),
+        failed: Some(failed),
+        message_received: Some(message_received),
+        send_failed: Some(send_failed),
+    }
+}
+
+fn new_log() -> &'static Log {
+    Box::leak(Box::new(Mutex::new(Vec::new())))
+}
+
+#[test]
+fn events_reach_the_c_callbacks() {
+    let log = new_log();
+    let events = callbacks(log);
+
+    events.connected();
+    events.failed(Failure::Unreachable);
+    events.message_received(&Incoming {
+        sender: "peer".into(),
+        sent_at: 7,
+        text: "hello".into(),
+        expire_timer: 0,
+    });
+    events.send_failed("peer", 8, SendFailure::Permanent);
+
+    assert_eq!(
+        *log.lock().unwrap(),
+        vec![
+            Seen::Connected,
+            Seen::Failed(1),
+            Seen::Message("peer".into(), 7, "hello".into(), 0),
+            Seen::SendFailed("peer".into(), 8, 1),
+        ]
+    );
+}
+
+#[test]
+fn nul_characters_cannot_cut_a_message_short() {
+    let log = new_log();
+
+    callbacks(log).message_received(&Incoming {
+        sender: "peer".into(),
+        sent_at: 7,
+        text: "a\0b".into(),
+        expire_timer: 0,
+    });
+
+    assert_eq!(
+        *log.lock().unwrap(),
+        vec![Seen::Message("peer".into(), 7, "a\u{FFFD}b".into(), 0)]
+    );
+}
+
+#[test]
+fn a_backend_without_a_store_reports_not_registered_before_free_returns() {
+    let log = new_log();
+    let home = tempfile::tempdir().unwrap();
+    let backend = SignalBackend::spawn(
+        PresageOpener::new(home.path().join("store.db3")),
+        callbacks(log),
+    );
+
+    unsafe {
+        signal_backend_start(backend);
+        signal_backend_send(backend, c"peer".as_ptr(), 9, c"hi".as_ptr());
+        signal_backend_free(backend);
+    }
+
+    assert_eq!(
+        *log.lock().unwrap(),
+        vec![Seen::Failed(0), Seen::SendFailed("peer".into(), 9, 0)]
+    );
+}
