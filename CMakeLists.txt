@@ -16,6 +16,7 @@ add_library(signal-cm STATIC
     src/messageparts.cpp
     src/peername.cpp
     src/accountname.cpp
+    src/groupsadaptor.cpp
     src/protocol.cpp
     src/textchannel.cpp
 )

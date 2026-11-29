@@ -28,6 +28,20 @@ struct OutgoingMessage
     QString text;
 };
 
+// A stored Signal group, as the account page lists it.
+struct GroupEntry
+{
+    enum class Membership {
+        Member,
+        Invited, // invited by our account: can be accepted
+        InvitedByNumber, // invited by our number: can only be declined
+    };
+
+    QString id; // the group's public identifier
+    QString title; // empty when the group has none
+    Membership membership = Membership::Member;
+};
+
 // The Signal side of one connection: Presage behind a C interface on the
 // device, a fake in tests.
 class Backend : public QObject
@@ -63,6 +77,10 @@ public:
     // Our profile name from the account's display name; ignored when it is
     // the account's number.
     virtual void setProfileName(const QString &displayName) = 0;
+    // Report the stored groups through groupsListed(), once connected.
+    virtual void listGroups() = 0;
+    virtual void acceptInvitation(const QString &group) = 0;
+    virtual void declineInvitation(const QString &group) = 0;
 
 Q_SIGNALS:
     void connected();
@@ -74,10 +92,13 @@ Q_SIGNALS:
     // Once connected: the peers who have written to us, by ACI.
     void peersListed(const QStringList &peers);
     void groupTitled(const QString &group, const QString &title);
+    void groupsListed(const QList<GroupEntry> &groups);
 };
 
 Q_DECLARE_METATYPE(IncomingMessage)
 Q_DECLARE_METATYPE(PeerName)
+Q_DECLARE_METATYPE(GroupEntry)
+Q_DECLARE_METATYPE(QList<GroupEntry>)
 Q_DECLARE_METATYPE(Backend::Failure)
 Q_DECLARE_METATYPE(Backend::SendFailure)
 Q_DECLARE_METATYPE(Backend::Receipt)

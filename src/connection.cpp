@@ -3,6 +3,7 @@
 #include <TelepathyQt/Constants>
 
 #include "accountname.h"
+#include "groupsadaptor.h"
 #include "messageparts.h"
 #include "textchannel.h"
 
@@ -71,6 +72,11 @@ SignalConnection::SignalConnection(const QDBusConnection &dbusConnection, const 
     // The account's name in Settings is our Signal profile name.
     auto accountName = new AccountName(dbusConnection, account, this);
     connect(accountName, &AccountName::changed, m_backend.get(), &Backend::setProfileName);
+    // The account page's view of the groups, on the manager's bus name.
+    m_groups = new QObject(this);
+    new GroupsAdaptor(m_groups, m_backend.get());
+    QDBusConnection(dbusConnection).registerObject(groupsPath(account), m_groups,
+                                                   QDBusConnection::ExportAdaptors);
     auto requests = Tp::BaseConnectionRequestsInterface::create(this);
     requests->requestableChannelClasses = {TextChannel::requestableClass(),
                                            TextChannel::roomRequestableClass()};
@@ -126,6 +132,7 @@ SignalConnection::SignalConnection(const QDBusConnection &dbusConnection, const 
 // tp-qt keeps a connection's bus name after the connection is gone.
 SignalConnection::~SignalConnection()
 {
+    dbusConnection().unregisterObject(groupsPath(m_account));
     if (isRegistered()) {
         dbusConnection().unregisterObject(objectPath());
         dbusConnection().unregisterService(busName());

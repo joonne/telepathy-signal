@@ -24,6 +24,9 @@ struct SignalBackend
     std::vector<FakeSent> sentToGroups;
     std::vector<std::pair<std::string, uint64_t>> acknowledged;
     std::vector<std::string> profileNames;
+    int groupLists = 0;
+    std::vector<std::string> accepted;
+    std::vector<std::string> declined;
 };
 
 namespace fake {

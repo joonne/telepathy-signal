@@ -17,6 +17,9 @@ public:
     void send(const OutgoingMessage &message) override;
     void acknowledge(const QString &sender, quint64 sentAt) override;
     void setProfileName(const QString &displayName) override;
+    void listGroups() override;
+    void acceptInvitation(const QString &group) override;
+    void declineInvitation(const QString &group) override;
 
 private:
     SignalBackend *m_backend;

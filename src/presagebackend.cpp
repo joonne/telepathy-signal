@@ -109,10 +109,40 @@ void onTitled(void *context, const char *group, const char *title)
     Q_EMIT backendFor(context)->groupTitled(*groupId, QString::fromUtf8(title));
 }
 
+std::optional<GroupEntry::Membership> membershipFrom(int32_t code)
+{
+    switch (code) {
+    case SIGNAL_GROUP_MEMBER:
+        return GroupEntry::Membership::Member;
+    case SIGNAL_GROUP_INVITED:
+        return GroupEntry::Membership::Invited;
+    case SIGNAL_GROUP_INVITED_BY_NUMBER:
+        return GroupEntry::Membership::InvitedByNumber;
+    }
+    return std::nullopt;
+}
+
+void onGroups(void *context, const SignalGroup *groups, size_t count)
+{
+    QList<GroupEntry> entries;
+    for (size_t i = 0; i < count; ++i) {
+        const std::optional<QString> id = parseGroupId(QString::fromUtf8(groups[i].id));
+        const std::optional<GroupEntry::Membership> membership = membershipFrom(groups[i].membership);
+        if (!id || !membership)
+            continue;
+        GroupEntry entry;
+        entry.id = *id;
+        entry.title = QString::fromUtf8(groups[i].title);
+        entry.membership = *membership;
+        entries << entry;
+    }
+    Q_EMIT backendFor(context)->groupsListed(entries);
+}
+
 SignalBackendCallbacks callbacksFor(PresageBackend *backend)
 {
     return {backend,   onConnected, onFailed, onMessageReceived, onSendFailed,
-            onReceipt, onNamed,     onListed, onTitled,          nullptr};
+            onReceipt, onNamed,     onListed, onTitled,          onGroups};
 }
 
 } // namespace
@@ -123,6 +153,7 @@ PresageBackend::PresageBackend(const QString &account)
     // Callbacks emit on a Presage thread; receivers here get them queued.
     qRegisterMetaType<IncomingMessage>();
     qRegisterMetaType<PeerName>();
+    qRegisterMetaType<QList<GroupEntry>>();
     qRegisterMetaType<Backend::Failure>();
     qRegisterMetaType<Backend::SendFailure>();
     qRegisterMetaType<Backend::Receipt>();
@@ -151,6 +182,21 @@ void PresageBackend::acknowledge(const QString &sender, quint64 sentAt)
 void PresageBackend::setProfileName(const QString &displayName)
 {
     signal_backend_set_profile_name(m_backend, displayName.toUtf8().constData());
+}
+
+void PresageBackend::listGroups()
+{
+    signal_backend_list_groups(m_backend);
+}
+
+void PresageBackend::acceptInvitation(const QString &group)
+{
+    signal_backend_accept_invitation(m_backend, group.toUtf8().constData());
+}
+
+void PresageBackend::declineInvitation(const QString &group)
+{
+    signal_backend_decline_invitation(m_backend, group.toUtf8().constData());
 }
 
 void PresageBackend::send(const OutgoingMessage &message)

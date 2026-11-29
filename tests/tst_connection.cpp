@@ -33,12 +33,18 @@ public:
         acknowledged << qMakePair(sender, sentAt);
     }
     void setProfileName(const QString &displayName) override { profileNames << displayName; }
+    void listGroups() override { ++groupLists; }
+    void acceptInvitation(const QString &group) override { accepted << group; }
+    void declineInvitation(const QString &group) override { declined << group; }
 
     int starts = 0;
     int stops = 0;
     QList<OutgoingMessage> sent;
     QList<QPair<QString, quint64>> acknowledged;
     QStringList profileNames;
+    int groupLists = 0;
+    QStringList accepted;
+    QStringList declined;
 };
 
 // Records the connection's StatusChanged D-Bus signals.
@@ -123,6 +129,21 @@ public Q_SLOTS:
     {
         changes << qdbus_cast<Tp::ContactSubscriptionMap>(message.arguments().value(0));
         identifiers << qdbus_cast<Tp::HandleIdentifierMap>(message.arguments().value(1));
+    }
+};
+
+// Records the Groups interface's GroupsChanged D-Bus signals.
+class GroupsRecorder : public QObject
+{
+    Q_OBJECT
+
+public:
+    QList<QVariantList> changes;
+
+public Q_SLOTS:
+    void groupsChanged(const QDBusMessage &message)
+    {
+        changes << qdbus_cast<QVariantList>(message.arguments().value(0));
     }
 };
 
@@ -874,6 +895,55 @@ private Q_SLOTS:
         QCOMPARE(recorder.infos[0].second.size(), 2);
     }
 
+    // The account page lists the groups and answers invitations here.
+    void listingGroupsAsksTheBackend()
+    {
+        connectAndGoOnline();
+
+        const QDBusMessage reply = callGroups(QStringLiteral("ListGroups"), {});
+
+        QCOMPARE(reply.errorName(), QString());
+        QCOMPARE(reply.arguments().value(0).toList(), QVariantList());
+        QVERIFY(m_backend->groupLists > 0);
+    }
+
+    void reportedGroupsAreAnnouncedAndListed()
+    {
+        connectAndGoOnline();
+        GroupsRecorder recorder;
+        QVERIFY(m_bus->connection().connect(
+            m_connection->busName(), QStringLiteral("/io/github/sailfish_telepathy/Signal/358401234567"),
+            QStringLiteral("io.github.sailfish_telepathy.Signal.Groups"),
+            QStringLiteral("GroupsChanged"), &recorder, SLOT(groupsChanged(QDBusMessage))));
+        GroupEntry invitation;
+        invitation.id = Group;
+        invitation.title = QStringLiteral("Book club");
+        invitation.membership = GroupEntry::Membership::Invited;
+
+        Q_EMIT m_backend->groupsListed({invitation});
+
+        QTRY_COMPARE(recorder.changes.size(), 1);
+        const QVariantMap announced = qdbus_cast<QVariantMap>(recorder.changes[0].value(0));
+        QCOMPARE(announced.value(QStringLiteral("id")).toString(), Group);
+        QCOMPARE(announced.value(QStringLiteral("title")).toString(), QStringLiteral("Book club"));
+        QCOMPARE(announced.value(QStringLiteral("membership")).toInt(), 1);
+        const QVariantList listed =
+            qdbus_cast<QVariantList>(callGroups(QStringLiteral("ListGroups"), {}).arguments().value(0));
+        QCOMPARE(listed.size(), 1);
+    }
+
+    void invitationsAreAnsweredThroughTheBackend()
+    {
+        connectAndGoOnline();
+
+        callGroups(QStringLiteral("Accept"), {Group.toUpper()});
+        callGroups(QStringLiteral("Decline"), {Group});
+        callGroups(QStringLiteral("Accept"), {Alice});
+
+        QCOMPARE(m_backend->accepted, QStringList{Group});
+        QCOMPARE(m_backend->declined, QStringList{Group});
+    }
+
     void offersOneToOneTextChannels()
     {
         QDBusMessage get = QDBusMessage::createMethodCall(
@@ -1060,6 +1130,15 @@ private:
             QStringLiteral("SendMessage"));
         send << QVariant::fromValue(Tp::MessagePartList{header, body}) << 0u;
         return m_bus->connection().call(send);
+    }
+
+    QDBusMessage callGroups(const QString &method, const QVariantList &arguments)
+    {
+        QDBusMessage call = QDBusMessage::createMethodCall(
+            m_connection->busName(), QStringLiteral("/io/github/sailfish_telepathy/Signal/358401234567"),
+            QStringLiteral("io.github.sailfish_telepathy.Signal.Groups"), method);
+        call.setArguments(arguments);
+        return m_bus->connection().call(call);
     }
 
     QDBusMessage ensureRoom(const QString &targetID)

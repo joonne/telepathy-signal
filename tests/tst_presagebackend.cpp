@@ -175,6 +175,42 @@ private Q_SLOTS:
         QCOMPARE(titled[0][1].toString(), QStringLiteral("Kirjakerho"));
     }
 
+    void reportsGroups()
+    {
+        PresageBackend backend(QStringLiteral("+358401234567"));
+        QSignalSpy listed(&backend, &Backend::groupsListed);
+        const SignalBackendCallbacks callbacks = fake::current()->callbacks;
+        const QByteArray group = QByteArray("0123456789abcdef").repeated(4);
+        const SignalGroup groups[] = {
+            {group.constData(), u8"Kirjakerho", SIGNAL_GROUP_INVITED_BY_NUMBER},
+            {"not a group", "Book club", SIGNAL_GROUP_MEMBER},
+            {group.constData(), "Book club", 99},
+        };
+
+        callbacks.groups(callbacks.context, groups, 3);
+
+        QTRY_COMPARE(listed.count(), 1);
+        const auto entries = listed[0][0].value<QList<GroupEntry>>();
+        QCOMPARE(entries.size(), 1);
+        QCOMPARE(entries[0].id, QString::fromLatin1(group));
+        QCOMPARE(entries[0].title, QStringLiteral("Kirjakerho"));
+        QCOMPARE(entries[0].membership, GroupEntry::Membership::InvitedByNumber);
+    }
+
+    void groupCommandsGoThroughTheSignalBackend()
+    {
+        PresageBackend backend(QStringLiteral("+358401234567"));
+        const QString group = QStringLiteral("0123456789abcdef").repeated(4);
+
+        backend.listGroups();
+        backend.acceptInvitation(group);
+        backend.declineInvitation(group);
+
+        QCOMPARE(fake::current()->groupLists, 1);
+        QCOMPARE(fake::current()->accepted, std::vector<std::string>{group.toStdString()});
+        QCOMPARE(fake::current()->declined, std::vector<std::string>{group.toStdString()});
+    }
+
     void setsTheProfileNameThroughTheSignalBackend()
     {
         PresageBackend backend(QStringLiteral("+358401234567"));

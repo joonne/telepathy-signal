@@ -63,6 +63,7 @@ private:
     Tp::BaseConnectionAliasingInterfacePtr m_aliasing;
     Tp::BaseConnectionContactInfoInterfacePtr m_contactInfo;
     Tp::BaseConnectionContactListInterfacePtr m_contactList;
+    QObject *m_groups = nullptr;
 
     const QString m_account;
     std::unique_ptr<Backend> m_backend;

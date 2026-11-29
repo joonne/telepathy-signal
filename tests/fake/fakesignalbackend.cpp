@@ -53,6 +53,21 @@ void signal_backend_set_profile_name(SignalBackend *backend, const char *display
     backend->profileNames.emplace_back(display_name);
 }
 
+void signal_backend_list_groups(SignalBackend *backend)
+{
+    ++backend->groupLists;
+}
+
+void signal_backend_accept_invitation(SignalBackend *backend, const char *group)
+{
+    backend->accepted.emplace_back(group);
+}
+
+void signal_backend_decline_invitation(SignalBackend *backend, const char *group)
+{
+    backend->declined.emplace_back(group);
+}
+
 void signal_backend_free(SignalBackend *backend)
 {
     if (backend == s_current)
