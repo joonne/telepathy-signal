@@ -6,6 +6,8 @@
 #include <functional>
 #include <memory>
 
+#include "peername.h"
+
 // A 1:1 text message from a Signal peer.
 struct IncomingMessage
 {
@@ -62,9 +64,11 @@ Q_SIGNALS:
     void messageReceived(const IncomingMessage &message);
     void sendFailed(const QString &recipient, quint64 sentAt, Backend::SendFailure failure);
     void receiptReceived(const QString &peer, quint64 sentAt, Backend::Receipt receipt);
+    void peerNamed(const QString &peer, const PeerName &name);
 };
 
 Q_DECLARE_METATYPE(IncomingMessage)
+Q_DECLARE_METATYPE(PeerName)
 Q_DECLARE_METATYPE(Backend::Failure)
 Q_DECLARE_METATYPE(Backend::SendFailure)
 Q_DECLARE_METATYPE(Backend::Receipt)

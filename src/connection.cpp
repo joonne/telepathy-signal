@@ -39,6 +39,14 @@ Tp::SimplePresence presence(Tp::ConnectionPresenceType type, const QString &stat
     return result;
 }
 
+Tp::FieldSpec singleField(const QString &name)
+{
+    Tp::FieldSpec spec;
+    spec.name = name;
+    spec.max = 1;
+    return spec;
+}
+
 Tp::ConnectionStatusReason reasonFor(Backend::Failure failure)
 {
     switch (failure) {
@@ -64,7 +72,9 @@ SignalConnection::SignalConnection(const QDBusConnection &dbusConnection, const 
     plugInterface(requests);
     auto contacts = Tp::BaseConnectionContactsInterface::create();
     contacts->setContactAttributeInterfaces(
-        {TP_QT_IFACE_CONNECTION, TP_QT_IFACE_CONNECTION_INTERFACE_SIMPLE_PRESENCE});
+        {TP_QT_IFACE_CONNECTION, TP_QT_IFACE_CONNECTION_INTERFACE_SIMPLE_PRESENCE,
+         TP_QT_IFACE_CONNECTION_INTERFACE_ALIASING,
+         TP_QT_IFACE_CONNECTION_INTERFACE_CONTACT_INFO});
     contacts->setGetContactAttributesCallback(
         Tp::memFun(this, &SignalConnection::contactAttributes));
     plugInterface(contacts);
@@ -72,6 +82,14 @@ SignalConnection::SignalConnection(const QDBusConnection &dbusConnection, const 
     m_presence->setStatuses(presenceStatuses());
     m_presence->setSetPresenceCallback(Tp::memFun(this, &SignalConnection::setPresence));
     plugInterface(m_presence);
+    m_aliasing = Tp::BaseConnectionAliasingInterface::create();
+    plugInterface(m_aliasing);
+    m_contactInfo = Tp::BaseConnectionContactInfoInterface::create();
+    // Names come from Signal profiles: announced, never set.
+    m_contactInfo->setContactInfoFlags(Tp::ContactInfoFlagPush);
+    m_contactInfo->setSupportedFields(
+        {singleField(QStringLiteral("n")), singleField(QStringLiteral("fn"))});
+    plugInterface(m_contactInfo);
 
     setConnectCallback(Tp::memFun(this, &SignalConnection::doConnect));
     setCreateChannelCallback(Tp::memFun(this, &SignalConnection::channelFor));
@@ -83,6 +101,7 @@ SignalConnection::SignalConnection(const QDBusConnection &dbusConnection, const 
             &SignalConnection::onMessageReceived);
     connect(m_backend.get(), &Backend::sendFailed, this, &SignalConnection::onSendFailed);
     connect(m_backend.get(), &Backend::receiptReceived, this, &SignalConnection::onReceipt);
+    connect(m_backend.get(), &Backend::peerNamed, this, &SignalConnection::onPeerNamed);
     // BaseConnection emits disconnected() for the D-Bus Disconnect method.
     connect(this, &Tp::BaseConnection::disconnected, this,
             &SignalConnection::onDisconnectRequested);
@@ -150,6 +169,17 @@ Tp::ContactAttributesMap SignalConnection::contactAttributes(const Tp::UIntList 
             attributes[handle][TP_QT_IFACE_CONNECTION_INTERFACE_SIMPLE_PRESENCE
                                + QLatin1String("/presence")] =
                 QVariant::fromValue(presences.value(handle));
+        const auto name = m_names.constFind(handle);
+        // Aliasing always gives an alias: the contact's ID until they are named.
+        if (interfaces.contains(TP_QT_IFACE_CONNECTION_INTERFACE_ALIASING))
+            attributes[handle][TP_QT_IFACE_CONNECTION_INTERFACE_ALIASING
+                               + QLatin1String("/alias")] =
+                name == m_names.constEnd() ? id : alias(*name);
+        if (name != m_names.constEnd()
+            && interfaces.contains(TP_QT_IFACE_CONNECTION_INTERFACE_CONTACT_INFO))
+            attributes[handle][TP_QT_IFACE_CONNECTION_INTERFACE_CONTACT_INFO
+                               + QLatin1String("/info")] =
+                QVariant::fromValue(contactInfo(*name));
     }
     return attributes;
 }
@@ -272,6 +302,17 @@ void SignalConnection::onReceipt(const QString &recipient, quint64 sentAt,
     reportDelivery(recipient, sentAt,
                    receipt == Backend::Receipt::Read ? Tp::DeliveryStatusRead
                                                      : Tp::DeliveryStatusDelivered);
+}
+
+void SignalConnection::onPeerNamed(const QString &peer, const PeerName &name)
+{
+    const uint handle = m_handles.ensure(peer);
+    m_names.insert(handle, name);
+    Tp::AliasPair changed;
+    changed.handle = handle;
+    changed.alias = alias(name);
+    m_aliasing->aliasesChanged({changed});
+    m_contactInfo->contactInfoChanged(handle, contactInfo(name));
 }
 
 void SignalConnection::reportDelivery(const QString &recipient, quint64 sentAt,

@@ -182,6 +182,44 @@ private Q_SLOTS:
         QCOMPARE(receipts[0][2].value<Backend::Receipt>(), receipt);
     }
 
+    void reportsNames_data()
+    {
+        QTest::addColumn<QByteArray>("family");
+        QTest::addColumn<QString>("expectedFamily");
+        QTest::newRow("family") << QByteArray("Lovelace") << QStringLiteral("Lovelace");
+        QTest::newRow("no family") << QByteArray() << QString();
+    }
+
+    void reportsNames()
+    {
+        QFETCH(QByteArray, family);
+        QFETCH(QString, expectedFamily);
+        PresageBackend backend(QStringLiteral("+358401234567"));
+        QSignalSpy named(&backend, &Backend::peerNamed);
+        const SignalBackendCallbacks callbacks = fake::current()->callbacks;
+
+        callbacks.named(callbacks.context, "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a", "Ada",
+                        family.isNull() ? nullptr : family.constData());
+
+        QTRY_COMPARE(named.count(), 1);
+        QCOMPARE(named[0][0].toString(), QStringLiteral("0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a"));
+        const PeerName name = named[0][1].value<PeerName>();
+        QCOMPARE(name.given, QStringLiteral("Ada"));
+        QCOMPARE(name.family, expectedFamily);
+    }
+
+    void dropsNamesOfPeersWithoutAnAci()
+    {
+        PresageBackend backend(QStringLiteral("+358401234567"));
+        QSignalSpy named(&backend, &Backend::peerNamed);
+        const SignalBackendCallbacks callbacks = fake::current()->callbacks;
+
+        callbacks.named(callbacks.context, "+358401234567", "Ada", nullptr);
+
+        QTest::qWait(50);
+        QCOMPARE(named.count(), 0);
+    }
+
     // Never claim a message was read when the back end did not say so.
     void dropsUnknownReceiptsAndThoseWithoutAnAciPeer()
     {

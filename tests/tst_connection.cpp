@@ -79,6 +79,27 @@ public Q_SLOTS:
     }
 };
 
+// Records the connection's AliasesChanged and ContactInfoChanged D-Bus signals.
+class NameRecorder : public QObject
+{
+    Q_OBJECT
+
+public:
+    Tp::AliasPairList aliases;
+    QList<QPair<uint, Tp::ContactInfoFieldList>> infos;
+
+public Q_SLOTS:
+    void aliasesChanged(const QDBusMessage &message)
+    {
+        aliases << qdbus_cast<Tp::AliasPairList>(message.arguments().value(0));
+    }
+    void contactInfoChanged(const QDBusMessage &message)
+    {
+        infos << qMakePair(message.arguments().value(0).toUInt(),
+                           qdbus_cast<Tp::ContactInfoFieldList>(message.arguments().value(1)));
+    }
+};
+
 const QString Alice = QStringLiteral("1d4a6a5e-0e2f-4c2b-9a51-6a0f7e1c2b3d");
 
 IncomingMessage messageFrom(const QString &sender, quint64 sentAt, const QString &text)
@@ -196,6 +217,22 @@ private Q_SLOTS:
         QVERIFY(interfaces.contains(TP_QT_IFACE_CONNECTION_INTERFACE_REQUESTS));
         QVERIFY(interfaces.contains(TP_QT_IFACE_CONNECTION_INTERFACE_CONTACTS));
         QVERIFY(interfaces.contains(TP_QT_IFACE_CONNECTION_INTERFACE_SIMPLE_PRESENCE));
+    }
+
+    // contactsd names a peer's contact from their alias and vCard.
+    void offersNamesAsContactAttributes()
+    {
+        const QStringList interfaces =
+            property(TP_QT_IFACE_CONNECTION_INTERFACE_CONTACTS,
+                     QStringLiteral("ContactAttributeInterfaces"))
+                .toStringList();
+
+        QVERIFY(interfaces.contains(TP_QT_IFACE_CONNECTION_INTERFACE_ALIASING));
+        QVERIFY(interfaces.contains(TP_QT_IFACE_CONNECTION_INTERFACE_CONTACT_INFO));
+        const QStringList connectionInterfaces =
+            connectionProperty(QStringLiteral("Interfaces")).toStringList();
+        QVERIFY(connectionInterfaces.contains(TP_QT_IFACE_CONNECTION_INTERFACE_ALIASING));
+        QVERIFY(connectionInterfaces.contains(TP_QT_IFACE_CONNECTION_INTERFACE_CONTACT_INFO));
     }
 
     // commhistoryd tracks a peer's presence only through contact attributes,
@@ -426,6 +463,75 @@ private Q_SLOTS:
         QCOMPARE(presence.status, QStringLiteral("unknown"));
     }
 
+    void namedPeerHasTheirNameAsAliasAndInfo()
+    {
+        connectAndGoOnline();
+        Q_EMIT m_backend->peerNamed(Alice, PeerName{QStringLiteral("Ada"), QStringLiteral("Lovelace")});
+
+        const uint alice = handleOf(Alice);
+        const auto attributes = contactAttributes(
+            alice, {TP_QT_IFACE_CONNECTION_INTERFACE_ALIASING,
+                    TP_QT_IFACE_CONNECTION_INTERFACE_CONTACT_INFO});
+
+        QCOMPARE(attributes.value(TP_QT_IFACE_CONNECTION_INTERFACE_ALIASING + QLatin1String("/alias")),
+                 QVariant(QStringLiteral("Ada Lovelace")));
+        const auto info = qdbus_cast<Tp::ContactInfoFieldList>(attributes.value(
+            TP_QT_IFACE_CONNECTION_INTERFACE_CONTACT_INFO + QLatin1String("/info")));
+        QCOMPARE(info.size(), 2);
+        QCOMPARE(info[1].fieldValue, QStringList{QStringLiteral("Ada Lovelace")});
+    }
+
+    // Names come from Signal profiles: they cannot be set, only announced.
+    void contactInfoIsPushedAndReadOnly()
+    {
+        const uint flags = property(TP_QT_IFACE_CONNECTION_INTERFACE_CONTACT_INFO,
+                                    QStringLiteral("ContactInfoFlags"))
+                               .toUInt();
+        QCOMPARE(flags, uint(Tp::ContactInfoFlagPush));
+        const auto fields = qdbus_cast<Tp::FieldSpecs>(
+            property(TP_QT_IFACE_CONNECTION_INTERFACE_CONTACT_INFO,
+                     QStringLiteral("SupportedFields")));
+        QStringList names;
+        for (const Tp::FieldSpec &field : fields)
+            names << field.name;
+        QCOMPARE(names, QStringList({QStringLiteral("n"), QStringLiteral("fn")}));
+    }
+
+    void unnamedPeerHasTheirIdAsAlias()
+    {
+        connectAndGoOnline();
+
+        const uint alice = handleOf(Alice);
+
+        QCOMPARE(contactAttributes(alice, {TP_QT_IFACE_CONNECTION_INTERFACE_ALIASING})
+                     .value(TP_QT_IFACE_CONNECTION_INTERFACE_ALIASING + QLatin1String("/alias")),
+                 QVariant(Alice));
+    }
+
+    void namingAPeerAnnouncesTheirAliasAndInfo()
+    {
+        connectAndGoOnline();
+        NameRecorder recorder;
+        QVERIFY(m_bus->connection().connect(
+            m_connection->busName(), m_connection->objectPath(),
+            TP_QT_IFACE_CONNECTION_INTERFACE_ALIASING, QStringLiteral("AliasesChanged"), &recorder,
+            SLOT(aliasesChanged(QDBusMessage))));
+        QVERIFY(m_bus->connection().connect(
+            m_connection->busName(), m_connection->objectPath(),
+            TP_QT_IFACE_CONNECTION_INTERFACE_CONTACT_INFO, QStringLiteral("ContactInfoChanged"),
+            &recorder, SLOT(contactInfoChanged(QDBusMessage))));
+
+        Q_EMIT m_backend->peerNamed(Alice, PeerName{QStringLiteral("Ada"), QString()});
+
+        const uint alice = handleOf(Alice);
+        QTRY_COMPARE(recorder.aliases.size(), 1);
+        QCOMPARE(recorder.aliases[0].handle, alice);
+        QCOMPARE(recorder.aliases[0].alias, QStringLiteral("Ada"));
+        QTRY_COMPARE(recorder.infos.size(), 1);
+        QCOMPARE(recorder.infos[0].first, alice);
+        QCOMPARE(recorder.infos[0].second.size(), 2);
+    }
+
     void offersOneToOneTextChannels()
     {
         QDBusMessage get = QDBusMessage::createMethodCall(
@@ -650,6 +756,23 @@ private:
             QStringLiteral("AcknowledgePendingMessages"));
         call << QVariant::fromValue(ids);
         return m_bus->connection().call(call);
+    }
+
+    uint handleOf(const QString &id)
+    {
+        return qdbus_cast<Tp::UIntList>(call(TP_QT_IFACE_CONNECTION, QStringLiteral("RequestHandles"),
+                                             {uint(Tp::HandleTypeContact), QStringList{id}})
+                                            .arguments()
+                                            .value(0))
+            .value(0);
+    }
+
+    QVariantMap contactAttributes(uint handle, const QStringList &interfaces)
+    {
+        const QDBusMessage reply =
+            call(TP_QT_IFACE_CONNECTION_INTERFACE_CONTACTS, QStringLiteral("GetContactAttributes"),
+                 {QVariant::fromValue(Tp::UIntList{handle}), interfaces, true});
+        return qdbus_cast<Tp::ContactAttributesMap>(reply.arguments().value(0)).value(handle);
     }
 
     void connectAndGoOnline()

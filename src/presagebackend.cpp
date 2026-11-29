@@ -75,9 +75,18 @@ void onReceipt(void *context, const char *peer, uint64_t sentAt, int32_t kind)
     Q_EMIT backendFor(context)->receiptReceived(*aci, sentAt, *receipt);
 }
 
+void onNamed(void *context, const char *peer, const char *given, const char *family)
+{
+    const std::optional<QString> aci = parseAci(QString::fromUtf8(peer));
+    if (!aci)
+        return;
+    Q_EMIT backendFor(context)->peerNamed(
+        *aci, PeerName{QString::fromUtf8(given), family ? QString::fromUtf8(family) : QString()});
+}
+
 SignalBackendCallbacks callbacksFor(PresageBackend *backend)
 {
-    return {backend, onConnected, onFailed, onMessageReceived, onSendFailed, onReceipt, nullptr};
+    return {backend, onConnected, onFailed, onMessageReceived, onSendFailed, onReceipt, onNamed};
 }
 
 } // namespace
@@ -87,6 +96,7 @@ PresageBackend::PresageBackend(const QString &account)
 {
     // Callbacks emit on a Presage thread; receivers here get them queued.
     qRegisterMetaType<IncomingMessage>();
+    qRegisterMetaType<PeerName>();
     qRegisterMetaType<Backend::Failure>();
     qRegisterMetaType<Backend::SendFailure>();
     qRegisterMetaType<Backend::Receipt>();

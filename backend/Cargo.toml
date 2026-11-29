@@ -27,3 +27,8 @@ libsqlite3-sys = { version = "0.36.0", git = "https://github.com/whisperfish/rus
 # Unoptimized ML-KEM can overflow the stack (as in Presage's workspace).
 [profile.dev.package.libcrux-ml-kem]
 opt-level = 3
+
+# The device build recompiles Presage's generics inside this crate on every change.
+[profile.release]
+incremental = true
+codegen-units = 16

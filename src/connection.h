@@ -35,6 +35,7 @@ private:
     void onMessageReceived(const IncomingMessage &message);
     void onSendFailed(const QString &recipient, quint64 sentAt, Backend::SendFailure failure);
     void onReceipt(const QString &recipient, quint64 sentAt, Backend::Receipt receipt);
+    void onPeerNamed(const QString &peer, const PeerName &name);
     void reportDelivery(const QString &recipient, quint64 sentAt, Tp::DeliveryStatus status);
     TextChannel *channelWith(uint peer);
     void onAcknowledged(const QString &token);
@@ -48,6 +49,8 @@ private:
                                                const QStringList &interfaces, Tp::DBusError *error);
 
     Tp::BaseConnectionSimplePresenceInterfacePtr m_presence;
+    Tp::BaseConnectionAliasingInterfacePtr m_aliasing;
+    Tp::BaseConnectionContactInfoInterfacePtr m_contactInfo;
 
     const QString m_account;
     std::unique_ptr<Backend> m_backend;
@@ -57,5 +60,6 @@ private:
     QSet<QPair<QString, quint64>> m_delivered;
     // Received messages the client has not stored yet, by message token.
     QHash<QString, QPair<QString, quint64>> m_unacknowledged;
+    QHash<uint, PeerName> m_names;
     quint64 m_lastSentAt = 0;
 };
