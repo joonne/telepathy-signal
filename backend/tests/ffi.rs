@@ -4,7 +4,7 @@ use std::sync::Mutex;
 use signal_backend::contact::Name;
 use signal_backend::ffi::{
     SignalBackend, SignalBackendCallbacks, signal_backend_acknowledge, signal_backend_free,
-    signal_backend_send, signal_backend_start,
+    signal_backend_send, signal_backend_set_profile_name, signal_backend_start,
 };
 use signal_backend::incoming::Incoming;
 use signal_backend::outgoing::SendFailure;
@@ -215,6 +215,7 @@ fn a_backend_without_a_store_reports_not_registered_before_free_returns() {
     let backend = SignalBackend::spawn(
         PresageOpener::new(home.path().join("store.db3")),
         callbacks(log),
+        "+358401234567".into(),
     );
 
     unsafe {
@@ -222,6 +223,8 @@ fn a_backend_without_a_store_reports_not_registered_before_free_returns() {
         signal_backend_send(backend, c"peer".as_ptr(), 9, c"hi".as_ptr());
         // Offline: the receipt is dropped without an event.
         signal_backend_acknowledge(backend, c"peer".as_ptr(), 10);
+        // Offline: kept for the next connection, without an event.
+        signal_backend_set_profile_name(backend, c"Ada Lovelace".as_ptr());
         signal_backend_free(backend);
     }
 

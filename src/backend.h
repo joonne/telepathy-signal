@@ -59,6 +59,9 @@ public:
     virtual void send(const OutgoingMessage &message) = 0;
     // The received message from sender, sent at sentAt, is in the history.
     virtual void acknowledge(const QString &sender, quint64 sentAt) = 0;
+    // Our profile name from the account's display name; ignored when it is
+    // the account's number.
+    virtual void setProfileName(const QString &displayName) = 0;
 
 Q_SIGNALS:
     void connected();

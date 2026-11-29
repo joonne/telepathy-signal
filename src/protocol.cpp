@@ -33,7 +33,10 @@ SignalProtocol::SignalProtocol(const QDBusConnection &dbusConnection, const QStr
 {
     setParameters(Tp::ProtocolParameterList()
                   << Tp::ProtocolParameter(AccountParameter, QStringLiteral("s"),
-                                           Tp::ConnMgrParamFlagRequired));
+                                           Tp::ConnMgrParamFlagRequired)
+                  // Our Signal profile name: the account's display name.
+                  << Tp::ProtocolParameter(QStringLiteral("profile-name"), QStringLiteral("s"),
+                                           Tp::ConnMgrParamFlags()));
     setRequestableChannelClasses(
         Tp::RequestableChannelClassSpecList{Tp::RequestableChannelClassSpec(
             TextChannel::requestableClass())});

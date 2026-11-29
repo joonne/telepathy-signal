@@ -1,6 +1,6 @@
 use presage::libsignal_service::Profile;
 use presage::libsignal_service::profile_name::ProfileName;
-use signal_backend::contact::{Name, name};
+use signal_backend::contact::{Name, name, own_name};
 
 fn profile(name: Option<(&str, Option<&str>)>) -> Profile {
     Profile {
@@ -52,4 +52,24 @@ fn names_are_trimmed() {
             family: Some("Lovelace".into()),
         })
     );
+}
+
+#[test]
+fn our_profile_name_is_the_whole_display_name() {
+    assert_eq!(
+        own_name(" Ada Lovelace ", "+358401234567"),
+        Some(Name {
+            given: "Ada Lovelace".into(),
+            family: None,
+        })
+    );
+}
+
+// The account plugin names a new account after its number, which must not
+// become our public name.
+#[test]
+fn a_display_name_that_is_the_number_or_blank_is_no_name() {
+    assert_eq!(own_name("+358401234567", "+358401234567"), None);
+    assert_eq!(own_name(" +358 40 1234567 ", "+358401234567"), None);
+    assert_eq!(own_name(" ", "+358401234567"), None);
 }

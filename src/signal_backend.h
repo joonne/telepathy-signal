@@ -59,6 +59,9 @@ void signal_backend_send(SignalBackend *backend, const char *recipient, uint64_t
 // The received message from sender (an ACI), sent at sent_at, reached the
 // history: Signal tells the sender it was delivered.
 void signal_backend_acknowledge(SignalBackend *backend, const char *sender, uint64_t sent_at);
+// Our profile name from the account's display name; ignored when it is the
+// account's number. Uploaded once connected, if Signal has another name.
+void signal_backend_set_profile_name(SignalBackend *backend, const char *display_name);
 // No callback runs after this returns.
 void signal_backend_free(SignalBackend *backend);
 

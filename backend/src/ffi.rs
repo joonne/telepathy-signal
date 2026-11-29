@@ -118,6 +118,8 @@ impl Events for SignalBackendCallbacks {
 pub struct SignalBackend {
     commands: mpsc::UnboundedSender<Command>,
     thread: JoinHandle<()>,
+    /// The registered number, which a display name must not repeat.
+    account: String,
 }
 
 impl SignalBackend {
@@ -126,6 +128,7 @@ impl SignalBackend {
     pub fn spawn(
         opener: impl Opener + Send + 'static,
         callbacks: SignalBackendCallbacks,
+        account: String,
     ) -> *mut SignalBackend {
         let (commands, receiver) = mpsc::unbounded_channel();
         let thread = std::thread::spawn(move || {
@@ -139,7 +142,11 @@ impl SignalBackend {
             // Dropping the LocalSet cancels any send still in flight.
             local.block_on(&runtime, session::run(opener, callbacks, receiver));
         });
-        Box::into_raw(Box::new(SignalBackend { commands, thread }))
+        Box::into_raw(Box::new(SignalBackend {
+            commands,
+            thread,
+            account,
+        }))
     }
 
     fn command(&self, command: Command) {
@@ -169,7 +176,7 @@ pub unsafe extern "C" fn signal_backend_new(
         &account,
     )
     .unwrap_or_default();
-    SignalBackend::spawn(PresageOpener::new(store), callbacks)
+    SignalBackend::spawn(PresageOpener::new(store), callbacks, account)
 }
 
 /// # Safety
@@ -218,13 +225,33 @@ pub unsafe extern "C" fn signal_backend_acknowledge(
     });
 }
 
+/// Sets our profile name from the account's display name; a display name
+/// that is the account's number is ignored.
+///
+/// # Safety
+/// `backend` comes from signal_backend_new() and is not freed; `display_name`
+/// is a NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn signal_backend_set_profile_name(
+    backend: *mut SignalBackend,
+    display_name: *const c_char,
+) {
+    let backend = unsafe { &*backend };
+    backend.command(Command::SetProfileName {
+        display_name: rust_string(display_name),
+        account: backend.account.clone(),
+    });
+}
+
 /// Ends the session; no callback runs after this returns.
 ///
 /// # Safety
 /// `backend` comes from signal_backend_new() and is not freed.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn signal_backend_free(backend: *mut SignalBackend) {
-    let SignalBackend { commands, thread } = *unsafe { Box::from_raw(backend) };
+    let SignalBackend {
+        commands, thread, ..
+    } = *unsafe { Box::from_raw(backend) };
     drop(commands);
     let _ = thread.join();
 }

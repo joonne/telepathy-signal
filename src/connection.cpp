@@ -67,6 +67,9 @@ SignalConnection::SignalConnection(const QDBusConnection &dbusConnection, const 
     , m_account(account)
     , m_backend(std::move(backend))
 {
+    const QString profileName = parameters.value(QStringLiteral("profile-name")).toString();
+    if (!profileName.isEmpty())
+        m_backend->setProfileName(profileName);
     auto requests = Tp::BaseConnectionRequestsInterface::create(this);
     requests->requestableChannelClasses = {TextChannel::requestableClass()};
     plugInterface(requests);

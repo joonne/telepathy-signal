@@ -19,6 +19,7 @@ use signal_backend::receipt::Kind;
 use signal_backend::session::{Command, Events, Failure, Opener, Signal, run};
 use tokio::sync::mpsc;
 
+const OUR_KEY: [u8; 32] = [9; 32];
 const PEER: &str = "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a";
 const ME: &str = "5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9";
 
@@ -163,6 +164,9 @@ struct FakeSignal {
     profile: Option<Rc<Profile>>,
     /// The peers in the store.
     contacts: Vec<Uuid>,
+    /// Our own profile, and the names uploaded.
+    own_profile: Option<Rc<Profile>>,
+    uploaded: Rc<RefCell<Vec<Name>>>,
     /// Every group's stored title, and the master keys asked for.
     group_title: Option<String>,
     looked_up: Rc<RefCell<Vec<Vec<u8>>>>,
@@ -210,6 +214,19 @@ impl Signal for FakeSignal {
 
     async fn profile(&mut self, _peer: &ServiceId) -> Option<Profile> {
         self.profile.as_deref().cloned()
+    }
+
+    fn profile_key(&self) -> [u8; 32] {
+        OUR_KEY
+    }
+
+    async fn own_profile(&mut self) -> Option<Profile> {
+        self.own_profile.as_deref().cloned()
+    }
+
+    async fn upload_profile(&mut self, name: &Name) -> Result<(), Failure> {
+        self.uploaded.borrow_mut().push(name.clone());
+        Ok(())
     }
 
     async fn contacts(&self) -> Vec<Uuid> {
@@ -395,6 +412,77 @@ fn groups_are_titled_once_from_the_store() {
     assert_eq!(*signal.looked_up.borrow(), vec![GROUP_KEY.to_vec()]);
 }
 
+fn set_profile_name(display_name: &str) -> Command {
+    Command::SetProfileName {
+        display_name: display_name.into(),
+        account: "+358401234567".into(),
+    }
+}
+
+fn named_ada() -> Name {
+    Name {
+        given: "Ada Lovelace".into(),
+        family: None,
+    }
+}
+
+#[test]
+fn our_profile_name_is_uploaded_once_connected() {
+    let signal = FakeSignal::default();
+
+    session(
+        FakeOpener::Opens(signal.clone()),
+        vec![set_profile_name("Ada Lovelace"), Command::Start],
+    );
+
+    assert_eq!(*signal.uploaded.borrow(), vec![named_ada()]);
+}
+
+#[test]
+fn a_profile_name_set_while_connected_is_uploaded() {
+    let signal = FakeSignal::default();
+
+    session(
+        FakeOpener::Opens(signal.clone()),
+        vec![Command::Start, set_profile_name("Ada Lovelace")],
+    );
+
+    assert_eq!(*signal.uploaded.borrow(), vec![named_ada()]);
+}
+
+#[test]
+fn an_unchanged_profile_name_is_not_uploaded_again() {
+    let signal = FakeSignal {
+        own_profile: Some(Rc::new(Profile {
+            name: Some(ProfileName {
+                given_name: "Ada Lovelace".into(),
+                family_name: None,
+            }),
+            ..Default::default()
+        })),
+        ..Default::default()
+    };
+
+    session(
+        FakeOpener::Opens(signal.clone()),
+        vec![set_profile_name("Ada Lovelace"), Command::Start],
+    );
+
+    assert!(signal.uploaded.borrow().is_empty());
+}
+
+#[test]
+fn a_display_name_that_is_the_number_is_not_uploaded() {
+    let signal = FakeSignal::default();
+
+    session(
+        FakeOpener::Opens(signal.clone()),
+        vec![set_profile_name("+358401234567"), Command::Start],
+    );
+
+    assert!(signal.uploaded.borrow().is_empty());
+}
+
 #[test]
 fn receipts_reach_telepathy_signal() {
     let signal = FakeSignal {
@@ -459,6 +547,7 @@ fn sends_go_to_the_peer() {
             DataMessage {
                 body: Some("hi".into()),
                 timestamp: Some(1_700_000_000_002),
+                profile_key: Some(OUR_KEY.to_vec()),
                 ..Default::default()
             },
             1_700_000_000_002

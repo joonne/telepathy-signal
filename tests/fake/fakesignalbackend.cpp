@@ -42,6 +42,11 @@ void signal_backend_acknowledge(SignalBackend *backend, const char *sender, uint
     backend->acknowledged.emplace_back(sender, sent_at);
 }
 
+void signal_backend_set_profile_name(SignalBackend *backend, const char *display_name)
+{
+    backend->profileNames.emplace_back(display_name);
+}
+
 void signal_backend_free(SignalBackend *backend)
 {
     if (backend == s_current)

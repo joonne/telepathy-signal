@@ -31,11 +31,13 @@ public:
     {
         acknowledged << qMakePair(sender, sentAt);
     }
+    void setProfileName(const QString &displayName) override { profileNames << displayName; }
 
     int starts = 0;
     int stops = 0;
     QList<OutgoingMessage> sent;
     QList<QPair<QString, quint64>> acknowledged;
+    QStringList profileNames;
 };
 
 // Records the connection's StatusChanged D-Bus signals.
@@ -189,6 +191,23 @@ private Q_SLOTS:
         QVERIFY(m_backend);
         QCOMPARE(m_backend->starts, 1);
         QCOMPARE(m_account, Account);
+    }
+
+    void profileNameReachesTheBackend()
+    {
+        Tp::DBusError error;
+        const Tp::BaseConnectionPtr connection = m_protocol->createConnection(
+            {{QStringLiteral("account"), Account},
+             {QStringLiteral("profile-name"), QStringLiteral("Ada Lovelace")}},
+            &error);
+
+        QVERIFY(!connection.isNull());
+        QCOMPARE(m_backend->profileNames, QStringList{QStringLiteral("Ada Lovelace")});
+    }
+
+    void noProfileNameLeavesTheProfileAlone()
+    {
+        QCOMPARE(m_backend->profileNames, QStringList());
     }
 
     void backendConnectedMakesTheAccountTheSelfContact()

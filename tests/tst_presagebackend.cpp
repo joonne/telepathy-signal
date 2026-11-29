@@ -175,6 +175,15 @@ private Q_SLOTS:
         QCOMPARE(titled[0][1].toString(), QStringLiteral("Kirjakerho"));
     }
 
+    void setsTheProfileNameThroughTheSignalBackend()
+    {
+        PresageBackend backend(QStringLiteral("+358401234567"));
+
+        backend.setProfileName(QStringLiteral("Åsa Öberg"));
+
+        QCOMPARE(fake::current()->profileNames, std::vector<std::string>{u8"Åsa Öberg"});
+    }
+
     void reportsSendFailures_data()
     {
         QTest::addColumn<int>("code");

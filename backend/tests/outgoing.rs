@@ -3,13 +3,17 @@ use presage::libsignal_service::prelude::Uuid;
 use presage::libsignal_service::protocol::{Aci, ServiceId};
 use signal_backend::outgoing::{SendFailure, outgoing, recipient};
 
+const KEY: [u8; 32] = [9; 32];
+
 #[test]
 fn builds_a_text_message() {
     assert_eq!(
-        outgoing("Hyvää päivää", 1_700_000_000_123, None),
+        outgoing("Hyvää päivää", 1_700_000_000_123, None, KEY),
         Ok(DataMessage {
             body: Some("Hyvää päivää".to_owned()),
             timestamp: Some(1_700_000_000_123),
+            // Lets the peer read our profile, and add us to groups.
+            profile_key: Some(KEY.to_vec()),
             ..Default::default()
         })
     );
@@ -18,14 +22,14 @@ fn builds_a_text_message() {
 #[test]
 fn refuses_chats_with_disappearing_messages() {
     assert_eq!(
-        outgoing("Hei", 1_700_000_000_123, Some((3600, 2))),
+        outgoing("Hei", 1_700_000_000_123, Some((3600, 2)), KEY),
         Err(SendFailure::Permanent)
     );
 }
 
 #[test]
 fn sends_to_chats_whose_timer_was_turned_off() {
-    assert!(outgoing("Hei", 1_700_000_000_123, Some((0, 3))).is_ok());
+    assert!(outgoing("Hei", 1_700_000_000_123, Some((0, 3)), KEY).is_ok());
 }
 
 #[test]

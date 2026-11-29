@@ -143,6 +143,11 @@ void PresageBackend::acknowledge(const QString &sender, quint64 sentAt)
     signal_backend_acknowledge(m_backend, sender.toUtf8().constData(), sentAt);
 }
 
+void PresageBackend::setProfileName(const QString &displayName)
+{
+    signal_backend_set_profile_name(m_backend, displayName.toUtf8().constData());
+}
+
 void PresageBackend::send(const OutgoingMessage &message)
 {
     signal_backend_send(m_backend, message.recipient.toUtf8().constData(), message.sentAt,

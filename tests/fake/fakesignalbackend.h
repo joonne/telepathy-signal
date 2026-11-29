@@ -22,6 +22,7 @@ struct SignalBackend
     int stops = 0;
     std::vector<FakeSent> sent;
     std::vector<std::pair<std::string, uint64_t>> acknowledged;
+    std::vector<std::string> profileNames;
 };
 
 namespace fake {

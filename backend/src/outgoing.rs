@@ -12,7 +12,9 @@ pub enum SendFailure {
 }
 
 /// The text message to send, given the chat's disappearing timer and its
-/// version as Presage stores them.
+/// version as Presage stores them, and our profile key. Signal clients send
+/// the key with every message: it lets the peer read our profile and add us
+/// to groups.
 ///
 /// Presage would make a message in a disappearing chat disappear, which
 /// commhistory cannot do yet (milestone 6), so such chats are refused.
@@ -20,6 +22,7 @@ pub fn outgoing(
     text: &str,
     sent_at: u64,
     chat_timer: Option<(u32, u32)>,
+    profile_key: [u8; 32],
 ) -> Result<DataMessage, SendFailure> {
     if chat_timer.is_some_and(|(timer, _)| timer > 0) {
         return Err(SendFailure::Permanent);
@@ -27,6 +30,7 @@ pub fn outgoing(
     Ok(DataMessage {
         body: Some(text.to_owned()),
         timestamp: Some(sent_at),
+        profile_key: Some(profile_key.to_vec()),
         ..Default::default()
     })
 }

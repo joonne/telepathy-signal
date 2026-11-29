@@ -12,6 +12,7 @@ use presage::Manager;
 use presage::libsignal_service::Profile;
 use presage::libsignal_service::content::{Content, DataMessage, ReceiptMessage};
 use presage::libsignal_service::prelude::Uuid;
+use presage::libsignal_service::profile_name::ProfileName;
 use presage::libsignal_service::proto::receipt_message::Type;
 use presage::libsignal_service::protocol::ServiceId;
 use presage::libsignal_service::push_service::ServiceError;
@@ -21,6 +22,7 @@ use presage::model::messages::Received;
 use presage::store::{ContentsStore, Thread};
 use presage_store_sqlite::SqliteStore;
 
+use crate::contact::Name;
 use crate::outgoing::{SendFailure, send_failure};
 use crate::session::{Failure, Opener, Signal};
 
@@ -152,6 +154,25 @@ impl Signal for Manager<SqliteStore, Registered> {
         let key = self.store().profile_key(peer).await.ok().flatten()?;
         // Presage keeps the profile it fetches: later calls stay offline.
         self.retrieve_profile_by_uuid(*aci, key).await.ok()
+    }
+
+    fn profile_key(&self) -> [u8; 32] {
+        self.registration_data().profile_key().bytes
+    }
+
+    async fn own_profile(&mut self) -> Option<Profile> {
+        // Presage keeps the profile it fetches or uploads.
+        self.retrieve_profile().await.ok()
+    }
+
+    async fn upload_profile(&mut self, name: &Name) -> Result<(), Failure> {
+        let name = ProfileName {
+            given_name: name.given.clone(),
+            family_name: name.family.clone(),
+        };
+        self.update_profile(name, None, None)
+            .await
+            .map_err(|error| connection_failure(&error))
     }
 
     async fn contacts(&self) -> Vec<Uuid> {
