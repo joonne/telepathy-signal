@@ -4,14 +4,17 @@
 //! traits need no `Send` bounds.
 #![allow(async_fn_in_trait)]
 
+use std::collections::HashSet;
 use std::rc::Rc;
 
 use futures_util::StreamExt;
 use futures_util::stream::LocalBoxStream;
+use presage::libsignal_service::Profile;
 use presage::libsignal_service::content::{Content, DataMessage};
 use presage::libsignal_service::protocol::ServiceId;
 use tokio::sync::mpsc;
 
+use crate::contact::{Name, name};
 use crate::incoming::{Incoming, incoming};
 use crate::outgoing::{self, SendFailure};
 use crate::receipt::{Kind, receipt};
@@ -32,6 +35,8 @@ pub trait Events {
     fn send_failed(&self, recipient: &str, sent_at: u64, failure: SendFailure);
     /// The peer's phone got, or the peer read, our message sent at `sent_at`.
     fn receipt(&self, peer: &str, sent_at: u64, kind: Kind);
+    /// The peer's profile gives this name.
+    fn named(&self, peer: &str, name: &Name);
 }
 
 /// A registered Signal account.
@@ -47,6 +52,8 @@ pub trait Signal: Clone {
     ) -> Result<(), SendFailure>;
     /// Tells the peer its message sent at `sent_at` was delivered.
     async fn acknowledge(&mut self, peer: ServiceId, sent_at: u64) -> Result<(), SendFailure>;
+    /// The peer's profile, if their profile key is known.
+    async fn profile(&mut self, peer: &ServiceId) -> Option<Profile>;
 }
 
 /// Opens the account the session is for.
@@ -133,15 +140,24 @@ impl<S> Drop for Connection<S> {
     }
 }
 
-async fn receive(mut signal: impl Signal, events: Rc<impl Events>) {
+async fn receive(mut signal: impl Signal + 'static, events: Rc<impl Events + 'static>) {
     let mut messages = match signal.messages().await {
         Ok(messages) => messages,
         Err(failure) => return events.failed(failure),
     };
     events.connected();
+    // Each connection names a peer once, when they first write.
+    let mut named = HashSet::new();
     while let Some(content) = messages.next().await {
         if let Some(message) = incoming(&content) {
             events.message_received(&message);
+            if named.insert(message.sender.clone()) {
+                tokio::task::spawn_local(name_peer(
+                    signal.clone(),
+                    events.clone(),
+                    content.metadata.sender,
+                ));
+            }
         }
         if let Some(receipt) = receipt(&content) {
             for sent_at in receipt.sent_at {
@@ -150,6 +166,12 @@ async fn receive(mut signal: impl Signal, events: Rc<impl Events>) {
         }
     }
     events.failed(Failure::Unreachable);
+}
+
+async fn name_peer(mut signal: impl Signal, events: Rc<impl Events>, peer: ServiceId) {
+    if let Some(name) = signal.profile(&peer).await.as_ref().and_then(name) {
+        events.named(&peer.service_id_string(), &name);
+    }
 }
 
 async fn send(

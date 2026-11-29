@@ -77,7 +77,7 @@ void onReceipt(void *context, const char *peer, uint64_t sentAt, int32_t kind)
 
 SignalBackendCallbacks callbacksFor(PresageBackend *backend)
 {
-    return {backend, onConnected, onFailed, onMessageReceived, onSendFailed, onReceipt};
+    return {backend, onConnected, onFailed, onMessageReceived, onSendFailed, onReceipt, nullptr};
 }
 
 } // namespace

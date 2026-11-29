@@ -3,12 +3,15 @@ use std::rc::Rc;
 
 use chrono::{TimeZone, Utc};
 use futures_util::stream::{self, LocalBoxStream, StreamExt};
+use presage::libsignal_service::Profile;
 use presage::libsignal_service::content::{
     Content, ContentBody, DataMessage, Metadata, ReceiptMessage,
 };
 use presage::libsignal_service::prelude::Uuid;
+use presage::libsignal_service::profile_name::ProfileName;
 use presage::libsignal_service::proto::receipt_message::Type;
 use presage::libsignal_service::protocol::{Aci, DeviceId, ServiceId};
+use signal_backend::contact::Name;
 use signal_backend::incoming::Incoming;
 use signal_backend::outgoing::SendFailure;
 use signal_backend::receipt::Kind;
@@ -70,6 +73,7 @@ enum Seen {
     Message(Incoming),
     SendFailed(String, u64, SendFailure),
     Receipt(String, u64, Kind),
+    Named(String, Name),
 }
 
 #[derive(Clone, Default)]
@@ -106,6 +110,11 @@ impl Events for Recorder {
             .borrow_mut()
             .push(Seen::Receipt(peer.into(), sent_at, kind));
     }
+    fn named(&self, peer: &str, name: &Name) {
+        self.0
+            .borrow_mut()
+            .push(Seen::Named(peer.into(), name.clone()));
+    }
 }
 
 /// A registered account whose messages and sends the test scripts.
@@ -120,6 +129,8 @@ struct FakeSignal {
     closed: Rc<Cell<bool>>,
     sent: Rc<RefCell<Vec<(ServiceId, DataMessage, u64)>>>,
     acknowledged: Rc<RefCell<Vec<(ServiceId, u64)>>>,
+    /// Every peer's profile.
+    profile: Option<Profile>,
 }
 
 impl Signal for FakeSignal {
@@ -160,6 +171,10 @@ impl Signal for FakeSignal {
     async fn acknowledge(&mut self, peer: ServiceId, sent_at: u64) -> Result<(), SendFailure> {
         self.acknowledged.borrow_mut().push((peer, sent_at));
         Ok(())
+    }
+
+    async fn profile(&mut self, _peer: &ServiceId) -> Option<Profile> {
+        self.profile.clone()
     }
 }
 
@@ -255,6 +270,43 @@ fn arriving_messages_reach_telepathy_signal() {
             }),
         ]
     );
+}
+
+fn ada() -> Profile {
+    Profile {
+        name: Some(ProfileName {
+            given_name: "Ada".into(),
+            family_name: Some("Lovelace".into()),
+        }),
+        ..Default::default()
+    }
+}
+
+fn ada_name() -> Name {
+    Name {
+        given: "Ada".into(),
+        family: Some("Lovelace".into()),
+    }
+}
+
+#[test]
+fn peers_who_write_are_named_once() {
+    let signal = FakeSignal {
+        arriving: vec![
+            text_from_peer("hello", 1_700_000_000_001),
+            text_from_peer("again", 1_700_000_000_002),
+        ],
+        profile: Some(ada()),
+        ..Default::default()
+    };
+
+    let seen = session(FakeOpener::Opens(signal), vec![Command::Start]);
+
+    let named: Vec<_> = seen
+        .iter()
+        .filter(|seen| matches!(seen, Seen::Named(..)))
+        .collect();
+    assert_eq!(named, vec![&Seen::Named(PEER.into(), ada_name())]);
 }
 
 #[test]

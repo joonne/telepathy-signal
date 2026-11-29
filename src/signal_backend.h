@@ -40,6 +40,8 @@ typedef struct {
                         int32_t failure);
     // The peer's phone got, or the peer read, our message sent at sent_at.
     void (*receipt)(void *context, const char *peer, uint64_t sent_at, int32_t kind);
+    // The peer's Signal profile names them; family is NULL when they gave none.
+    void (*named)(void *context, const char *peer, const char *given, const char *family);
 } SignalBackendCallbacks;
 
 // account is the registered phone number in E.164 form.

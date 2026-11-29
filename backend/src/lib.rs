@@ -1,3 +1,4 @@
+pub mod contact;
 pub mod ffi;
 pub mod incoming;
 pub mod outgoing;

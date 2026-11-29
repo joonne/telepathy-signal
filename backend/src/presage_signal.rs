@@ -9,6 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use futures_util::StreamExt;
 use futures_util::stream::LocalBoxStream;
 use presage::Manager;
+use presage::libsignal_service::Profile;
 use presage::libsignal_service::content::{Content, DataMessage, ReceiptMessage};
 use presage::libsignal_service::proto::receipt_message::Type;
 use presage::libsignal_service::protocol::ServiceId;
@@ -141,5 +142,14 @@ impl Signal for Manager<SqliteStore, Registered> {
             .await
             .map(drop)
             .map_err(|error| send_failure(&error))
+    }
+
+    async fn profile(&mut self, peer: &ServiceId) -> Option<Profile> {
+        let ServiceId::Aci(aci) = peer else {
+            return None;
+        };
+        let key = self.store().profile_key(peer).await.ok().flatten()?;
+        // Presage keeps the profile it fetches: later calls stay offline.
+        self.retrieve_profile_by_uuid(*aci, key).await.ok()
     }
 }

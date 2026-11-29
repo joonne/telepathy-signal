@@ -1,6 +1,7 @@
 use std::ffi::{CStr, c_char, c_void};
 use std::sync::Mutex;
 
+use signal_backend::contact::Name;
 use signal_backend::ffi::{
     SignalBackend, SignalBackendCallbacks, signal_backend_acknowledge, signal_backend_free,
     signal_backend_send, signal_backend_start,
@@ -18,6 +19,7 @@ enum Seen {
     Message(String, u64, String, u32),
     SendFailed(String, u64, i32),
     Receipt(String, u64, i32),
+    Named(String, String, Option<String>),
 }
 
 type Log = Mutex<Vec<Seen>>;
@@ -72,6 +74,19 @@ extern "C" fn receipt(context: *mut c_void, peer: *const c_char, sent_at: u64, k
         .push(Seen::Receipt(string(peer), sent_at, kind));
 }
 
+extern "C" fn named(
+    context: *mut c_void,
+    peer: *const c_char,
+    given: *const c_char,
+    family: *const c_char,
+) {
+    let family = (!family.is_null()).then(|| string(family));
+    log(context)
+        .lock()
+        .unwrap()
+        .push(Seen::Named(string(peer), string(given), family));
+}
+
 fn callbacks(log: &'static Log) -> SignalBackendCallbacks {
     SignalBackendCallbacks {
         context: log as *const Log as *mut c_void,
@@ -80,6 +95,7 @@ fn callbacks(log: &'static Log) -> SignalBackendCallbacks {
         message_received: Some(message_received),
         send_failed: Some(send_failed),
         receipt: Some(receipt),
+        named: Some(named),
     }
 }
 
@@ -103,6 +119,20 @@ fn events_reach_the_c_callbacks() {
     events.send_failed("peer", 8, SendFailure::Permanent);
     events.receipt("peer", 9, Kind::Delivered);
     events.receipt("peer", 9, Kind::Read);
+    events.named(
+        "peer",
+        &Name {
+            given: "Ada".into(),
+            family: Some("Lovelace".into()),
+        },
+    );
+    events.named(
+        "peer",
+        &Name {
+            given: "Ada".into(),
+            family: None,
+        },
+    );
 
     assert_eq!(
         *log.lock().unwrap(),
@@ -113,6 +143,8 @@ fn events_reach_the_c_callbacks() {
             Seen::SendFailed("peer".into(), 8, 1),
             Seen::Receipt("peer".into(), 9, 0),
             Seen::Receipt("peer".into(), 9, 1),
+            Seen::Named("peer".into(), "Ada".into(), Some("Lovelace".into())),
+            Seen::Named("peer".into(), "Ada".into(), None),
         ]
     );
 }

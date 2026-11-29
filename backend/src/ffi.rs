@@ -5,6 +5,7 @@ use std::thread::JoinHandle;
 
 use tokio::sync::mpsc;
 
+use crate::contact::Name;
 use crate::incoming::Incoming;
 use crate::outgoing::SendFailure;
 use crate::presage_signal::{PresageOpener, store_path};
@@ -22,6 +23,7 @@ pub struct SignalBackendCallbacks {
         Option<extern "C" fn(*mut c_void, *const c_char, u64, *const c_char, u32)>,
     pub send_failed: Option<extern "C" fn(*mut c_void, *const c_char, u64, i32)>,
     pub receipt: Option<extern "C" fn(*mut c_void, *const c_char, u64, i32)>,
+    pub named: Option<extern "C" fn(*mut c_void, *const c_char, *const c_char, *const c_char)>,
 }
 
 // signal_backend.h lets the callbacks run on any thread.
@@ -70,6 +72,22 @@ impl Events for SignalBackendCallbacks {
         if let Some(receipt) = self.receipt {
             let peer = c_string(peer);
             receipt(self.context, peer.as_ptr(), sent_at, kind as i32);
+        }
+    }
+
+    fn named(&self, peer: &str, name: &Name) {
+        if let Some(named) = self.named {
+            let peer = c_string(peer);
+            let given = c_string(&name.given);
+            let family = name.family.as_deref().map(c_string);
+            named(
+                self.context,
+                peer.as_ptr(),
+                given.as_ptr(),
+                family
+                    .as_ref()
+                    .map_or(std::ptr::null(), |family| family.as_ptr()),
+            );
         }
     }
 }
