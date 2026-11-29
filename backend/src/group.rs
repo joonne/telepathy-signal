@@ -38,6 +38,40 @@ pub struct StoredGroup {
     pub revision: u32,
     /// Seconds; 0 when the group has no disappearing messages.
     pub timer: u32,
+    /// The members' ACIs, and the invitees' service IDs (ACI, or PNI:uuid).
+    pub members: Vec<String>,
+    pub invited: Vec<String>,
+}
+
+/// Our own service IDs, as Signal writes them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ids {
+    pub aci: String,
+    /// "PNI:" and the uuid.
+    pub pni: String,
+}
+
+/// What we are in a group; the values of SIGNAL_GROUP_* in signal_backend.h.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(i32)]
+pub enum Membership {
+    Member = 0,
+    /// Invited by our account: we can accept.
+    Invited = 1,
+    /// Invited by our phone number's identity, which Presage cannot accept.
+    InvitedByNumber = 2,
+}
+
+pub fn membership(group: &StoredGroup, ours: &Ids) -> Option<Membership> {
+    if group.members.contains(&ours.aci) {
+        Some(Membership::Member)
+    } else if group.invited.contains(&ours.aci) {
+        Some(Membership::Invited)
+    } else if group.invited.contains(&ours.pni) {
+        Some(Membership::InvitedByNumber)
+    } else {
+        None
+    }
 }
 
 /// The text message to send to the group with this master key, with our
@@ -65,4 +99,14 @@ pub fn group_outgoing(
         }),
         ..Default::default()
     })
+}
+
+/// A group as the account page shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GroupInfo {
+    /// The group's public identifier.
+    pub id: String,
+    /// Empty when the group has no title.
+    pub title: String,
+    pub membership: Membership,
 }

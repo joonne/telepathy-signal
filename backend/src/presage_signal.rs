@@ -17,13 +17,14 @@ use presage::libsignal_service::proto::receipt_message::Type;
 use presage::libsignal_service::protocol::ServiceId;
 use presage::libsignal_service::push_service::ServiceError;
 use presage::manager::Registered;
+use presage::model::ServiceIdType;
 use presage::model::identity::OnNewIdentity;
 use presage::model::messages::Received;
 use presage::store::{ContentsStore, Thread};
 use presage_store_sqlite::SqliteStore;
 
 use crate::contact::Name;
-use crate::group::StoredGroup;
+use crate::group::{Ids, StoredGroup};
 use crate::outgoing::{SendFailure, send_failure};
 use crate::session::{Failure, Opener, Signal};
 
@@ -45,6 +46,14 @@ pub fn store_path(
             .join(account)
             .join("store.db3"),
     )
+}
+
+/// An invitee's service ID as Signal writes it: an ACI, or "PNI:" and the uuid.
+fn invitee_id(uuid: Uuid, kind: &ServiceIdType) -> String {
+    match kind {
+        ServiceIdType::AccountIdentity => ServiceId::Aci(uuid.into()).service_id_string(),
+        ServiceIdType::PhoneNumberIdentity => ServiceId::Pni(uuid.into()).service_id_string(),
+    }
 }
 
 /// Why the connection to Signal failed.
@@ -193,6 +202,16 @@ impl Signal for Manager<SqliteStore, Registered> {
             timer: group
                 .disappearing_messages_timer
                 .map_or(0, |timer| timer.duration),
+            members: group
+                .members
+                .iter()
+                .map(|member| member.aci.service_id_string())
+                .collect(),
+            invited: group
+                .pending_members
+                .iter()
+                .map(|invitee| invitee_id(invitee.uuid, &invitee.service_id_type))
+                .collect(),
         })
     }
 
@@ -214,5 +233,31 @@ impl Signal for Manager<SqliteStore, Registered> {
             .await
             .map(drop)
             .map_err(|error| send_failure(&error))
+    }
+
+    fn own_ids(&self) -> Ids {
+        let ids = &self.registration_data().service_ids;
+        Ids {
+            aci: ServiceId::Aci(ids.aci.into()).service_id_string(),
+            pni: ServiceId::Pni(ids.pni.into()).service_id_string(),
+        }
+    }
+
+    async fn accept_invitation(&mut self, master_key: &[u8]) -> Result<(), Failure> {
+        self.accept_group_invitation(master_key)
+            .await
+            .map_err(|error| connection_failure(&error))
+    }
+
+    async fn decline_invitation(
+        &mut self,
+        master_key: &[u8],
+        invitee: &str,
+    ) -> Result<(), Failure> {
+        let invitee =
+            ServiceId::parse_from_service_id_string(invitee).ok_or(Failure::Unreachable)?;
+        self.decline_group_invitation(master_key, invitee)
+            .await
+            .map_err(|error| connection_failure(&error))
     }
 }

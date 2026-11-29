@@ -32,3 +32,8 @@ opt-level = 3
 [profile.release]
 incremental = true
 codegen-units = 16
+
+# Presage with local changes (third_party/presage/UPSTREAM).
+[patch."https://github.com/whisperfish/presage"]
+presage = { path = "third_party/presage/presage" }
+presage-store-sqlite = { path = "third_party/presage/presage-store-sqlite" }

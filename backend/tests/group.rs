@@ -1,6 +1,8 @@
 use presage::libsignal_service::content::{DataMessage, GroupContextV2};
 use presage::libsignal_service::prelude::{GroupMasterKey, GroupSecretParams};
-use signal_backend::group::{StoredGroup, group_id, group_outgoing, title};
+use signal_backend::group::{
+    Ids, Membership, StoredGroup, group_id, group_outgoing, membership, title,
+};
 use signal_backend::outgoing::SendFailure;
 
 const KEY: [u8; 32] = [7; 32];
@@ -45,7 +47,58 @@ fn stored(revision: u32, timer: u32) -> StoredGroup {
         title: "Book club".into(),
         revision,
         timer,
+        members: vec![],
+        invited: vec![],
     }
+}
+
+const ACI: &str = "5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9";
+const PNI: &str = "PNI:1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
+
+fn ours() -> Ids {
+    Ids {
+        aci: ACI.into(),
+        pni: PNI.into(),
+    }
+}
+
+fn with(members: &[&str], invited: &[&str]) -> StoredGroup {
+    StoredGroup {
+        members: members.iter().map(|id| id.to_string()).collect(),
+        invited: invited.iter().map(|id| id.to_string()).collect(),
+        ..stored(4, 0)
+    }
+}
+
+#[test]
+fn we_are_members_of_groups_that_list_our_account() {
+    assert_eq!(
+        membership(&with(&[ACI], &[]), &ours()),
+        Some(Membership::Member)
+    );
+}
+
+#[test]
+fn an_invitation_names_our_account_or_our_number() {
+    assert_eq!(
+        membership(&with(&[], &[ACI]), &ours()),
+        Some(Membership::Invited)
+    );
+    assert_eq!(
+        membership(&with(&[], &[PNI]), &ours()),
+        Some(Membership::InvitedByNumber)
+    );
+}
+
+#[test]
+fn a_group_without_us_is_not_ours() {
+    assert_eq!(
+        membership(
+            &with(&["0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a"], &[]),
+            &ours()
+        ),
+        None
+    );
 }
 
 const OUR_KEY: [u8; 32] = [9; 32];

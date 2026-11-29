@@ -3,10 +3,12 @@ use std::sync::Mutex;
 
 use signal_backend::contact::Name;
 use signal_backend::ffi::{
-    SignalBackend, SignalBackendCallbacks, signal_backend_acknowledge, signal_backend_free,
-    signal_backend_send, signal_backend_send_to_group, signal_backend_set_profile_name,
-    signal_backend_start,
+    SignalBackend, SignalBackendCallbacks, SignalGroup, signal_backend_accept_invitation,
+    signal_backend_acknowledge, signal_backend_decline_invitation, signal_backend_free,
+    signal_backend_list_groups, signal_backend_send, signal_backend_send_to_group,
+    signal_backend_set_profile_name, signal_backend_start,
 };
+use signal_backend::group::{GroupInfo, Membership};
 use signal_backend::incoming::Incoming;
 use signal_backend::outgoing::SendFailure;
 use signal_backend::presage_signal::PresageOpener;
@@ -23,6 +25,7 @@ enum Seen {
     Named(String, String, Option<String>),
     Listed(Vec<String>),
     Titled(String, String),
+    Groups(Vec<(String, String, i32)>),
 }
 
 type Log = Mutex<Vec<Seen>>;
@@ -106,6 +109,16 @@ extern "C" fn titled(context: *mut c_void, group: *const c_char, title: *const c
         .push(Seen::Titled(string(group), string(title)));
 }
 
+extern "C" fn groups(context: *mut c_void, groups: *const SignalGroup, count: usize) {
+    let groups = unsafe { std::slice::from_raw_parts(groups, count) };
+    log(context).lock().unwrap().push(Seen::Groups(
+        groups
+            .iter()
+            .map(|group| (string(group.id), string(group.title), group.membership))
+            .collect(),
+    ));
+}
+
 fn callbacks(log: &'static Log) -> SignalBackendCallbacks {
     SignalBackendCallbacks {
         context: log as *const Log as *mut c_void,
@@ -117,6 +130,7 @@ fn callbacks(log: &'static Log) -> SignalBackendCallbacks {
         named: Some(named),
         listed: Some(listed),
         titled: Some(titled),
+        groups: Some(groups),
     }
 }
 
@@ -165,6 +179,11 @@ fn events_reach_the_c_callbacks() {
     events.listed(&["peer".into(), "other".into()]);
     events.listed(&[]);
     events.titled("group", "Book club");
+    events.groups(&[GroupInfo {
+        id: "group".into(),
+        title: "Book club".into(),
+        membership: Membership::InvitedByNumber,
+    }]);
 
     assert_eq!(
         *log.lock().unwrap(),
@@ -181,6 +200,7 @@ fn events_reach_the_c_callbacks() {
             Seen::Listed(vec!["peer".into(), "other".into()]),
             Seen::Listed(vec![]),
             Seen::Titled("group".into(), "Book club".into()),
+            Seen::Groups(vec![("group".into(), "Book club".into(), 2)]),
         ]
     );
 }
@@ -227,6 +247,10 @@ fn a_backend_without_a_store_reports_not_registered_before_free_returns() {
         signal_backend_acknowledge(backend, c"peer".as_ptr(), 10);
         // Offline: kept for the next connection, without an event.
         signal_backend_set_profile_name(backend, c"Ada Lovelace".as_ptr());
+        // Offline: nothing to list or answer, and no event.
+        signal_backend_list_groups(backend);
+        signal_backend_accept_invitation(backend, c"group".as_ptr());
+        signal_backend_decline_invitation(backend, c"group".as_ptr());
         signal_backend_free(backend);
     }
 

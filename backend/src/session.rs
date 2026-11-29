@@ -17,7 +17,10 @@ use presage::libsignal_service::protocol::{Aci, ServiceId};
 use tokio::sync::mpsc;
 
 use crate::contact::{Name, name, own_name};
-use crate::group::{StoredGroup, group_id, group_outgoing, master_key, title};
+use crate::group::{
+    GroupInfo, Ids, Membership, StoredGroup, group_id, group_outgoing, master_key, membership,
+    title,
+};
 use crate::incoming::{Incoming, incoming};
 use crate::outgoing::{self, SendFailure};
 use crate::receipt::{Kind, receipt};
@@ -44,6 +47,8 @@ pub trait Events {
     fn listed(&self, peers: &[String]);
     /// The group, by its public identifier, has this title.
     fn titled(&self, group: &str, title: &str);
+    /// The stored groups we are in or invited to.
+    fn groups(&self, groups: &[GroupInfo]);
 }
 
 /// A registered Signal account.
@@ -79,6 +84,12 @@ pub trait Signal: Clone {
         message: DataMessage,
         sent_at: u64,
     ) -> Result<(), SendFailure>;
+    /// Our account's and our phone number's service IDs.
+    fn own_ids(&self) -> Ids;
+    async fn accept_invitation(&mut self, master_key: &[u8]) -> Result<(), Failure>;
+    /// Declines the invitation sent to `invitee`, one of our own service IDs.
+    async fn decline_invitation(&mut self, master_key: &[u8], invitee: &str)
+    -> Result<(), Failure>;
 }
 
 /// Opens the account the session is for.
@@ -107,6 +118,16 @@ pub enum Command {
         group: String,
         sent_at: u64,
         text: String,
+    },
+    /// Report the stored groups we are in or invited to.
+    ListGroups,
+    /// Join the group with this public identifier, which invited our account.
+    AcceptInvitation {
+        group: String,
+    },
+    /// Decline the group's invitation.
+    DeclineInvitation {
+        group: String,
     },
     /// Our profile name: the account's display name, unless that is the
     /// account's number.
@@ -189,6 +210,21 @@ pub async fn run(
                 }
                 None => events.send_failed(&group, sent_at, SendFailure::Temporary),
             },
+            // Offline, the groups are unknown and invitations wait.
+            Command::ListGroups => {
+                if let Some(connection) = &connection {
+                    tokio::task::spawn_local(list_groups(
+                        connection.signal.clone(),
+                        events.clone(),
+                    ));
+                }
+            }
+            Command::AcceptInvitation { group } => {
+                answer(&connection, &events, &group, true);
+            }
+            Command::DeclineInvitation { group } => {
+                answer(&connection, &events, &group, false);
+            }
             // Offline, the receipt is lost: the peer only misses a tick.
             Command::Acknowledge { sender, sent_at } => {
                 if let (Some(connection), Ok(peer)) = (&connection, outgoing::recipient(&sender)) {
@@ -204,6 +240,24 @@ pub async fn run(
 
 /// The master keys of the groups this connection knows, by public identifier.
 type GroupKeys = Rc<RefCell<HashMap<String, Vec<u8>>>>;
+
+/// Answers the group's invitation on the connection; offline it waits.
+fn answer<S: Signal + 'static>(
+    connection: &Option<Connection<S>>,
+    events: &Rc<impl Events + 'static>,
+    group: &str,
+    accept: bool,
+) {
+    if let Some(connection) = connection {
+        let key = connection.groups.borrow().get(group).cloned();
+        tokio::task::spawn_local(answer_invitation(
+            connection.signal.clone(),
+            events.clone(),
+            key,
+            accept,
+        ));
+    }
+}
 
 /// A started session: receiving until dropped.
 struct Connection<S> {
@@ -310,6 +364,48 @@ async fn title_group(signal: impl Signal, events: Rc<impl Events>, key: Vec<u8>,
     {
         events.titled(&group, &title);
     }
+}
+
+async fn list_groups(signal: impl Signal, events: Rc<impl Events>) {
+    let ours = signal.own_ids();
+    let mut groups = Vec::new();
+    for key in signal.group_keys().await {
+        let (Some(id), Some(stored)) = (group_id(&key), signal.group(&key).await) else {
+            continue;
+        };
+        if let Some(membership) = membership(&stored, &ours) {
+            groups.push(GroupInfo {
+                id,
+                title: title(&stored.title).unwrap_or_default(),
+                membership,
+            });
+        }
+    }
+    events.groups(&groups);
+}
+
+/// Accepts or declines the group's invitation, then reports the groups as
+/// they now are. Only an invitation to our account can be accepted.
+async fn answer_invitation(
+    mut signal: impl Signal,
+    events: Rc<impl Events>,
+    key: Option<Vec<u8>>,
+    accept: bool,
+) {
+    if let Some(key) = key
+        && let Some(stored) = signal.group(&key).await
+    {
+        let ours = signal.own_ids();
+        let _ = match (membership(&stored, &ours), accept) {
+            (Some(Membership::Invited), true) => signal.accept_invitation(&key).await,
+            (Some(Membership::Invited), false) => signal.decline_invitation(&key, &ours.aci).await,
+            (Some(Membership::InvitedByNumber), false) => {
+                signal.decline_invitation(&key, &ours.pni).await
+            }
+            _ => Ok(()),
+        };
+    }
+    list_groups(signal, events).await;
 }
 
 async fn send_to_group(

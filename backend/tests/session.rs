@@ -12,7 +12,7 @@ use presage::libsignal_service::profile_name::ProfileName;
 use presage::libsignal_service::proto::receipt_message::Type;
 use presage::libsignal_service::protocol::{Aci, DeviceId, ServiceId};
 use signal_backend::contact::Name;
-use signal_backend::group::{StoredGroup, group_id};
+use signal_backend::group::{GroupInfo, Ids, Membership, StoredGroup, group_id};
 use signal_backend::incoming::Incoming;
 use signal_backend::outgoing::SendFailure;
 use signal_backend::receipt::Kind;
@@ -20,6 +20,7 @@ use signal_backend::session::{Command, Events, Failure, Opener, Signal, run};
 use tokio::sync::mpsc;
 
 const OUR_KEY: [u8; 32] = [9; 32];
+const OUR_PNI: &str = "PNI:1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
 const PEER: &str = "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a";
 const ME: &str = "5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9";
 
@@ -96,6 +97,7 @@ enum Seen {
     Named(String, Name),
     Listed(Vec<String>),
     Titled(String, String),
+    Groups(Vec<GroupInfo>),
 }
 
 #[derive(Clone, Default)]
@@ -146,7 +148,13 @@ impl Events for Recorder {
             .borrow_mut()
             .push(Seen::Titled(group.into(), title.into()));
     }
+    fn groups(&self, groups: &[GroupInfo]) {
+        self.0.borrow_mut().push(Seen::Groups(groups.to_vec()));
+    }
 }
+
+/// A group's master key, and the identity whose invitation was declined.
+type Declined = (Vec<u8>, String);
 
 /// A message sent to the group with a master key, at a time.
 type GroupSend = (Vec<u8>, DataMessage, u64);
@@ -176,6 +184,9 @@ struct FakeSignal {
     looked_up: Rc<RefCell<Vec<Vec<u8>>>>,
     group_keys: Vec<Vec<u8>>,
     group_sent: Rc<RefCell<Vec<GroupSend>>>,
+    /// Invitations accepted, and declined with the invitee.
+    accepted: Rc<RefCell<Vec<Vec<u8>>>>,
+    declined: Rc<RefCell<Vec<Declined>>>,
 }
 
 impl Signal for FakeSignal {
@@ -248,6 +259,29 @@ impl Signal for FakeSignal {
         self.group_keys.clone()
     }
 
+    fn own_ids(&self) -> Ids {
+        Ids {
+            aci: ME.into(),
+            pni: OUR_PNI.into(),
+        }
+    }
+
+    async fn accept_invitation(&mut self, master_key: &[u8]) -> Result<(), Failure> {
+        self.accepted.borrow_mut().push(master_key.to_vec());
+        Ok(())
+    }
+
+    async fn decline_invitation(
+        &mut self,
+        master_key: &[u8],
+        invitee: &str,
+    ) -> Result<(), Failure> {
+        self.declined
+            .borrow_mut()
+            .push((master_key.to_vec(), invitee.into()));
+        Ok(())
+    }
+
     async fn send_to_group(
         &mut self,
         master_key: &[u8],
@@ -272,6 +306,8 @@ impl Drop for Closed {
     }
 }
 
+// A test fake, built a few times per test: its size does not matter.
+#[allow(clippy::large_enum_variant)]
 enum FakeOpener {
     Fails(Failure),
     Opens(FakeSignal),
@@ -426,6 +462,8 @@ fn groups_are_titled_once_from_the_store() {
             title: " Book club ".into(),
             revision: 0,
             timer: 0,
+            members: vec![],
+            invited: vec![],
         }),
         ..Default::default()
     };
@@ -517,6 +555,8 @@ fn book_club() -> StoredGroup {
         title: "Book club".into(),
         revision: 4,
         timer: 0,
+        members: vec![ME.into()],
+        invited: vec![],
     }
 }
 
@@ -604,6 +644,108 @@ fn group_sends_before_start_fail_for_now() {
             SendFailure::Temporary
         )]
     );
+}
+
+fn invited(by: &str) -> StoredGroup {
+    StoredGroup {
+        members: vec![PEER.into()],
+        invited: vec![by.into()],
+        ..book_club()
+    }
+}
+
+fn book_club_info(membership: Membership) -> GroupInfo {
+    GroupInfo {
+        id: group_id(&GROUP_KEY).unwrap(),
+        title: "Book club".into(),
+        membership,
+    }
+}
+
+fn group_command(command: fn(String) -> Command) -> Command {
+    command(group_id(&GROUP_KEY).unwrap())
+}
+
+#[test]
+fn stored_groups_are_listed_with_our_membership() {
+    let signal = FakeSignal {
+        group: Some(invited(ME)),
+        group_keys: vec![GROUP_KEY.to_vec()],
+        ..Default::default()
+    };
+
+    let seen = session(
+        FakeOpener::Opens(signal),
+        vec![Command::Start, Command::ListGroups],
+    );
+
+    assert_eq!(
+        seen.last(),
+        Some(&Seen::Groups(vec![book_club_info(Membership::Invited)]))
+    );
+}
+
+#[test]
+fn accepting_an_invitation_lists_the_groups_again() {
+    let signal = FakeSignal {
+        group: Some(invited(ME)),
+        group_keys: vec![GROUP_KEY.to_vec()],
+        ..Default::default()
+    };
+
+    let seen = session(
+        FakeOpener::Opens(signal.clone()),
+        vec![
+            Command::Start,
+            group_command(|group| Command::AcceptInvitation { group }),
+        ],
+    );
+
+    assert_eq!(*signal.accepted.borrow(), vec![GROUP_KEY.to_vec()]);
+    assert!(matches!(seen.last(), Some(Seen::Groups(_))));
+}
+
+// The invitation names our account or our number's identity, and only that
+// one can be declined.
+#[test]
+fn declining_names_the_invited_identity() {
+    let signal = FakeSignal {
+        group: Some(invited(OUR_PNI)),
+        group_keys: vec![GROUP_KEY.to_vec()],
+        ..Default::default()
+    };
+
+    session(
+        FakeOpener::Opens(signal.clone()),
+        vec![
+            Command::Start,
+            group_command(|group| Command::DeclineInvitation { group }),
+        ],
+    );
+
+    assert_eq!(
+        *signal.declined.borrow(),
+        vec![(GROUP_KEY.to_vec(), OUR_PNI.to_string())]
+    );
+}
+
+#[test]
+fn invitations_to_our_number_cannot_be_accepted() {
+    let signal = FakeSignal {
+        group: Some(invited(OUR_PNI)),
+        group_keys: vec![GROUP_KEY.to_vec()],
+        ..Default::default()
+    };
+
+    session(
+        FakeOpener::Opens(signal.clone()),
+        vec![
+            Command::Start,
+            group_command(|group| Command::AcceptInvitation { group }),
+        ],
+    );
+
+    assert!(signal.accepted.borrow().is_empty());
 }
 
 #[test]

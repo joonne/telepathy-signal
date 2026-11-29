@@ -28,6 +28,20 @@ enum {
     SIGNAL_RECEIPT_READ = 1,
 };
 
+// Values of SignalGroup.membership.
+enum {
+    SIGNAL_GROUP_MEMBER = 0,
+    SIGNAL_GROUP_INVITED = 1, // invited by our account: can be accepted
+    SIGNAL_GROUP_INVITED_BY_NUMBER = 2, // invited by our number: can only be declined
+};
+
+// A stored group; title is empty when the group has none.
+typedef struct {
+    const char *id; // the group's public identifier
+    const char *title;
+    int32_t membership;
+} SignalGroup;
+
 // Called from any thread until signal_backend_free() returns. Strings are
 // UTF-8 and valid only during the call. sender, recipient and peer are ACIs;
 // timestamps are milliseconds since the epoch; expire_timer is in seconds.
@@ -48,6 +62,9 @@ typedef struct {
     void (*listed)(void *context, const char *const *peers, size_t count);
     // The group, by its public identifier, has this title.
     void (*titled)(void *context, const char *group, const char *title);
+    // The stored groups we are in or invited to, after signal_backend_list_groups()
+    // or an answered invitation.
+    void (*groups)(void *context, const SignalGroup *groups, size_t count);
 } SignalBackendCallbacks;
 
 // account is the registered phone number in E.164 form.
@@ -65,6 +82,12 @@ void signal_backend_acknowledge(SignalBackend *backend, const char *sender, uint
 // Our profile name from the account's display name; ignored when it is the
 // account's number. Uploaded once connected, if Signal has another name.
 void signal_backend_set_profile_name(SignalBackend *backend, const char *display_name);
+// Once connected: report the groups through the groups callback.
+void signal_backend_list_groups(SignalBackend *backend);
+// Answer the invitation of the group with this public identifier; the groups
+// callback then reports the groups as they are.
+void signal_backend_accept_invitation(SignalBackend *backend, const char *group);
+void signal_backend_decline_invitation(SignalBackend *backend, const char *group);
 // No callback runs after this returns.
 void signal_backend_free(SignalBackend *backend);
 

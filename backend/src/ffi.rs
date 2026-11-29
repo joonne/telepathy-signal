@@ -6,6 +6,7 @@ use std::thread::JoinHandle;
 use tokio::sync::mpsc;
 
 use crate::contact::Name;
+use crate::group::GroupInfo;
 use crate::incoming::Incoming;
 use crate::outgoing::SendFailure;
 use crate::presage_signal::{PresageOpener, store_path};
@@ -26,6 +27,15 @@ pub struct SignalBackendCallbacks {
     pub named: Option<extern "C" fn(*mut c_void, *const c_char, *const c_char, *const c_char)>,
     pub listed: Option<extern "C" fn(*mut c_void, *const *const c_char, usize)>,
     pub titled: Option<extern "C" fn(*mut c_void, *const c_char, *const c_char)>,
+    pub groups: Option<extern "C" fn(*mut c_void, *const SignalGroup, usize)>,
+}
+
+/// SignalGroup in signal_backend.h.
+#[repr(C)]
+pub struct SignalGroup {
+    pub id: *const c_char,
+    pub title: *const c_char,
+    pub membership: i32,
 }
 
 // signal_backend.h lets the callbacks run on any thread.
@@ -110,6 +120,25 @@ impl Events for SignalBackendCallbacks {
             let group = c_string(group);
             let title = c_string(title);
             titled(self.context, group.as_ptr(), title.as_ptr());
+        }
+    }
+
+    fn groups(&self, groups: &[GroupInfo]) {
+        if let Some(callback) = self.groups {
+            let strings: Vec<(CString, CString)> = groups
+                .iter()
+                .map(|group| (c_string(&group.id), c_string(&group.title)))
+                .collect();
+            let entries: Vec<SignalGroup> = groups
+                .iter()
+                .zip(&strings)
+                .map(|(group, (id, title))| SignalGroup {
+                    id: id.as_ptr(),
+                    title: title.as_ptr(),
+                    membership: group.membership as i32,
+                })
+                .collect();
+            callback(self.context, entries.as_ptr(), entries.len());
         }
     }
 }
@@ -257,6 +286,41 @@ pub unsafe extern "C" fn signal_backend_set_profile_name(
     backend.command(Command::SetProfileName {
         display_name: rust_string(display_name),
         account: backend.account.clone(),
+    });
+}
+
+/// Reports the stored groups through the groups callback, once connected.
+///
+/// # Safety
+/// `backend` comes from signal_backend_new() and is not freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn signal_backend_list_groups(backend: *mut SignalBackend) {
+    unsafe { &*backend }.command(Command::ListGroups);
+}
+
+/// # Safety
+/// `backend` comes from signal_backend_new() and is not freed; `group` is a
+/// NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn signal_backend_accept_invitation(
+    backend: *mut SignalBackend,
+    group: *const c_char,
+) {
+    unsafe { &*backend }.command(Command::AcceptInvitation {
+        group: rust_string(group),
+    });
+}
+
+/// # Safety
+/// `backend` comes from signal_backend_new() and is not freed; `group` is a
+/// NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn signal_backend_decline_invitation(
+    backend: *mut SignalBackend,
+    group: *const c_char,
+) {
+    unsafe { &*backend }.command(Command::DeclineInvitation {
+        group: rust_string(group),
     });
 }
 

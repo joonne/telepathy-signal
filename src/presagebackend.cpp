@@ -111,7 +111,8 @@ void onTitled(void *context, const char *group, const char *title)
 
 SignalBackendCallbacks callbacksFor(PresageBackend *backend)
 {
-    return {backend, onConnected, onFailed, onMessageReceived, onSendFailed, onReceipt, onNamed, onListed, onTitled};
+    return {backend,   onConnected, onFailed, onMessageReceived, onSendFailed,
+            onReceipt, onNamed,     onListed, onTitled,          nullptr};
 }
 
 } // namespace
