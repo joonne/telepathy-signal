@@ -220,6 +220,20 @@ private Q_SLOTS:
         QCOMPARE(named.count(), 0);
     }
 
+    void reportsTheListedPeersWithAnAci()
+    {
+        PresageBackend backend(QStringLiteral("+358401234567"));
+        QSignalSpy listed(&backend, &Backend::peersListed);
+        const SignalBackendCallbacks callbacks = fake::current()->callbacks;
+        const char *peers[] = {"0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a", "+358401234567"};
+
+        callbacks.listed(callbacks.context, peers, 2);
+
+        QTRY_COMPARE(listed.count(), 1);
+        QCOMPARE(listed[0][0].toStringList(),
+                 QStringList{QStringLiteral("0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a")});
+    }
+
     // Never claim a message was read when the back end did not say so.
     void dropsUnknownReceiptsAndThoseWithoutAnAciPeer()
     {

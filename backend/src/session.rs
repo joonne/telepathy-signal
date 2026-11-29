@@ -11,7 +11,8 @@ use futures_util::StreamExt;
 use futures_util::stream::LocalBoxStream;
 use presage::libsignal_service::Profile;
 use presage::libsignal_service::content::{Content, DataMessage};
-use presage::libsignal_service::protocol::ServiceId;
+use presage::libsignal_service::prelude::Uuid;
+use presage::libsignal_service::protocol::{Aci, ServiceId};
 use tokio::sync::mpsc;
 
 use crate::contact::{Name, name};
@@ -37,6 +38,8 @@ pub trait Events {
     fn receipt(&self, peer: &str, sent_at: u64, kind: Kind);
     /// The peer's profile gives this name.
     fn named(&self, peer: &str, name: &Name);
+    /// The peers in the store: those who have written to us.
+    fn listed(&self, peers: &[String]);
 }
 
 /// A registered Signal account.
@@ -54,6 +57,8 @@ pub trait Signal: Clone {
     async fn acknowledge(&mut self, peer: ServiceId, sent_at: u64) -> Result<(), SendFailure>;
     /// The peer's profile, if their profile key is known.
     async fn profile(&mut self, peer: &ServiceId) -> Option<Profile>;
+    /// The UUIDs of the peers in the store.
+    async fn contacts(&self) -> Vec<Uuid>;
 }
 
 /// Opens the account the session is for.
@@ -146,8 +151,24 @@ async fn receive(mut signal: impl Signal + 'static, events: Rc<impl Events + 'st
         Err(failure) => return events.failed(failure),
     };
     events.connected();
-    // Each connection names a peer once, when they first write.
+    let stored: Vec<ServiceId> = signal
+        .contacts()
+        .await
+        .into_iter()
+        .map(|uuid| Aci::from(uuid).into())
+        .collect();
+    events.listed(
+        &stored
+            .iter()
+            .map(ServiceId::service_id_string)
+            .collect::<Vec<_>>(),
+    );
+    // Each connection names a peer once: when listed, or when they first write.
     let mut named = HashSet::new();
+    for peer in stored {
+        named.insert(peer.service_id_string());
+        tokio::task::spawn_local(name_peer(signal.clone(), events.clone(), peer));
+    }
     while let Some(content) = messages.next().await {
         if let Some(message) = incoming(&content) {
             events.message_received(&message);

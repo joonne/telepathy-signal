@@ -2,6 +2,7 @@
 
 #include <QObject>
 #include <QString>
+#include <QStringList>
 
 #include <functional>
 #include <memory>
@@ -65,6 +66,8 @@ Q_SIGNALS:
     void sendFailed(const QString &recipient, quint64 sentAt, Backend::SendFailure failure);
     void receiptReceived(const QString &peer, quint64 sentAt, Backend::Receipt receipt);
     void peerNamed(const QString &peer, const PeerName &name);
+    // Once connected: the peers who have written to us, by ACI.
+    void peersListed(const QStringList &peers);
 };
 
 Q_DECLARE_METATYPE(IncomingMessage)

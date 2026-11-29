@@ -74,7 +74,8 @@ SignalConnection::SignalConnection(const QDBusConnection &dbusConnection, const 
     contacts->setContactAttributeInterfaces(
         {TP_QT_IFACE_CONNECTION, TP_QT_IFACE_CONNECTION_INTERFACE_SIMPLE_PRESENCE,
          TP_QT_IFACE_CONNECTION_INTERFACE_ALIASING,
-         TP_QT_IFACE_CONNECTION_INTERFACE_CONTACT_INFO});
+         TP_QT_IFACE_CONNECTION_INTERFACE_CONTACT_INFO,
+         TP_QT_IFACE_CONNECTION_INTERFACE_CONTACT_LIST});
     contacts->setGetContactAttributesCallback(
         Tp::memFun(this, &SignalConnection::contactAttributes));
     plugInterface(contacts);
@@ -90,6 +91,14 @@ SignalConnection::SignalConnection(const QDBusConnection &dbusConnection, const 
     m_contactInfo->setSupportedFields(
         {singleField(QStringLiteral("n")), singleField(QStringLiteral("fn"))});
     plugInterface(m_contactInfo);
+    m_contactList = Tp::BaseConnectionContactListInterface::create();
+    // The list is the peers in the Signal store, which Telepathy cannot change.
+    m_contactList->setCanChangeContactList(false);
+    m_contactList->setContactListPersists(true);
+    m_contactList->setDownloadAtConnection(true);
+    m_contactList->setGetContactListAttributesCallback(
+        Tp::memFun(this, &SignalConnection::contactListAttributes));
+    plugInterface(m_contactList);
 
     setConnectCallback(Tp::memFun(this, &SignalConnection::doConnect));
     setCreateChannelCallback(Tp::memFun(this, &SignalConnection::channelFor));
@@ -102,6 +111,7 @@ SignalConnection::SignalConnection(const QDBusConnection &dbusConnection, const 
     connect(m_backend.get(), &Backend::sendFailed, this, &SignalConnection::onSendFailed);
     connect(m_backend.get(), &Backend::receiptReceived, this, &SignalConnection::onReceipt);
     connect(m_backend.get(), &Backend::peerNamed, this, &SignalConnection::onPeerNamed);
+    connect(m_backend.get(), &Backend::peersListed, this, &SignalConnection::onPeersListed);
     // BaseConnection emits disconnected() for the D-Bus Disconnect method.
     connect(this, &Tp::BaseConnection::disconnected, this,
             &SignalConnection::onDisconnectRequested);
@@ -126,6 +136,8 @@ void SignalConnection::onBackendConnected()
 {
     setSelfContact(Handles::Self, m_account);
     setStatus(Tp::ConnectionStatusConnected, Tp::ConnectionStatusReasonRequested);
+    // Until the back end lists the peers in the store.
+    m_contactList->setContactListState(Tp::ContactListStateWaiting);
     m_presence->setPresences(
         {{Handles::Self, presence(Tp::ConnectionPresenceTypeAvailable, Available)}});
 }
@@ -180,6 +192,14 @@ Tp::ContactAttributesMap SignalConnection::contactAttributes(const Tp::UIntList 
             attributes[handle][TP_QT_IFACE_CONNECTION_INTERFACE_CONTACT_INFO
                                + QLatin1String("/info")] =
                 QVariant::fromValue(contactInfo(*name));
+        if (interfaces.contains(TP_QT_IFACE_CONNECTION_INTERFACE_CONTACT_LIST)) {
+            const uint state =
+                m_listed.contains(handle) ? Tp::SubscriptionStateYes : Tp::SubscriptionStateNo;
+            attributes[handle][TP_QT_IFACE_CONNECTION_INTERFACE_CONTACT_LIST
+                               + QLatin1String("/subscribe")] = state;
+            attributes[handle][TP_QT_IFACE_CONNECTION_INTERFACE_CONTACT_LIST
+                               + QLatin1String("/publish")] = state;
+        }
     }
     return attributes;
 }
@@ -194,6 +214,7 @@ void SignalConnection::onMessageReceived(const IncomingMessage &message)
     if (m_delivered.contains(key))
         return;
     const uint sender = m_handles.ensure(message.sender);
+    list(sender, message.sender);
     TextChannel *channel = channelWith(sender);
     if (!channel)
         return;
@@ -302,6 +323,32 @@ void SignalConnection::onReceipt(const QString &recipient, quint64 sentAt,
     reportDelivery(recipient, sentAt,
                    receipt == Backend::Receipt::Read ? Tp::DeliveryStatusRead
                                                      : Tp::DeliveryStatusDelivered);
+}
+
+Tp::ContactAttributesMap SignalConnection::contactListAttributes(const QStringList &interfaces,
+                                                                 bool, Tp::DBusError *error)
+{
+    return contactAttributes(Tp::UIntList(m_listed.values()),
+                             interfaces + QStringList{TP_QT_IFACE_CONNECTION_INTERFACE_CONTACT_LIST},
+                             error);
+}
+
+void SignalConnection::onPeersListed(const QStringList &peers)
+{
+    for (const QString &peer : peers)
+        m_listed.insert(m_handles.ensure(peer));
+    m_contactList->setContactListState(Tp::ContactListStateSuccess);
+}
+
+void SignalConnection::list(uint peer, const QString &id)
+{
+    if (m_listed.contains(peer))
+        return;
+    m_listed.insert(peer);
+    Tp::ContactSubscriptions mutual;
+    mutual.subscribe = Tp::SubscriptionStateYes;
+    mutual.publish = Tp::SubscriptionStateYes;
+    m_contactList->contactsChangedWithID({{peer, mutual}}, {{peer, id}}, {});
 }
 
 void SignalConnection::onPeerNamed(const QString &peer, const PeerName &name)

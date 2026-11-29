@@ -11,6 +11,7 @@ use futures_util::stream::LocalBoxStream;
 use presage::Manager;
 use presage::libsignal_service::Profile;
 use presage::libsignal_service::content::{Content, DataMessage, ReceiptMessage};
+use presage::libsignal_service::prelude::Uuid;
 use presage::libsignal_service::proto::receipt_message::Type;
 use presage::libsignal_service::protocol::ServiceId;
 use presage::libsignal_service::push_service::ServiceError;
@@ -151,5 +152,13 @@ impl Signal for Manager<SqliteStore, Registered> {
         let key = self.store().profile_key(peer).await.ok().flatten()?;
         // Presage keeps the profile it fetches: later calls stay offline.
         self.retrieve_profile_by_uuid(*aci, key).await.ok()
+    }
+
+    async fn contacts(&self) -> Vec<Uuid> {
+        // A contact the store cannot read is left out, not the whole list.
+        match self.store().contacts().await {
+            Ok(contacts) => contacts.flatten().map(|contact| contact.uuid).collect(),
+            Err(_) => Vec::new(),
+        }
     }
 }

@@ -2,6 +2,12 @@
 
 #include <TelepathyQt/BaseConnection>
 #include <TelepathyQt/BaseConnectionManager>
+#include <TelepathyQt/ChannelFactory>
+#include <TelepathyQt/Connection>
+#include <TelepathyQt/Contact>
+#include <TelepathyQt/ContactFactory>
+#include <TelepathyQt/ContactManager>
+#include <TelepathyQt/PendingReady>
 #include <TelepathyQt/Constants>
 #include <TelepathyQt/Types>
 
@@ -97,6 +103,23 @@ public Q_SLOTS:
     {
         infos << qMakePair(message.arguments().value(0).toUInt(),
                            qdbus_cast<Tp::ContactInfoFieldList>(message.arguments().value(1)));
+    }
+};
+
+// Records the connection's ContactList.ContactsChangedWithID D-Bus signals.
+class ContactListRecorder : public QObject
+{
+    Q_OBJECT
+
+public:
+    QList<Tp::ContactSubscriptionMap> changes;
+    QList<Tp::HandleIdentifierMap> identifiers;
+
+public Q_SLOTS:
+    void contactsChanged(const QDBusMessage &message)
+    {
+        changes << qdbus_cast<Tp::ContactSubscriptionMap>(message.arguments().value(0));
+        identifiers << qdbus_cast<Tp::HandleIdentifierMap>(message.arguments().value(1));
     }
 };
 
@@ -481,6 +504,105 @@ private Q_SLOTS:
         QCOMPARE(info[1].fieldValue, QStringList{QStringLiteral("Ada Lovelace")});
     }
 
+    // contactsd syncs only the contacts of a connection with a contact list.
+    void offersAContactListThatWaitsForTheBackend()
+    {
+        QVERIFY(connectionProperty(QStringLiteral("Interfaces"))
+                    .toStringList()
+                    .contains(TP_QT_IFACE_CONNECTION_INTERFACE_CONTACT_LIST));
+        QVERIFY(property(TP_QT_IFACE_CONNECTION_INTERFACE_CONTACTS,
+                         QStringLiteral("ContactAttributeInterfaces"))
+                    .toStringList()
+                    .contains(TP_QT_IFACE_CONNECTION_INTERFACE_CONTACT_LIST));
+
+        connectAndGoOnline();
+
+        QCOMPARE(contactListProperty(QStringLiteral("ContactListState")).toUInt(),
+                 uint(Tp::ContactListStateWaiting));
+        QCOMPARE(contactListProperty(QStringLiteral("CanChangeContactList")).toBool(), false);
+    }
+
+    void listedPeersAreTheContactList()
+    {
+        connectAndGoOnline();
+        Q_EMIT m_backend->peersListed({Alice});
+        Q_EMIT m_backend->peerNamed(Alice, PeerName{QStringLiteral("Ada"), QString()});
+
+        QCOMPARE(contactListProperty(QStringLiteral("ContactListState")).toUInt(),
+                 uint(Tp::ContactListStateSuccess));
+        const QDBusMessage reply =
+            call(TP_QT_IFACE_CONNECTION_INTERFACE_CONTACT_LIST,
+                 QStringLiteral("GetContactListAttributes"),
+                 {QStringList{TP_QT_IFACE_CONNECTION_INTERFACE_ALIASING}, true});
+        const auto list = qdbus_cast<Tp::ContactAttributesMap>(reply.arguments().value(0));
+        QCOMPARE(list.size(), 1);
+        const QVariantMap alice = list.value(handleOf(Alice));
+        QCOMPARE(alice.value(TP_QT_IFACE_CONNECTION + QLatin1String("/contact-id")), QVariant(Alice));
+        QCOMPARE(alice.value(TP_QT_IFACE_CONNECTION_INTERFACE_ALIASING + QLatin1String("/alias")),
+                 QVariant(QStringLiteral("Ada")));
+        // Mutual, as contactsd shows only contacts that are not pending requests.
+        QCOMPARE(alice.value(TP_QT_IFACE_CONNECTION_INTERFACE_CONTACT_LIST + QLatin1String("/subscribe")),
+                 QVariant(uint(Tp::SubscriptionStateYes)));
+        QCOMPARE(alice.value(TP_QT_IFACE_CONNECTION_INTERFACE_CONTACT_LIST + QLatin1String("/publish")),
+                 QVariant(uint(Tp::SubscriptionStateYes)));
+    }
+
+    void newPeerWhoWritesJoinsTheContactList()
+    {
+        connectAndGoOnline();
+        Q_EMIT m_backend->peersListed({});
+        ContactListRecorder recorder;
+        QVERIFY(m_bus->connection().connect(
+            m_connection->busName(), m_connection->objectPath(),
+            TP_QT_IFACE_CONNECTION_INTERFACE_CONTACT_LIST, QStringLiteral("ContactsChangedWithID"),
+            &recorder, SLOT(contactsChanged(QDBusMessage))));
+
+        Q_EMIT m_backend->messageReceived(messageFrom(Alice, 1700000000001, QStringLiteral("hi")));
+        Q_EMIT m_backend->messageReceived(messageFrom(Alice, 1700000000002, QStringLiteral("again")));
+
+        QTRY_COMPARE(recorder.changes.size(), 1);
+        const uint alice = handleOf(Alice);
+        QCOMPARE(recorder.changes[0].keys(), QList<uint>{alice});
+        QCOMPARE(recorder.changes[0].value(alice).subscribe, uint(Tp::SubscriptionStateYes));
+        QCOMPARE(recorder.changes[0].value(alice).publish, uint(Tp::SubscriptionStateYes));
+        QCOMPARE(recorder.identifiers[0].value(alice), Alice);
+        QTest::qWait(50);
+        QCOMPARE(recorder.changes.size(), 1);
+    }
+
+    // What contactsd does: it opens the connection with these features once
+    // connected, and imports the roster when the contact list succeeds.
+    void contactsdSeesTheNamedRoster()
+    {
+        connectAndGoOnline();
+        const Tp::ContactFactoryPtr contactFactory = Tp::ContactFactory::create(
+            Tp::Features() << Tp::Contact::FeatureAlias << Tp::Contact::FeatureAvatarToken
+                           << Tp::Contact::FeatureAvatarData << Tp::Contact::FeatureSimplePresence
+                           << Tp::Contact::FeatureInfo << Tp::Contact::FeatureLocation
+                           << Tp::Contact::FeatureCapabilities);
+        const Tp::ConnectionPtr client = Tp::Connection::create(
+            m_bus->connection(), m_connection->busName(), m_connection->objectPath(),
+            Tp::ChannelFactory::create(m_bus->connection()), contactFactory);
+        Tp::PendingReady *ready = client->becomeReady(
+            Tp::Features() << Tp::Connection::FeatureCore << Tp::Connection::FeatureConnected
+                           << Tp::Connection::FeatureRoster);
+        // The roster is ready once the back end lists the peers.
+        QTest::qWait(100);
+        Q_EMIT m_backend->peersListed({Alice});
+        QTRY_VERIFY(ready->isFinished());
+        QVERIFY2(!ready->isError(), qPrintable(ready->errorMessage()));
+        QVERIFY(client->actualFeatures().contains(Tp::Connection::FeatureRoster));
+
+        Q_EMIT m_backend->peerNamed(Alice, PeerName{QStringLiteral("Ada"), QStringLiteral("Lovelace")});
+
+        QTRY_COMPARE(int(client->contactManager()->state()), int(Tp::ContactListStateSuccess));
+        QTRY_COMPARE(client->contactManager()->allKnownContacts().size(), 1);
+        const Tp::ContactPtr alice = *client->contactManager()->allKnownContacts().cbegin();
+        QCOMPARE(alice->id(), Alice);
+        QTRY_COMPARE(alice->alias(), QStringLiteral("Ada Lovelace"));
+        QTRY_COMPARE(alice->infoFields().allFields().size(), 2);
+    }
+
     // Names come from Signal profiles: they cannot be set, only announced.
     void contactInfoIsPushedAndReadOnly()
     {
@@ -803,6 +925,11 @@ private:
             m_connection->busName(), m_connection->objectPath(), interface, method);
         call.setArguments(arguments);
         return m_bus->connection().call(call);
+    }
+
+    QVariant contactListProperty(const QString &name)
+    {
+        return property(TP_QT_IFACE_CONNECTION_INTERFACE_CONTACT_LIST, name);
     }
 
     QVariant connectionProperty(const QString &name)

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -42,6 +43,8 @@ typedef struct {
     void (*receipt)(void *context, const char *peer, uint64_t sent_at, int32_t kind);
     // The peer's Signal profile names them; family is NULL when they gave none.
     void (*named)(void *context, const char *peer, const char *given, const char *family);
+    // Once connected: the peers in the store, those who have written to us.
+    void (*listed)(void *context, const char *const *peers, size_t count);
 } SignalBackendCallbacks;
 
 // account is the registered phone number in E.164 form.

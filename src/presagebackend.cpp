@@ -84,9 +84,19 @@ void onNamed(void *context, const char *peer, const char *given, const char *fam
         *aci, PeerName{QString::fromUtf8(given), family ? QString::fromUtf8(family) : QString()});
 }
 
+void onListed(void *context, const char *const *peers, size_t count)
+{
+    QStringList acis;
+    for (size_t i = 0; i < count; ++i) {
+        if (const std::optional<QString> aci = parseAci(QString::fromUtf8(peers[i])))
+            acis << *aci;
+    }
+    Q_EMIT backendFor(context)->peersListed(acis);
+}
+
 SignalBackendCallbacks callbacksFor(PresageBackend *backend)
 {
-    return {backend, onConnected, onFailed, onMessageReceived, onSendFailed, onReceipt, onNamed};
+    return {backend, onConnected, onFailed, onMessageReceived, onSendFailed, onReceipt, onNamed, onListed};
 }
 
 } // namespace

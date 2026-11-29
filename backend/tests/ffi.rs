@@ -20,6 +20,7 @@ enum Seen {
     SendFailed(String, u64, i32),
     Receipt(String, u64, i32),
     Named(String, String, Option<String>),
+    Listed(Vec<String>),
 }
 
 type Log = Mutex<Vec<Seen>>;
@@ -87,6 +88,13 @@ extern "C" fn named(
         .push(Seen::Named(string(peer), string(given), family));
 }
 
+extern "C" fn listed(context: *mut c_void, peers: *const *const c_char, count: usize) {
+    let peers = unsafe { std::slice::from_raw_parts(peers, count) };
+    log(context).lock().unwrap().push(Seen::Listed(
+        peers.iter().map(|peer| string(*peer)).collect(),
+    ));
+}
+
 fn callbacks(log: &'static Log) -> SignalBackendCallbacks {
     SignalBackendCallbacks {
         context: log as *const Log as *mut c_void,
@@ -96,6 +104,7 @@ fn callbacks(log: &'static Log) -> SignalBackendCallbacks {
         send_failed: Some(send_failed),
         receipt: Some(receipt),
         named: Some(named),
+        listed: Some(listed),
     }
 }
 
@@ -133,6 +142,8 @@ fn events_reach_the_c_callbacks() {
             family: None,
         },
     );
+    events.listed(&["peer".into(), "other".into()]);
+    events.listed(&[]);
 
     assert_eq!(
         *log.lock().unwrap(),
@@ -145,6 +156,8 @@ fn events_reach_the_c_callbacks() {
             Seen::Receipt("peer".into(), 9, 1),
             Seen::Named("peer".into(), "Ada".into(), Some("Lovelace".into())),
             Seen::Named("peer".into(), "Ada".into(), None),
+            Seen::Listed(vec!["peer".into(), "other".into()]),
+            Seen::Listed(vec![]),
         ]
     );
 }

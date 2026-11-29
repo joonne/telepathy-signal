@@ -24,6 +24,7 @@ pub struct SignalBackendCallbacks {
     pub send_failed: Option<extern "C" fn(*mut c_void, *const c_char, u64, i32)>,
     pub receipt: Option<extern "C" fn(*mut c_void, *const c_char, u64, i32)>,
     pub named: Option<extern "C" fn(*mut c_void, *const c_char, *const c_char, *const c_char)>,
+    pub listed: Option<extern "C" fn(*mut c_void, *const *const c_char, usize)>,
 }
 
 // signal_backend.h lets the callbacks run on any thread.
@@ -88,6 +89,14 @@ impl Events for SignalBackendCallbacks {
                     .as_ref()
                     .map_or(std::ptr::null(), |family| family.as_ptr()),
             );
+        }
+    }
+
+    fn listed(&self, peers: &[String]) {
+        if let Some(listed) = self.listed {
+            let peers: Vec<CString> = peers.iter().map(|peer| c_string(peer)).collect();
+            let pointers: Vec<*const c_char> = peers.iter().map(|peer| peer.as_ptr()).collect();
+            listed(self.context, pointers.as_ptr(), pointers.len());
         }
     }
 }

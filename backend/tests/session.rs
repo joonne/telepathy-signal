@@ -74,6 +74,7 @@ enum Seen {
     SendFailed(String, u64, SendFailure),
     Receipt(String, u64, Kind),
     Named(String, Name),
+    Listed(Vec<String>),
 }
 
 #[derive(Clone, Default)]
@@ -115,6 +116,9 @@ impl Events for Recorder {
             .borrow_mut()
             .push(Seen::Named(peer.into(), name.clone()));
     }
+    fn listed(&self, peers: &[String]) {
+        self.0.borrow_mut().push(Seen::Listed(peers.to_vec()));
+    }
 }
 
 /// A registered account whose messages and sends the test scripts.
@@ -130,7 +134,9 @@ struct FakeSignal {
     sent: Rc<RefCell<Vec<(ServiceId, DataMessage, u64)>>>,
     acknowledged: Rc<RefCell<Vec<(ServiceId, u64)>>>,
     /// Every peer's profile.
-    profile: Option<Profile>,
+    profile: Option<Rc<Profile>>,
+    /// The peers in the store.
+    contacts: Vec<Uuid>,
 }
 
 impl Signal for FakeSignal {
@@ -174,7 +180,11 @@ impl Signal for FakeSignal {
     }
 
     async fn profile(&mut self, _peer: &ServiceId) -> Option<Profile> {
-        self.profile.clone()
+        self.profile.as_deref().cloned()
+    }
+
+    async fn contacts(&self) -> Vec<Uuid> {
+        self.contacts.clone()
     }
 }
 
@@ -247,7 +257,7 @@ fn start_reports_connected_once_messages_flow() {
             FakeOpener::Opens(FakeSignal::default()),
             vec![Command::Start]
         ),
-        vec![Seen::Connected]
+        vec![Seen::Connected, Seen::Listed(vec![])]
     );
 }
 
@@ -262,6 +272,7 @@ fn arriving_messages_reach_telepathy_signal() {
         session(FakeOpener::Opens(signal), vec![Command::Start]),
         vec![
             Seen::Connected,
+            Seen::Listed(vec![]),
             Seen::Message(Incoming {
                 sender: PEER.into(),
                 sent_at: 1_700_000_000_001,
@@ -296,7 +307,7 @@ fn peers_who_write_are_named_once() {
             text_from_peer("hello", 1_700_000_000_001),
             text_from_peer("again", 1_700_000_000_002),
         ],
-        profile: Some(ada()),
+        profile: Some(Rc::new(ada())),
         ..Default::default()
     };
 
@@ -307,6 +318,24 @@ fn peers_who_write_are_named_once() {
         .filter(|seen| matches!(seen, Seen::Named(..)))
         .collect();
     assert_eq!(named, vec![&Seen::Named(PEER.into(), ada_name())]);
+}
+
+#[test]
+fn connecting_lists_and_names_the_stored_peers() {
+    let signal = FakeSignal {
+        contacts: vec![Uuid::parse_str(PEER).unwrap()],
+        profile: Some(Rc::new(ada())),
+        ..Default::default()
+    };
+
+    assert_eq!(
+        session(FakeOpener::Opens(signal), vec![Command::Start]),
+        vec![
+            Seen::Connected,
+            Seen::Listed(vec![PEER.into()]),
+            Seen::Named(PEER.into(), ada_name()),
+        ]
+    );
 }
 
 #[test]
@@ -323,6 +352,7 @@ fn receipts_reach_telepathy_signal() {
         session(FakeOpener::Opens(signal), vec![Command::Start]),
         vec![
             Seen::Connected,
+            Seen::Listed(vec![]),
             Seen::Receipt(PEER.into(), 1_700_000_000_002, Kind::Delivered),
             Seen::Receipt(PEER.into(), 1_700_000_000_003, Kind::Delivered),
             Seen::Receipt(PEER.into(), 1_700_000_000_002, Kind::Read),
@@ -339,7 +369,11 @@ fn a_dropped_connection_is_reported() {
 
     assert_eq!(
         session(FakeOpener::Opens(signal), vec![Command::Start]),
-        vec![Seen::Connected, Seen::Failed(Failure::Unreachable)]
+        vec![
+            Seen::Connected,
+            Seen::Listed(vec![]),
+            Seen::Failed(Failure::Unreachable)
+        ]
     );
 }
 
@@ -360,7 +394,7 @@ fn sends_go_to_the_peer() {
         vec![Command::Start, send("hi", 1_700_000_000_002)],
     );
 
-    assert_eq!(seen, vec![Seen::Connected]);
+    assert_eq!(seen, vec![Seen::Connected, Seen::Listed(vec![])]);
     assert_eq!(
         *signal.sent.borrow(),
         vec![(
@@ -391,6 +425,7 @@ fn sends_to_disappearing_chats_are_refused() {
         seen,
         vec![
             Seen::Connected,
+            Seen::Listed(vec![]),
             Seen::SendFailed(PEER.into(), 1_700_000_000_002, SendFailure::Permanent)
         ]
     );
@@ -411,6 +446,7 @@ fn failed_sends_are_reported() {
         ),
         vec![
             Seen::Connected,
+            Seen::Listed(vec![]),
             Seen::SendFailed(PEER.into(), 1_700_000_000_002, SendFailure::Temporary)
         ]
     );
@@ -431,6 +467,7 @@ fn sends_to_a_malformed_aci_are_refused() {
         ),
         vec![
             Seen::Connected,
+            Seen::Listed(vec![]),
             Seen::SendFailed(
                 "not-an-aci".into(),
                 1_700_000_000_002,
@@ -469,6 +506,7 @@ fn stop_closes_the_connection() {
         seen,
         vec![
             Seen::Connected,
+            Seen::Listed(vec![]),
             Seen::SendFailed(PEER.into(), 1_700_000_000_002, SendFailure::Temporary)
         ]
     );
@@ -481,7 +519,7 @@ fn start_while_connected_keeps_the_connection() {
             FakeOpener::Opens(FakeSignal::default()),
             vec![Command::Start, Command::Start]
         ),
-        vec![Seen::Connected]
+        vec![Seen::Connected, Seen::Listed(vec![])]
     );
 }
 
@@ -501,7 +539,7 @@ fn acknowledged_messages_get_a_delivery_receipt() {
         vec![Command::Start, acknowledge(1_700_000_000_001)],
     );
 
-    assert_eq!(seen, vec![Seen::Connected]);
+    assert_eq!(seen, vec![Seen::Connected, Seen::Listed(vec![])]);
     assert_eq!(
         *signal.acknowledged.borrow(),
         vec![(aci(PEER), 1_700_000_000_001)]
