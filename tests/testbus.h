@@ -17,8 +17,8 @@ public:
                        {QStringLiteral("--config-file=" TEST_BUS_CONFIG), QStringLiteral("--nofork"),
                         QStringLiteral("--nopidfile"), QStringLiteral("--print-address")});
         m_daemon.waitForReadyRead();
-        const QString address = QString::fromUtf8(m_daemon.readLine()).trimmed();
-        m_connection = QDBusConnection::connectToBus(address, QStringLiteral("test-bus"));
+        m_address = QString::fromUtf8(m_daemon.readLine()).trimmed();
+        m_connection = QDBusConnection::connectToBus(m_address, QStringLiteral("test-bus"));
     }
 
     ~TestBus()
@@ -29,8 +29,10 @@ public:
     }
 
     QDBusConnection connection() const { return m_connection; }
+    QString address() const { return m_address; }
 
 private:
     QProcess m_daemon;
+    QString m_address;
     QDBusConnection m_connection{QString()};
 };

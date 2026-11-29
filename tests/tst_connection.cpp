@@ -15,6 +15,7 @@
 
 #include "backend.h"
 #include "protocol.h"
+#include "fakemissioncontrol.h"
 #include "testbus.h"
 
 namespace {
@@ -193,16 +194,19 @@ private Q_SLOTS:
         QCOMPARE(m_account, Account);
     }
 
-    void profileNameReachesTheBackend()
+    // The account's name in Settings is our Signal profile name.
+    void accountNameReachesTheBackend()
     {
+        FakeMissionControl missionControl(m_bus->address());
+        missionControl.add(QStringLiteral("/org/freedesktop/Telepathy/Account/signal/signal/signal_21"),
+                           Account, QStringLiteral("Ada Lovelace"));
         Tp::DBusError error;
-        const Tp::BaseConnectionPtr connection = m_protocol->createConnection(
-            {{QStringLiteral("account"), Account},
-             {QStringLiteral("profile-name"), QStringLiteral("Ada Lovelace")}},
-            &error);
+
+        const Tp::BaseConnectionPtr connection =
+            m_protocol->createConnection({{QStringLiteral("account"), Account}}, &error);
 
         QVERIFY(!connection.isNull());
-        QCOMPARE(m_backend->profileNames, QStringList{QStringLiteral("Ada Lovelace")});
+        QTRY_COMPARE(m_backend->profileNames, QStringList{QStringLiteral("Ada Lovelace")});
     }
 
     void noProfileNameLeavesTheProfileAlone()

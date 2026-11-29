@@ -56,24 +56,14 @@ private Q_SLOTS:
         Tp::registerTypes();
     }
 
-    void requiresTheAccountPhoneNumber()
+    void requiresOnlyTheAccountPhoneNumber()
     {
         const Tp::ProtocolParameterList parameters = makeProtocol()->parameters();
 
-        QCOMPARE(parameters.size(), 2);
+        QCOMPARE(parameters.size(), 1);
         QCOMPARE(parameters.first().name(), QStringLiteral("account"));
         QCOMPARE(parameters.first().dbusSignature().signature(), QStringLiteral("s"));
         QVERIFY(parameters.first().isRequired());
-    }
-
-    // Our Signal profile name: the account's display name in Settings.
-    void offersAnOptionalProfileName()
-    {
-        const Tp::ProtocolParameterList parameters = makeProtocol()->parameters();
-
-        QCOMPARE(parameters.last().name(), QStringLiteral("profile-name"));
-        QCOMPARE(parameters.last().dbusSignature().signature(), QStringLiteral("s"));
-        QVERIFY(!parameters.last().isRequired());
     }
 
     void refusesAccountsThatAreNotE164_data()

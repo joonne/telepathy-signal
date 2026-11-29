@@ -5,7 +5,6 @@ ObjectPath = /org/freedesktop/Telepathy/ConnectionManager/signal
 
 [Protocol signal]
 param-account=s required
-param-profile-name=s
 EnglishName=Signal
 Icon=im-signal
 VCardField=tel

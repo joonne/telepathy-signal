@@ -2,6 +2,7 @@
 
 #include <TelepathyQt/Constants>
 
+#include "accountname.h"
 #include "messageparts.h"
 #include "textchannel.h"
 
@@ -67,9 +68,9 @@ SignalConnection::SignalConnection(const QDBusConnection &dbusConnection, const 
     , m_account(account)
     , m_backend(std::move(backend))
 {
-    const QString profileName = parameters.value(QStringLiteral("profile-name")).toString();
-    if (!profileName.isEmpty())
-        m_backend->setProfileName(profileName);
+    // The account's name in Settings is our Signal profile name.
+    auto accountName = new AccountName(dbusConnection, account, this);
+    connect(accountName, &AccountName::changed, m_backend.get(), &Backend::setProfileName);
     auto requests = Tp::BaseConnectionRequestsInterface::create(this);
     requests->requestableChannelClasses = {TextChannel::requestableClass()};
     plugInterface(requests);
