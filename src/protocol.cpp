@@ -35,8 +35,9 @@ SignalProtocol::SignalProtocol(const QDBusConnection &dbusConnection, const QStr
                   << Tp::ProtocolParameter(AccountParameter, QStringLiteral("s"),
                                            Tp::ConnMgrParamFlagRequired));
     setRequestableChannelClasses(
-        Tp::RequestableChannelClassSpecList{Tp::RequestableChannelClassSpec(
-            TextChannel::requestableClass())});
+        Tp::RequestableChannelClassSpecList()
+        << Tp::RequestableChannelClassSpec(TextChannel::requestableClass())
+        << Tp::RequestableChannelClassSpec(TextChannel::roomRequestableClass()));
     setCreateConnectionCallback(Tp::memFun(this, &SignalProtocol::connectionFor));
 }
 

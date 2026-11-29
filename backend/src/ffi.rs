@@ -211,6 +211,23 @@ pub unsafe extern "C" fn signal_backend_send(
 }
 
 /// # Safety
+/// `backend` comes from signal_backend_new() and is not freed; `group` and
+/// `text` are NUL-terminated strings.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn signal_backend_send_to_group(
+    backend: *mut SignalBackend,
+    group: *const c_char,
+    sent_at: u64,
+    text: *const c_char,
+) {
+    unsafe { &*backend }.command(Command::SendToGroup {
+        group: rust_string(group),
+        sent_at,
+        text: rust_string(text),
+    });
+}
+
+/// # Safety
 /// `backend` comes from signal_backend_new() and is not freed; `sender` is a
 /// NUL-terminated string.
 #[unsafe(no_mangle)]

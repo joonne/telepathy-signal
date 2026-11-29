@@ -21,6 +21,7 @@ struct SignalBackend
     int starts = 0;
     int stops = 0;
     std::vector<FakeSent> sent;
+    std::vector<FakeSent> sentToGroups;
     std::vector<std::pair<std::string, uint64_t>> acknowledged;
     std::vector<std::string> profileNames;
 };

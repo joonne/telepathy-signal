@@ -184,6 +184,38 @@ private Q_SLOTS:
         QCOMPARE(fake::current()->profileNames, std::vector<std::string>{u8"Åsa Öberg"});
     }
 
+    void sendsToGroupsThroughTheSignalBackend()
+    {
+        PresageBackend backend(QStringLiteral("+358401234567"));
+        OutgoingMessage message;
+        message.group = QStringLiteral("0123456789abcdef").repeated(4);
+        message.sentAt = 1700000000123;
+        message.text = QStringLiteral("hei kaikki");
+
+        backend.send(message);
+
+        QVERIFY(fake::current()->sent.empty());
+        QCOMPARE(fake::current()->sentToGroups.size(), size_t(1));
+        const FakeSent &sent = fake::current()->sentToGroups.front();
+        QCOMPARE(QString::fromStdString(sent.recipient), message.group);
+        QCOMPARE(sent.sentAt, uint64_t(1700000000123));
+        QCOMPARE(QString::fromStdString(sent.text), message.text);
+    }
+
+    void reportsSendFailuresOfGroupMessages()
+    {
+        PresageBackend backend(QStringLiteral("+358401234567"));
+        QSignalSpy failed(&backend, &Backend::sendFailed);
+        const SignalBackendCallbacks callbacks = fake::current()->callbacks;
+        const QByteArray group = QByteArray("0123456789abcdef").repeated(4);
+
+        callbacks.send_failed(callbacks.context, group.constData(), 1700000000123,
+                              SIGNAL_SEND_PERMANENT);
+
+        QTRY_COMPARE(failed.count(), 1);
+        QCOMPARE(failed[0][0].toString(), QString::fromLatin1(group));
+    }
+
     void reportsSendFailures_data()
     {
         QTest::addColumn<int>("code");

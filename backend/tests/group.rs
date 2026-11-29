@@ -1,5 +1,7 @@
+use presage::libsignal_service::content::{DataMessage, GroupContextV2};
 use presage::libsignal_service::prelude::{GroupMasterKey, GroupSecretParams};
-use signal_backend::group::{group_id, title};
+use signal_backend::group::{StoredGroup, group_id, group_outgoing, title};
+use signal_backend::outgoing::SendFailure;
 
 const KEY: [u8; 32] = [7; 32];
 
@@ -36,4 +38,42 @@ fn a_title_is_trimmed() {
 #[test]
 fn a_blank_title_is_no_title() {
     assert_eq!(title(" "), None);
+}
+
+fn stored(revision: u32, timer: u32) -> StoredGroup {
+    StoredGroup {
+        title: "Book club".into(),
+        revision,
+        timer,
+    }
+}
+
+const OUR_KEY: [u8; 32] = [9; 32];
+
+#[test]
+fn a_group_message_carries_the_group_and_its_revision() {
+    assert_eq!(
+        group_outgoing("Hei", 1_700_000_000_123, &KEY, &stored(4, 0), OUR_KEY),
+        Ok(DataMessage {
+            body: Some("Hei".into()),
+            timestamp: Some(1_700_000_000_123),
+            profile_key: Some(OUR_KEY.to_vec()),
+            group_v2: Some(GroupContextV2 {
+                master_key: Some(KEY.to_vec()),
+                revision: Some(4),
+                ..Default::default()
+            }),
+            ..Default::default()
+        })
+    );
+}
+
+// Presage would give the message the group's timer, which commhistory cannot
+// honour yet (milestone 6).
+#[test]
+fn refuses_groups_with_disappearing_messages() {
+    assert_eq!(
+        group_outgoing("Hei", 1_700_000_000_123, &KEY, &stored(4, 3600), OUR_KEY),
+        Err(SendFailure::Permanent)
+    );
 }

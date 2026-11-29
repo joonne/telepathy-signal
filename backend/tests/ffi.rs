@@ -4,7 +4,8 @@ use std::sync::Mutex;
 use signal_backend::contact::Name;
 use signal_backend::ffi::{
     SignalBackend, SignalBackendCallbacks, signal_backend_acknowledge, signal_backend_free,
-    signal_backend_send, signal_backend_set_profile_name, signal_backend_start,
+    signal_backend_send, signal_backend_send_to_group, signal_backend_set_profile_name,
+    signal_backend_start,
 };
 use signal_backend::incoming::Incoming;
 use signal_backend::outgoing::SendFailure;
@@ -221,6 +222,7 @@ fn a_backend_without_a_store_reports_not_registered_before_free_returns() {
     unsafe {
         signal_backend_start(backend);
         signal_backend_send(backend, c"peer".as_ptr(), 9, c"hi".as_ptr());
+        signal_backend_send_to_group(backend, c"group".as_ptr(), 11, c"hi all".as_ptr());
         // Offline: the receipt is dropped without an event.
         signal_backend_acknowledge(backend, c"peer".as_ptr(), 10);
         // Offline: kept for the next connection, without an event.
@@ -230,6 +232,10 @@ fn a_backend_without_a_store_reports_not_registered_before_free_returns() {
 
     assert_eq!(
         *log.lock().unwrap(),
-        vec![Seen::Failed(0), Seen::SendFailed("peer".into(), 9, 0)]
+        vec![
+            Seen::Failed(0),
+            Seen::SendFailed("peer".into(), 9, 0),
+            Seen::SendFailed("group".into(), 11, 0)
+        ]
     );
 }

@@ -4,7 +4,8 @@
 //! traits need no `Send` bounds.
 #![allow(async_fn_in_trait)]
 
-use std::collections::HashSet;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use futures_util::StreamExt;
@@ -16,7 +17,7 @@ use presage::libsignal_service::protocol::{Aci, ServiceId};
 use tokio::sync::mpsc;
 
 use crate::contact::{Name, name, own_name};
-use crate::group::{master_key, title};
+use crate::group::{StoredGroup, group_id, group_outgoing, master_key, title};
 use crate::incoming::{Incoming, incoming};
 use crate::outgoing::{self, SendFailure};
 use crate::receipt::{Kind, receipt};
@@ -68,8 +69,16 @@ pub trait Signal: Clone {
     async fn upload_profile(&mut self, name: &Name) -> Result<(), Failure>;
     /// The UUIDs of the peers in the store.
     async fn contacts(&self) -> Vec<Uuid>;
-    /// The stored title of the group with this master key.
-    async fn group_title(&self, master_key: &[u8]) -> Option<String>;
+    /// The group with this master key, as stored.
+    async fn group(&self, master_key: &[u8]) -> Option<StoredGroup>;
+    /// The master keys of the stored groups.
+    async fn group_keys(&self) -> Vec<Vec<u8>>;
+    async fn send_to_group(
+        &mut self,
+        master_key: &[u8],
+        message: DataMessage,
+        sent_at: u64,
+    ) -> Result<(), SendFailure>;
 }
 
 /// Opens the account the session is for.
@@ -93,6 +102,12 @@ pub enum Command {
         sender: String,
         sent_at: u64,
     },
+    /// A text message to the group with this public identifier.
+    SendToGroup {
+        group: String,
+        sent_at: u64,
+        text: String,
+    },
     /// Our profile name: the account's display name, unless that is the
     /// account's number.
     SetProfileName {
@@ -115,12 +130,18 @@ pub async fn run(
             Command::Start if connection.is_some() => {}
             Command::Start => match opener.open().await {
                 Ok(signal) => {
+                    let groups = GroupKeys::default();
                     let receiving = tokio::task::spawn_local(receive(
                         signal.clone(),
                         events.clone(),
                         profile_name.clone(),
+                        groups.clone(),
                     ));
-                    connection = Some(Connection { signal, receiving });
+                    connection = Some(Connection {
+                        signal,
+                        groups,
+                        receiving,
+                    });
                 }
                 Err(failure) => events.failed(failure),
             },
@@ -150,6 +171,24 @@ pub async fn run(
                 }
                 None => events.send_failed(&recipient, sent_at, SendFailure::Temporary),
             },
+            Command::SendToGroup {
+                group,
+                sent_at,
+                text,
+            } => match &connection {
+                Some(connection) => {
+                    let key = connection.groups.borrow().get(&group).cloned();
+                    tokio::task::spawn_local(send_to_group(
+                        connection.signal.clone(),
+                        events.clone(),
+                        key,
+                        group,
+                        sent_at,
+                        text,
+                    ));
+                }
+                None => events.send_failed(&group, sent_at, SendFailure::Temporary),
+            },
             // Offline, the receipt is lost: the peer only misses a tick.
             Command::Acknowledge { sender, sent_at } => {
                 if let (Some(connection), Ok(peer)) = (&connection, outgoing::recipient(&sender)) {
@@ -163,9 +202,13 @@ pub async fn run(
     }
 }
 
+/// The master keys of the groups this connection knows, by public identifier.
+type GroupKeys = Rc<RefCell<HashMap<String, Vec<u8>>>>;
+
 /// A started session: receiving until dropped.
 struct Connection<S> {
     signal: S,
+    groups: GroupKeys,
     receiving: tokio::task::JoinHandle<()>,
 }
 
@@ -179,6 +222,7 @@ async fn receive(
     mut signal: impl Signal + 'static,
     events: Rc<impl Events + 'static>,
     profile_name: Option<Name>,
+    groups: GroupKeys,
 ) {
     let mut messages = match signal.messages().await {
         Ok(messages) => messages,
@@ -206,6 +250,11 @@ async fn receive(
         named.insert(peer.service_id_string());
         tokio::task::spawn_local(name_peer(signal.clone(), events.clone(), peer));
     }
+    for key in signal.group_keys().await {
+        if let Some(group) = group_id(&key) {
+            groups.borrow_mut().insert(group, key);
+        }
+    }
     // Each connection titles a group once, when its first message arrives.
     let mut titled = HashSet::new();
     while let Some(content) = messages.next().await {
@@ -217,6 +266,9 @@ async fn receive(
                     events.clone(),
                     content.metadata.sender,
                 ));
+            }
+            if let (Some(group), Some(key)) = (&message.group, master_key(&content)) {
+                groups.borrow_mut().insert(group.clone(), key.to_vec());
             }
             if let (Some(group), Some(key)) = (&message.group, master_key(&content))
                 && titled.insert(group.clone())
@@ -253,8 +305,29 @@ async fn publish_name(mut signal: impl Signal, profile_name: Name) {
 }
 
 async fn title_group(signal: impl Signal, events: Rc<impl Events>, key: Vec<u8>, group: String) {
-    if let Some(title) = signal.group_title(&key).await.as_deref().and_then(title) {
+    if let Some(stored) = signal.group(&key).await
+        && let Some(title) = title(&stored.title)
+    {
         events.titled(&group, &title);
+    }
+}
+
+async fn send_to_group(
+    mut signal: impl Signal,
+    events: Rc<impl Events>,
+    key: Option<Vec<u8>>,
+    group: String,
+    sent_at: u64,
+    text: String,
+) {
+    let sent = async {
+        let key = key.ok_or(SendFailure::Permanent)?;
+        let stored = signal.group(&key).await.ok_or(SendFailure::Permanent)?;
+        let message = group_outgoing(&text, sent_at, &key, &stored, signal.profile_key())?;
+        signal.send_to_group(&key, message, sent_at).await
+    };
+    if let Err(failure) = sent.await {
+        events.send_failed(&group, sent_at, failure);
     }
 }
 

@@ -37,6 +37,12 @@ void signal_backend_send(SignalBackend *backend, const char *recipient, uint64_t
     backend->sent.push_back({recipient, sent_at, text});
 }
 
+void signal_backend_send_to_group(SignalBackend *backend, const char *group, uint64_t sent_at,
+                                  const char *text)
+{
+    backend->sentToGroups.push_back({group, sent_at, text});
+}
+
 void signal_backend_acknowledge(SignalBackend *backend, const char *sender, uint64_t sent_at)
 {
     backend->acknowledged.emplace_back(sender, sent_at);

@@ -40,6 +40,8 @@ private:
     Tp::ContactAttributesMap contactListAttributes(const QStringList &interfaces, bool hold,
                                                    Tp::DBusError *error);
     void onPeerNamed(const QString &peer, const PeerName &name);
+    void reportInRoom(const QString &group, quint64 sentAt, uint reporter,
+                      const QString &reporterId, Tp::DeliveryStatus status);
     void reportDelivery(const QString &recipient, quint64 sentAt, Tp::DeliveryStatus status);
     TextChannel *channelWith(uint peer);
     TextChannel *roomWith(uint room, uint sender);
@@ -51,6 +53,8 @@ private:
     Tp::UIntList requestHandles(uint handleType, const QStringList &ids, Tp::DBusError *error);
     QString idFor(uint handle) const;
     QString send(const QString &recipient, const QString &text);
+    QString sendToGroup(const QString &group, const QString &text);
+    quint64 nextSentAt();
     uint setPresence(const QString &status, const QString &message, Tp::DBusError *error);
     Tp::ContactAttributesMap contactAttributes(const Tp::UIntList &handles,
                                                const QStringList &interfaces, Tp::DBusError *error);
@@ -76,4 +80,8 @@ private:
     // The contact list: peers who have written to us.
     QSet<uint> m_listed;
     quint64 m_lastSentAt = 0;
+    // Our group messages by timestamp, which receipts name, and the delivery
+    // statuses already reported for them.
+    QHash<quint64, QString> m_groupSends;
+    QSet<QPair<quint64, uint>> m_groupReported;
 };

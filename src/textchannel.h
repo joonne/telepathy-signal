@@ -29,6 +29,9 @@ public:
     // 1:1 text chats, requestable by handle or by TargetID (Messages uses
     // TargetID).
     static Tp::RequestableChannelClass requestableClass();
+    // Group rooms, requestable by handle or by TargetID (Messages uses
+    // ensureTextChatroom with the TargetID).
+    static Tp::RequestableChannelClass roomRequestableClass();
 
 private:
     QString sendMessage(const Tp::MessagePartList &parts, uint flags, Tp::DBusError *error);

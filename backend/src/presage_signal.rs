@@ -23,6 +23,7 @@ use presage::store::{ContentsStore, Thread};
 use presage_store_sqlite::SqliteStore;
 
 use crate::contact::Name;
+use crate::group::StoredGroup;
 use crate::outgoing::{SendFailure, send_failure};
 use crate::session::{Failure, Opener, Signal};
 
@@ -183,8 +184,35 @@ impl Signal for Manager<SqliteStore, Registered> {
         }
     }
 
-    async fn group_title(&self, master_key: &[u8]) -> Option<String> {
+    async fn group(&self, master_key: &[u8]) -> Option<StoredGroup> {
         let master_key = master_key.try_into().ok()?;
-        Some(self.store().group(master_key).await.ok()??.title)
+        let group = self.store().group(master_key).await.ok()??;
+        Some(StoredGroup {
+            title: group.title,
+            revision: group.revision,
+            timer: group
+                .disappearing_messages_timer
+                .map_or(0, |timer| timer.duration),
+        })
+    }
+
+    async fn group_keys(&self) -> Vec<Vec<u8>> {
+        // A group the store cannot read is left out, not the whole list.
+        match self.store().groups().await {
+            Ok(groups) => groups.flatten().map(|(key, _)| key.to_vec()).collect(),
+            Err(_) => Vec::new(),
+        }
+    }
+
+    async fn send_to_group(
+        &mut self,
+        master_key: &[u8],
+        message: DataMessage,
+        sent_at: u64,
+    ) -> Result<(), SendFailure> {
+        self.send_message_to_group(master_key, message, sent_at)
+            .await
+            .map(drop)
+            .map_err(|error| send_failure(&error))
     }
 }

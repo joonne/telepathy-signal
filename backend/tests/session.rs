@@ -12,7 +12,7 @@ use presage::libsignal_service::profile_name::ProfileName;
 use presage::libsignal_service::proto::receipt_message::Type;
 use presage::libsignal_service::protocol::{Aci, DeviceId, ServiceId};
 use signal_backend::contact::Name;
-use signal_backend::group::group_id;
+use signal_backend::group::{StoredGroup, group_id};
 use signal_backend::incoming::Incoming;
 use signal_backend::outgoing::SendFailure;
 use signal_backend::receipt::Kind;
@@ -148,6 +148,9 @@ impl Events for Recorder {
     }
 }
 
+/// A message sent to the group with a master key, at a time.
+type GroupSend = (Vec<u8>, DataMessage, u64);
+
 /// A registered account whose messages and sends the test scripts.
 #[derive(Clone, Default)]
 struct FakeSignal {
@@ -167,9 +170,12 @@ struct FakeSignal {
     /// Our own profile, and the names uploaded.
     own_profile: Option<Rc<Profile>>,
     uploaded: Rc<RefCell<Vec<Name>>>,
-    /// Every group's stored title, and the master keys asked for.
-    group_title: Option<String>,
+    /// Every group as stored, the master keys asked for, the stored groups'
+    /// master keys, and what was sent to groups.
+    group: Option<StoredGroup>,
     looked_up: Rc<RefCell<Vec<Vec<u8>>>>,
+    group_keys: Vec<Vec<u8>>,
+    group_sent: Rc<RefCell<Vec<GroupSend>>>,
 }
 
 impl Signal for FakeSignal {
@@ -233,9 +239,28 @@ impl Signal for FakeSignal {
         self.contacts.clone()
     }
 
-    async fn group_title(&self, master_key: &[u8]) -> Option<String> {
+    async fn group(&self, master_key: &[u8]) -> Option<StoredGroup> {
         self.looked_up.borrow_mut().push(master_key.to_vec());
-        self.group_title.clone()
+        self.group.clone()
+    }
+
+    async fn group_keys(&self) -> Vec<Vec<u8>> {
+        self.group_keys.clone()
+    }
+
+    async fn send_to_group(
+        &mut self,
+        master_key: &[u8],
+        message: DataMessage,
+        sent_at: u64,
+    ) -> Result<(), SendFailure> {
+        if let Some(failure) = self.send_fails {
+            return Err(failure);
+        }
+        self.group_sent
+            .borrow_mut()
+            .push((master_key.to_vec(), message, sent_at));
+        Ok(())
     }
 }
 
@@ -397,7 +422,11 @@ fn groups_are_titled_once_from_the_store() {
             text_in_group("hello", 1_700_000_000_001),
             text_in_group("again", 1_700_000_000_002),
         ],
-        group_title: Some(" Book club ".into()),
+        group: Some(StoredGroup {
+            title: " Book club ".into(),
+            revision: 0,
+            timer: 0,
+        }),
         ..Default::default()
     };
 
@@ -481,6 +510,100 @@ fn a_display_name_that_is_the_number_is_not_uploaded() {
     );
 
     assert!(signal.uploaded.borrow().is_empty());
+}
+
+fn book_club() -> StoredGroup {
+    StoredGroup {
+        title: "Book club".into(),
+        revision: 4,
+        timer: 0,
+    }
+}
+
+fn send_to_group(text: &str, sent_at: u64) -> Command {
+    Command::SendToGroup {
+        group: group_id(&GROUP_KEY).unwrap(),
+        sent_at,
+        text: text.into(),
+    }
+}
+
+#[test]
+fn sends_go_to_a_stored_group() {
+    let signal = FakeSignal {
+        group: Some(book_club()),
+        group_keys: vec![GROUP_KEY.to_vec()],
+        ..Default::default()
+    };
+
+    let seen = session(
+        FakeOpener::Opens(signal.clone()),
+        vec![Command::Start, send_to_group("hi all", 1_700_000_000_002)],
+    );
+
+    assert_eq!(seen, vec![Seen::Connected, Seen::Listed(vec![])]);
+    let sent = signal.group_sent.borrow();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].0, GROUP_KEY.to_vec());
+    assert_eq!(sent[0].1.body.as_deref(), Some("hi all"));
+    assert_eq!(
+        sent[0].1.group_v2.as_ref().and_then(|group| group.revision),
+        Some(4)
+    );
+    assert_eq!(sent[0].2, 1_700_000_000_002);
+}
+
+#[test]
+fn a_group_heard_from_can_be_sent_to() {
+    let signal = FakeSignal {
+        arriving: vec![text_in_group("hello", 1_700_000_000_001)],
+        group: Some(book_club()),
+        ..Default::default()
+    };
+
+    session(
+        FakeOpener::Opens(signal.clone()),
+        vec![Command::Start, send_to_group("hi all", 1_700_000_000_002)],
+    );
+
+    assert_eq!(signal.group_sent.borrow().len(), 1);
+}
+
+#[test]
+fn sends_to_an_unknown_group_fail_for_good() {
+    let signal = FakeSignal::default();
+
+    let seen = session(
+        FakeOpener::Opens(signal.clone()),
+        vec![Command::Start, send_to_group("hi all", 1_700_000_000_002)],
+    );
+
+    assert_eq!(
+        seen.last(),
+        Some(&Seen::SendFailed(
+            group_id(&GROUP_KEY).unwrap(),
+            1_700_000_000_002,
+            SendFailure::Permanent
+        ))
+    );
+    assert!(signal.group_sent.borrow().is_empty());
+}
+
+#[test]
+fn group_sends_before_start_fail_for_now() {
+    let seen = session(
+        FakeOpener::Opens(FakeSignal::default()),
+        vec![send_to_group("hi all", 1_700_000_000_002)],
+    );
+
+    assert_eq!(
+        seen,
+        vec![Seen::SendFailed(
+            group_id(&GROUP_KEY).unwrap(),
+            1_700_000_000_002,
+            SendFailure::Temporary
+        )]
+    );
 }
 
 #[test]

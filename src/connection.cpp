@@ -72,7 +72,8 @@ SignalConnection::SignalConnection(const QDBusConnection &dbusConnection, const 
     auto accountName = new AccountName(dbusConnection, account, this);
     connect(accountName, &AccountName::changed, m_backend.get(), &Backend::setProfileName);
     auto requests = Tp::BaseConnectionRequestsInterface::create(this);
-    requests->requestableChannelClasses = {TextChannel::requestableClass()};
+    requests->requestableChannelClasses = {TextChannel::requestableClass(),
+                                           TextChannel::roomRequestableClass()};
     plugInterface(requests);
     auto contacts = Tp::BaseConnectionContactsInterface::create();
     contacts->setContactAttributeInterfaces(
@@ -256,7 +257,12 @@ Tp::BaseChannelPtr SignalConnection::channelFor(const QVariantMap &request, Tp::
 
 Tp::BaseChannelPtr SignalConnection::roomFor(const QVariantMap &request, Tp::DBusError *error)
 {
-    const uint room = request.value(channelKey("TargetHandle")).toUInt();
+    // tp-qt passes a request by TargetID on unchanged.
+    const uint room = request.contains(channelKey("TargetHandle"))
+        ? request.value(channelKey("TargetHandle")).toUInt()
+        : requestHandles(Tp::HandleTypeRoom, {request.value(channelKey("TargetID")).toString()},
+                         error)
+              .value(0);
     const QString group = m_rooms.id(room);
     if (group.isEmpty()) {
         error->set(TP_QT_ERROR_INVALID_HANDLE, QStringLiteral("Unknown room handle"));
@@ -265,7 +271,7 @@ Tp::BaseChannelPtr SignalConnection::roomFor(const QVariantMap &request, Tp::DBu
     const uint initiator = request.value(channelKey("InitiatorHandle"), selfHandle()).toUInt();
     auto channel = new TextChannel(
         this, Tp::HandleTypeRoom, room, group, initiator, idFor(initiator),
-        [](const QString &) { return QString(); },
+        [this, group](const QString &text) { return sendToGroup(group, text); },
         [this](const QString &token) { onAcknowledged(token); });
     channel->setTitle(m_titles.value(group));
     return Tp::BaseChannelPtr(channel);
@@ -295,7 +301,9 @@ QStringList SignalConnection::inspectHandles(uint handleType, const Tp::UIntList
 {
     QStringList ids;
     for (const uint handle : handles) {
-        const QString id = handleType == Tp::HandleTypeContact ? idFor(handle) : QString();
+        const QString id = handleType == Tp::HandleTypeContact ? idFor(handle)
+            : handleType == Tp::HandleTypeRoom              ? m_rooms.id(handle)
+                                                            : QString();
         if (id.isEmpty()) {
             error->set(TP_QT_ERROR_INVALID_HANDLE, QStringLiteral("Unknown contact handle"));
             return QStringList();
@@ -310,6 +318,15 @@ Tp::UIntList SignalConnection::requestHandles(uint handleType, const QStringList
 {
     Tp::UIntList handles;
     for (const QString &id : ids) {
+        if (handleType == Tp::HandleTypeRoom) {
+            const std::optional<QString> group = parseGroupId(id);
+            if (!group) {
+                error->set(TP_QT_ERROR_INVALID_HANDLE, QStringLiteral("Not a Signal group ID"));
+                return Tp::UIntList();
+            }
+            handles << m_rooms.ensure(*group);
+            continue;
+        }
         const std::optional<QString> aci =
             handleType == Tp::HandleTypeContact ? parseAci(id) : std::nullopt;
         if (!aci) {
@@ -328,41 +345,86 @@ bool SignalConnection::matchChannel(const Tp::BaseChannelPtr &channel,
 {
     if (request.contains(channelKey("TargetHandle")) || !request.contains(channelKey("TargetID")))
         return Tp::BaseConnection::matchChannel(channel, request, error);
-    const std::optional<QString> aci = parseAci(request.value(channelKey("TargetID")).toString());
-    if (!aci)
+    const QString targetID = request.value(channelKey("TargetID")).toString();
+    const std::optional<QString> canonicalID =
+        request.value(channelKey("TargetHandleType")).toUInt() == Tp::HandleTypeRoom
+        ? parseGroupId(targetID)
+        : parseAci(targetID);
+    if (!canonicalID)
         return false;
     QVariantMap canonical = request;
-    canonical[channelKey("TargetID")] = *aci;
+    canonical[channelKey("TargetID")] = *canonicalID;
     return Tp::BaseConnection::matchChannel(channel, canonical, error);
 }
 
 QString SignalConnection::send(const QString &recipient, const QString &text)
 {
-    // The timestamp identifies the message to Signal, so keep it unique.
-    m_lastSentAt = qMax(quint64(QDateTime::currentMSecsSinceEpoch()), m_lastSentAt + 1);
     OutgoingMessage message;
     message.recipient = recipient;
-    message.sentAt = m_lastSentAt;
+    message.sentAt = nextSentAt();
     message.text = text;
     m_backend->send(message);
     return messageToken(recipient, message.sentAt);
 }
 
+QString SignalConnection::sendToGroup(const QString &group, const QString &text)
+{
+    OutgoingMessage message;
+    message.group = group;
+    message.sentAt = nextSentAt();
+    m_groupSends.insert(message.sentAt, group);
+    message.text = text;
+    m_backend->send(message);
+    return messageToken(group, message.sentAt);
+}
+
+// The timestamp identifies the message to Signal, so keep it unique.
+quint64 SignalConnection::nextSentAt()
+{
+    m_lastSentAt = qMax(quint64(QDateTime::currentMSecsSinceEpoch()), m_lastSentAt + 1);
+    return m_lastSentAt;
+}
+
 void SignalConnection::onSendFailed(const QString &recipient, quint64 sentAt,
                                     Backend::SendFailure failure)
 {
-    reportDelivery(recipient, sentAt,
-                   failure == Backend::SendFailure::Permanent
-                       ? Tp::DeliveryStatusPermanentlyFailed
-                       : Tp::DeliveryStatusTemporarilyFailed);
+    const Tp::DeliveryStatus status = failure == Backend::SendFailure::Permanent
+        ? Tp::DeliveryStatusPermanentlyFailed
+        : Tp::DeliveryStatusTemporarilyFailed;
+    // A failed group send names the group.
+    if (m_groupSends.value(sentAt) == recipient) {
+        const uint room = m_rooms.ensure(recipient);
+        reportInRoom(recipient, sentAt, room, recipient, status);
+        return;
+    }
+    reportDelivery(recipient, sentAt, status);
 }
 
 void SignalConnection::onReceipt(const QString &recipient, quint64 sentAt,
                                  Backend::Receipt receipt)
 {
-    reportDelivery(recipient, sentAt,
-                   receipt == Backend::Receipt::Read ? Tp::DeliveryStatusRead
-                                                     : Tp::DeliveryStatusDelivered);
+    const Tp::DeliveryStatus status =
+        receipt == Backend::Receipt::Read ? Tp::DeliveryStatusRead : Tp::DeliveryStatusDelivered;
+    // Each member's phone sends receipts for a group message: the first of
+    // each kind marks it.
+    const auto group = m_groupSends.constFind(sentAt);
+    if (group != m_groupSends.constEnd()) {
+        if (m_groupReported.contains({sentAt, uint(status)}))
+            return;
+        m_groupReported.insert({sentAt, uint(status)});
+        reportInRoom(*group, sentAt, m_handles.ensure(recipient), recipient, status);
+        return;
+    }
+    reportDelivery(recipient, sentAt, status);
+}
+
+void SignalConnection::reportInRoom(const QString &group, quint64 sentAt, uint reporter,
+                                    const QString &reporterId, Tp::DeliveryStatus status)
+{
+    TextChannel *room = roomWith(m_rooms.ensure(group), reporter);
+    if (!room)
+        return;
+    room->receive(deliveryReport(messageToken(group, sentAt), reporter, reporterId, status));
 }
 
 Tp::ContactAttributesMap SignalConnection::contactListAttributes(const QStringList &interfaces,

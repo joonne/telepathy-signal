@@ -19,10 +19,11 @@ struct IncomingMessage
     uint expireTimer = 0; // seconds; 0 when the chat has no disappearing messages
 };
 
-// A 1:1 text message to a Signal peer.
+// A text message to a Signal peer or to a group.
 struct OutgoingMessage
 {
-    QString recipient; // the peer's ACI
+    QString recipient; // the peer's ACI; empty for a message to a group
+    QString group; // the group's public identifier; empty for a message to one peer
     quint64 sentAt = 0; // Signal timestamp: milliseconds since the epoch
     QString text;
 };

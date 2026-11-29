@@ -71,6 +71,19 @@ Tp::RequestableChannelClass TextChannel::requestableClass()
     return textChat;
 }
 
+Tp::RequestableChannelClass TextChannel::roomRequestableClass()
+{
+    const QString channel = TP_QT_IFACE_CHANNEL + QLatin1Char('.');
+    Tp::RequestableChannelClass room;
+    room.fixedProperties = {
+        {channel + QLatin1String("ChannelType"), TP_QT_IFACE_CHANNEL_TYPE_TEXT},
+        {channel + QLatin1String("TargetHandleType"), uint(Tp::HandleTypeRoom)},
+    };
+    room.allowedProperties = QStringList{channel + QLatin1String("TargetHandle"),
+                                         channel + QLatin1String("TargetID")};
+    return room;
+}
+
 void TextChannel::receive(const Tp::MessagePartList &parts)
 {
     m_text->addReceivedMessage(parts);

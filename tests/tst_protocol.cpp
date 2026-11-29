@@ -113,17 +113,18 @@ private Q_SLOTS:
         QCOMPARE(listed, declared);
     }
 
-    void protocolAndManagerFileOfferOneToOneTextChannels()
+    void protocolAndManagerFileOfferOneToOneAndRoomTextChannels()
     {
         const Tp::RequestableChannelClassSpecList classes =
             makeProtocol()->requestableChannelClasses();
-        QCOMPARE(classes.size(), 1);
+        QCOMPARE(classes.size(), 2);
         QCOMPARE(classes.first().bareClass(), TextChannel::requestableClass());
+        QCOMPARE(classes.last().bareClass(), TextChannel::roomRequestableClass());
 
         const KeyFile manager = readKeyFile(QStringLiteral(MANAGER_FILE));
         QCOMPARE(keyFileList(manager.value(QStringLiteral("Protocol signal"))
                                  .value(QStringLiteral("RequestableChannelClasses"))),
-                 QStringList{QStringLiteral("text-1on1")});
+                 QStringList({QStringLiteral("text-1on1"), QStringLiteral("text-room")}));
         const QHash<QString, QString> textChat = manager.value(QStringLiteral("text-1on1"));
         QCOMPARE(textChat.value(TP_QT_IFACE_CHANNEL + QLatin1String(".ChannelType s")),
                  TP_QT_IFACE_CHANNEL_TYPE_TEXT);
@@ -131,6 +132,13 @@ private Q_SLOTS:
                  QStringLiteral("1"));
         QCOMPARE(keyFileList(textChat.value(QStringLiteral("allowed"))),
                  classes.first().allowedProperties());
+        const QHash<QString, QString> room = manager.value(QStringLiteral("text-room"));
+        QCOMPARE(room.value(TP_QT_IFACE_CHANNEL + QLatin1String(".ChannelType s")),
+                 TP_QT_IFACE_CHANNEL_TYPE_TEXT);
+        QCOMPARE(room.value(TP_QT_IFACE_CHANNEL + QLatin1String(".TargetHandleType u")),
+                 QStringLiteral("2"));
+        QCOMPARE(keyFileList(room.value(QStringLiteral("allowed"))),
+                 classes.last().allowedProperties());
     }
 };
 

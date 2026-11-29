@@ -50,12 +50,16 @@ Backend::SendFailure sendFailureFrom(int32_t code)
                                          : Backend::SendFailure::Permanent;
 }
 
+// The recipient is a peer's ACI, or a group's public identifier.
 void onSendFailed(void *context, const char *recipient, uint64_t sentAt, int32_t code)
 {
-    const std::optional<QString> aci = parseAci(QString::fromUtf8(recipient));
-    if (!aci)
+    const QString id = QString::fromUtf8(recipient);
+    std::optional<QString> target = parseAci(id);
+    if (!target)
+        target = parseGroupId(id);
+    if (!target)
         return;
-    Q_EMIT backendFor(context)->sendFailed(*aci, sentAt, sendFailureFrom(code));
+    Q_EMIT backendFor(context)->sendFailed(*target, sentAt, sendFailureFrom(code));
 }
 
 std::optional<Backend::Receipt> receiptFrom(int32_t kind)
@@ -150,6 +154,11 @@ void PresageBackend::setProfileName(const QString &displayName)
 
 void PresageBackend::send(const OutgoingMessage &message)
 {
+    if (!message.group.isEmpty()) {
+        signal_backend_send_to_group(m_backend, message.group.toUtf8().constData(),
+                                     message.sentAt, message.text.toUtf8().constData());
+        return;
+    }
     signal_backend_send(m_backend, message.recipient.toUtf8().constData(), message.sentAt,
                         message.text.toUtf8().constData());
 }

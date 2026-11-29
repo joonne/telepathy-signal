@@ -58,6 +58,9 @@ void signal_backend_send(SignalBackend *backend, const char *recipient, uint64_t
                          const char *text);
 // The received message from sender (an ACI), sent at sent_at, reached the
 // history: Signal tells the sender it was delivered.
+// group is the group's public identifier; a failure names the group.
+void signal_backend_send_to_group(SignalBackend *backend, const char *group, uint64_t sent_at,
+                                  const char *text);
 void signal_backend_acknowledge(SignalBackend *backend, const char *sender, uint64_t sent_at);
 // Our profile name from the account's display name; ignored when it is the
 // account's number. Uploaded once connected, if Signal has another name.

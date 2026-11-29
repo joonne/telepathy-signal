@@ -508,8 +508,27 @@ private Q_SLOTS:
                  QVariant(QStringLiteral("Book club")));
     }
 
-    // Sending to groups comes later: until then, never claim a send.
-    void sendingInARoomFails()
+    void roomsAreRequestedByGroupId()
+    {
+        connectAndGoOnline();
+
+        const QDBusMessage handles =
+            call(TP_QT_IFACE_CONNECTION, QStringLiteral("RequestHandles"),
+                 {uint(Tp::HandleTypeRoom), QStringList{Group.toUpper()}});
+        const uint room = qdbus_cast<Tp::UIntList>(handles.arguments().value(0)).value(0);
+        const QDBusMessage ids = call(TP_QT_IFACE_CONNECTION, QStringLiteral("InspectHandles"),
+                                      {uint(Tp::HandleTypeRoom), QVariant::fromValue(Tp::UIntList{room})});
+
+        QCOMPARE(ids.arguments().value(0).toStringList(), QStringList{Group});
+        QCOMPARE(call(TP_QT_IFACE_CONNECTION, QStringLiteral("RequestHandles"),
+                      {uint(Tp::HandleTypeRoom), QStringList{Alice}})
+                     .type(),
+                 QDBusMessage::ErrorMessage);
+    }
+
+    // Messages opens a group with ensureTextChatroom(TargetID): it must get
+    // the room that carries the group's messages.
+    void ensureRoomReturnsTheRoomOfIncomingMessages()
     {
         connectAndGoOnline();
         ChannelRecorder recorder;
@@ -517,10 +536,74 @@ private Q_SLOTS:
         Q_EMIT m_backend->messageReceived(groupMessageFrom(Alice, 1764250000123, QStringLiteral("hi all")));
         QTRY_COMPARE(recorder.channels.size(), 1);
 
-        const QDBusMessage reply = sendText(recorder.channels.first().channel, QStringLiteral("hi"));
+        const QDBusMessage reply = ensureRoom(Group.toUpper());
 
-        QCOMPARE(reply.type(), QDBusMessage::ErrorMessage);
-        QVERIFY(m_backend->sent.isEmpty());
+        QCOMPARE(reply.errorName(), QString());
+        QCOMPARE(reply.arguments().value(1).value<QDBusObjectPath>(),
+                 recorder.channels.first().channel);
+    }
+
+    void sendingInARoomGoesToTheGroup()
+    {
+        connectAndGoOnline();
+        const QDBusObjectPath room = ensureRoom(Group).arguments().value(1).value<QDBusObjectPath>();
+
+        const QDBusMessage reply = sendText(room, QStringLiteral("hi all"));
+
+        QCOMPARE(reply.errorName(), QString());
+        QCOMPARE(m_backend->sent.size(), 1);
+        const OutgoingMessage sent = m_backend->sent.first();
+        QCOMPARE(sent.group, Group);
+        QCOMPARE(sent.text, QStringLiteral("hi all"));
+        QCOMPARE(reply.arguments().value(0).toString(),
+                 Group + QLatin1Char('/') + QString::number(sent.sentAt));
+    }
+
+    void failedGroupSendIsReportedInTheRoom()
+    {
+        connectAndGoOnline();
+        const QDBusObjectPath room = ensureRoom(Group).arguments().value(1).value<QDBusObjectPath>();
+        MessageRecorder recorder;
+        QVERIFY(recordMessages(room, &recorder));
+        const QString token = sendText(room, QStringLiteral("hi all")).arguments().value(0).toString();
+
+        Q_EMIT m_backend->sendFailed(Group, m_backend->sent.first().sentAt,
+                                     Backend::SendFailure::Permanent);
+
+        QTRY_COMPARE(recorder.received.size(), 1);
+        const Tp::MessagePart header = recorder.received.first().value(0);
+        QCOMPARE(header.value(QStringLiteral("delivery-status")).variant().toUInt(),
+                 uint(Tp::DeliveryStatusPermanentlyFailed));
+        QCOMPARE(header.value(QStringLiteral("delivery-token")).variant().toString(), token);
+    }
+
+    // Every member's phone sends receipts for the same message: the first of
+    // each kind marks it, and none opens a chat with the member.
+    void membersReceiptsMarkTheGroupMessageOnce()
+    {
+        connectAndGoOnline();
+        ChannelRecorder channels;
+        QVERIFY(recordNewChannels(&channels));
+        const QDBusObjectPath room = ensureRoom(Group).arguments().value(1).value<QDBusObjectPath>();
+        MessageRecorder recorder;
+        QVERIFY(recordMessages(room, &recorder));
+        const QString token = sendText(room, QStringLiteral("hi all")).arguments().value(0).toString();
+        const quint64 sentAt = m_backend->sent.first().sentAt;
+
+        Q_EMIT m_backend->receiptReceived(Alice, sentAt, Backend::Receipt::Delivered);
+        Q_EMIT m_backend->receiptReceived(Bob, sentAt, Backend::Receipt::Delivered);
+        Q_EMIT m_backend->receiptReceived(Bob, sentAt, Backend::Receipt::Read);
+
+        QTRY_COMPARE(recorder.received.size(), 2);
+        QTest::qWait(50);
+        QCOMPARE(recorder.received.size(), 2);
+        QCOMPARE(recorder.received[0].value(0).value(QStringLiteral("delivery-status")).variant().toUInt(),
+                 uint(Tp::DeliveryStatusDelivered));
+        QCOMPARE(recorder.received[1].value(0).value(QStringLiteral("delivery-status")).variant().toUInt(),
+                 uint(Tp::DeliveryStatusRead));
+        QCOMPARE(recorder.received[1].value(0).value(QStringLiteral("delivery-token")).variant().toString(),
+                 token);
+        QCOMPARE(channels.channels.size(), 1);
     }
 
     void groupAndOneToOneMessagesKeepToTheirOwnChannels()
@@ -802,12 +885,15 @@ private Q_SLOTS:
         const auto classes = qdbus_cast<Tp::RequestableChannelClassList>(
             reply.arguments().value(0).value<QDBusVariant>().variant().value<QDBusArgument>());
 
-        QCOMPARE(classes.size(), 1);
+        QCOMPARE(classes.size(), 2);
         QCOMPARE(classes.first().fixedProperties.value(channelKey("ChannelType")).toString(),
                  TP_QT_IFACE_CHANNEL_TYPE_TEXT);
         QCOMPARE(classes.first().fixedProperties.value(channelKey("TargetHandleType")).toUInt(),
                  uint(Tp::HandleTypeContact));
         QVERIFY(classes.first().allowedProperties.contains(channelKey("TargetID")));
+        QCOMPARE(classes.last().fixedProperties.value(channelKey("TargetHandleType")).toUInt(),
+                 uint(Tp::HandleTypeRoom));
+        QVERIFY(classes.last().allowedProperties.contains(channelKey("TargetID")));
     }
 
     void ensureChannelOpensAChatWithANewPeer()
@@ -974,6 +1060,17 @@ private:
             QStringLiteral("SendMessage"));
         send << QVariant::fromValue(Tp::MessagePartList{header, body}) << 0u;
         return m_bus->connection().call(send);
+    }
+
+    QDBusMessage ensureRoom(const QString &targetID)
+    {
+        const QVariantMap request{
+            {channelKey("ChannelType"), TP_QT_IFACE_CHANNEL_TYPE_TEXT},
+            {channelKey("TargetHandleType"), uint(Tp::HandleTypeRoom)},
+            {channelKey("TargetID"), targetID},
+        };
+        return call(TP_QT_IFACE_CONNECTION_INTERFACE_REQUESTS, QStringLiteral("EnsureChannel"),
+                    {request});
     }
 
     QDBusMessage ensureTextChannel(const QString &targetID)
