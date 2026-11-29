@@ -112,6 +112,7 @@ SignalConnection::SignalConnection(const QDBusConnection &dbusConnection, const 
     connect(m_backend.get(), &Backend::receiptReceived, this, &SignalConnection::onReceipt);
     connect(m_backend.get(), &Backend::peerNamed, this, &SignalConnection::onPeerNamed);
     connect(m_backend.get(), &Backend::peersListed, this, &SignalConnection::onPeersListed);
+    connect(m_backend.get(), &Backend::groupTitled, this, &SignalConnection::onGroupTitled);
     // BaseConnection emits disconnected() for the D-Bus Disconnect method.
     connect(this, &Tp::BaseConnection::disconnected, this,
             &SignalConnection::onDisconnectRequested);
@@ -210,15 +211,14 @@ void SignalConnection::onMessageReceived(const IncomingMessage &message)
     // keep a disappearing message forever.
     if (message.expireTimer > 0)
         return;
-    // Groups get their own rooms (milestone 5b).
-    if (!message.group.isEmpty())
-        return;
     const QPair<QString, quint64> key(message.sender, message.sentAt);
     if (m_delivered.contains(key))
         return;
     const uint sender = m_handles.ensure(message.sender);
     list(sender, message.sender);
-    TextChannel *channel = channelWith(sender);
+    TextChannel *channel = message.group.isEmpty()
+        ? channelWith(sender)
+        : roomWith(m_rooms.ensure(message.group), sender);
     if (!channel)
         return;
     channel->receive(incomingParts(message, sender, QDateTime::currentDateTimeUtc()));
@@ -229,6 +229,8 @@ void SignalConnection::onMessageReceived(const IncomingMessage &message)
 Tp::BaseChannelPtr SignalConnection::channelFor(const QVariantMap &request, Tp::DBusError *error)
 {
     // tp-qt passes a request by TargetID on unchanged.
+    if (request.value(channelKey("TargetHandleType")).toUInt() == Tp::HandleTypeRoom)
+        return roomFor(request, error);
     const uint target = request.contains(channelKey("TargetHandle"))
         ? request.value(channelKey("TargetHandle")).toUInt()
         : requestHandles(Tp::HandleTypeContact,
@@ -243,9 +245,40 @@ Tp::BaseChannelPtr SignalConnection::channelFor(const QVariantMap &request, Tp::
         request.value(channelKey("InitiatorHandle"), selfHandle())
             .toUInt();
     return Tp::BaseChannelPtr(new TextChannel(
-        this, target, targetID, initiator, idFor(initiator),
+        this, Tp::HandleTypeContact, target, targetID, initiator, idFor(initiator),
         [this, targetID](const QString &text) { return send(targetID, text); },
         [this](const QString &token) { onAcknowledged(token); }));
+}
+
+Tp::BaseChannelPtr SignalConnection::roomFor(const QVariantMap &request, Tp::DBusError *error)
+{
+    const uint room = request.value(channelKey("TargetHandle")).toUInt();
+    const QString group = m_rooms.id(room);
+    if (group.isEmpty()) {
+        error->set(TP_QT_ERROR_INVALID_HANDLE, QStringLiteral("Unknown room handle"));
+        return Tp::BaseChannelPtr();
+    }
+    const uint initiator = request.value(channelKey("InitiatorHandle"), selfHandle()).toUInt();
+    auto channel = new TextChannel(
+        this, Tp::HandleTypeRoom, room, group, initiator, idFor(initiator),
+        [](const QString &) { return QString(); },
+        [this](const QString &token) { onAcknowledged(token); });
+    channel->setTitle(m_titles.value(group));
+    return Tp::BaseChannelPtr(channel);
+}
+
+void SignalConnection::onGroupTitled(const QString &group, const QString &title)
+{
+    m_titles.insert(group, title);
+    const QVariantMap request{
+        {channelKey("ChannelType"), TP_QT_IFACE_CHANNEL_TYPE_TEXT},
+        {channelKey("TargetHandleType"), uint(Tp::HandleTypeRoom)},
+        {channelKey("TargetHandle"), m_rooms.ensure(group)},
+    };
+    Tp::DBusError error;
+    // Every channel of this connection comes from channelFor().
+    if (auto room = static_cast<TextChannel *>(getExistingChannel(request, &error).data()))
+        room->setTitle(title);
 }
 
 QString SignalConnection::idFor(uint handle) const
@@ -380,6 +413,21 @@ void SignalConnection::onAcknowledged(const QString &token)
     const QPair<QString, quint64> message = m_unacknowledged.take(token);
     if (!message.first.isEmpty())
         m_backend->acknowledge(message.first, message.second);
+}
+
+// The group's room, announced as an incoming one if it is not open.
+TextChannel *SignalConnection::roomWith(uint room, uint sender)
+{
+    const QVariantMap request{
+        {channelKey("ChannelType"), TP_QT_IFACE_CHANNEL_TYPE_TEXT},
+        {channelKey("TargetHandleType"), uint(Tp::HandleTypeRoom)},
+        {channelKey("TargetHandle"), room},
+        {channelKey("InitiatorHandle"), sender},
+    };
+    bool yours = false;
+    Tp::DBusError error;
+    const Tp::BaseChannelPtr channel = ensureChannel(request, yours, false, &error);
+    return static_cast<TextChannel *>(channel.data());
 }
 
 // The peer's channel, announced as an incoming one if it is not open.

@@ -42,6 +42,9 @@ private:
     void onPeerNamed(const QString &peer, const PeerName &name);
     void reportDelivery(const QString &recipient, quint64 sentAt, Tp::DeliveryStatus status);
     TextChannel *channelWith(uint peer);
+    TextChannel *roomWith(uint room, uint sender);
+    Tp::BaseChannelPtr roomFor(const QVariantMap &request, Tp::DBusError *error);
+    void onGroupTitled(const QString &group, const QString &title);
     void onAcknowledged(const QString &token);
     Tp::BaseChannelPtr channelFor(const QVariantMap &request, Tp::DBusError *error);
     QStringList inspectHandles(uint handleType, const Tp::UIntList &handles, Tp::DBusError *error);
@@ -60,6 +63,10 @@ private:
     const QString m_account;
     std::unique_ptr<Backend> m_backend;
     Handles m_handles;
+    // Room handles for groups, keyed by their public identifier.
+    Handles m_rooms;
+    // Group titles by group, for rooms opened later.
+    QHash<QString, QString> m_titles;
     // Signal identifies a message by its sender and timestamp. Presage does not
     // replay acknowledged messages, so remembering this connection's is enough.
     QSet<QPair<QString, quint64>> m_delivered;

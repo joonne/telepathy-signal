@@ -5,12 +5,12 @@
 
 #include "messageparts.h"
 
-TextChannel::TextChannel(Tp::BaseConnection *connection, uint targetHandle,
-                         const QString &targetID, uint initiatorHandle,
+TextChannel::TextChannel(Tp::BaseConnection *connection, Tp::HandleType targetType,
+                         uint targetHandle, const QString &targetID, uint initiatorHandle,
                          const QString &initiatorID, Sender sender,
                          Acknowledged acknowledged)
     : Tp::BaseChannel(connection->dbusConnection(), connection, TP_QT_IFACE_CHANNEL_TYPE_TEXT,
-                      Tp::HandleTypeContact, targetHandle)
+                      targetType, targetHandle)
     , m_sender(std::move(sender))
     , m_acknowledged(std::move(acknowledged))
 {
@@ -25,6 +25,19 @@ TextChannel::TextChannel(Tp::BaseConnection *connection, uint targetHandle,
         m_text.data(), {QStringLiteral("text/plain")}, {Tp::ChannelTextMessageTypeNormal}, 0, 0);
     messages->setSendMessageCallback(Tp::memFun(this, &TextChannel::sendMessage));
     plugInterface(messages);
+    if (targetType == Tp::HandleTypeRoom) {
+        // commhistoryd reads the title only from a channel with both.
+        plugInterface(Tp::BaseChannelRoomInterface::create(targetID, QString(), QString(), 0,
+                                                           QDateTime()));
+        m_roomConfig = Tp::BaseChannelRoomConfigInterface::create();
+        plugInterface(m_roomConfig);
+    }
+}
+
+void TextChannel::setTitle(const QString &title)
+{
+    if (m_roomConfig)
+        m_roomConfig->setTitle(title);
 }
 
 QString TextChannel::sendMessage(const Tp::MessagePartList &parts, uint, Tp::DBusError *error)
@@ -34,7 +47,10 @@ QString TextChannel::sendMessage(const Tp::MessagePartList &parts, uint, Tp::DBu
         error->set(TP_QT_ERROR_INVALID_ARGUMENT, QStringLiteral("Only text/plain can be sent"));
         return QString();
     }
-    return m_sender(*text);
+    const QString token = m_sender(*text);
+    if (token.isEmpty())
+        error->set(TP_QT_ERROR_NOT_AVAILABLE, QStringLiteral("Cannot send to this chat"));
+    return token;
 }
 
 void TextChannel::onAcknowledged(QString token)

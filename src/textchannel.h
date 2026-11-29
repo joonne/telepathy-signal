@@ -4,22 +4,27 @@
 
 #include <functional>
 
-// A 1:1 Signal chat as a Telepathy Text channel.
+// A Signal chat as a Telepathy Text channel: 1:1 with a contact, or a group
+// as a room.
 class TextChannel : public Tp::BaseChannel
 {
 public:
-    // Sends text to the target and returns the message token.
+    // Sends text to the target and returns the message token, or an empty
+    // token when the chat cannot send.
     using Sender = std::function<QString(const QString &text)>;
     // Told the token of each received message the client has stored.
     using Acknowledged = std::function<void(const QString &token)>;
 
     // Registers on the connection's bus; BaseChannel::create() would always
     // use the session bus.
-    TextChannel(Tp::BaseConnection *connection, uint targetHandle, const QString &targetID,
+    TextChannel(Tp::BaseConnection *connection, Tp::HandleType targetType, uint targetHandle,
+                const QString &targetID,
                 uint initiatorHandle, const QString &initiatorID, Sender sender,
                 Acknowledged acknowledged);
 
     void receive(const Tp::MessagePartList &parts);
+    // A room's title, which Messages shows as the conversation's name.
+    void setTitle(const QString &title);
 
     // 1:1 text chats, requestable by handle or by TargetID (Messages uses
     // TargetID).
@@ -30,6 +35,7 @@ private:
     void onAcknowledged(QString token);
 
     Tp::BaseChannelTextTypePtr m_text;
+    Tp::BaseChannelRoomConfigInterfacePtr m_roomConfig;
     Sender m_sender;
     Acknowledged m_acknowledged;
 };

@@ -134,6 +134,16 @@ IncomingMessage messageFrom(const QString &sender, quint64 sentAt, const QString
     return message;
 }
 
+const QString Bob = QStringLiteral("7f3c9b2a-5d1e-4f60-8b7a-2c9d0e4f1a6b");
+const QString Group = QStringLiteral("0123456789abcdef").repeated(4);
+
+IncomingMessage groupMessageFrom(const QString &sender, quint64 sentAt, const QString &text)
+{
+    IncomingMessage message = messageFrom(sender, sentAt, text);
+    message.group = Group;
+    return message;
+}
+
 } // namespace
 
 class TestConnection : public QObject
@@ -401,23 +411,108 @@ private Q_SLOTS:
 
     // Until expiry is implemented, a disappearing message must not land in
     // commhistory, where it would stay forever.
-    // Until rooms exist, a group message must not look like one to us alone.
-    void groupMessageIsNotShownAsOneToOne()
+    void groupMessageAnnouncesARoomForTheGroup()
     {
         connectAndGoOnline();
         ChannelRecorder recorder;
         QVERIFY(recordNewChannels(&recorder));
-        IncomingMessage inGroup = messageFrom(Alice, 1764250000123, QStringLiteral("hi all"));
-        inGroup.group = QStringLiteral("0123456789abcdef").repeated(4);
 
-        Q_EMIT m_backend->messageReceived(inGroup);
-        Q_EMIT m_backend->messageReceived(messageFrom(Alice, 1764250009000, QStringLiteral("hi")));
+        Q_EMIT m_backend->messageReceived(groupMessageFrom(Alice, 1764250000123, QStringLiteral("hi all")));
+
+        QTRY_COMPARE(recorder.channels.size(), 1);
+        const QVariantMap properties = recorder.channels.first().properties;
+        QCOMPARE(properties.value(channelKey("ChannelType")).toString(), TP_QT_IFACE_CHANNEL_TYPE_TEXT);
+        QCOMPARE(properties.value(channelKey("TargetHandleType")).toUInt(), uint(Tp::HandleTypeRoom));
+        QCOMPARE(properties.value(channelKey("TargetID")).toString(), Group);
+        QCOMPARE(properties.value(channelKey("Requested")).toBool(), false);
+    }
+
+    // commhistory stores the member as the message's sender and the group as
+    // the conversation.
+    void groupMessageIsPendingFromItsSender()
+    {
+        connectAndGoOnline();
+        ChannelRecorder recorder;
+        QVERIFY(recordNewChannels(&recorder));
+
+        Q_EMIT m_backend->messageReceived(groupMessageFrom(Alice, 1764250000123, QStringLiteral("hi all")));
 
         QTRY_COMPARE(recorder.channels.size(), 1);
         const Tp::MessagePartListList pending = pendingMessages(recorder.channels.first());
         QCOMPARE(pending.size(), 1);
+        QCOMPARE(pending.first().value(0).value(QStringLiteral("message-sender")).variant().toUInt(),
+                 handleOf(Alice));
+        QCOMPARE(pending.first().value(0).value(QStringLiteral("message-sender-id")).variant(),
+                 QVariant(Alice));
         QCOMPARE(pending.first().value(1).value(QStringLiteral("content")).variant(),
-                 QVariant(QStringLiteral("hi")));
+                 QVariant(QStringLiteral("hi all")));
+    }
+
+    // commhistoryd reads Title only from a channel with both interfaces.
+    void roomCarriesTheGroupTitle()
+    {
+        connectAndGoOnline();
+        ChannelRecorder recorder;
+        QVERIFY(recordNewChannels(&recorder));
+        Q_EMIT m_backend->groupTitled(Group, QStringLiteral("Book club"));
+
+        Q_EMIT m_backend->messageReceived(groupMessageFrom(Alice, 1764250000123, QStringLiteral("hi all")));
+
+        QTRY_COMPARE(recorder.channels.size(), 1);
+        const QDBusObjectPath room = recorder.channels.first().channel;
+        const QStringList interfaces =
+            channelProperty(room, TP_QT_IFACE_CHANNEL, QStringLiteral("Interfaces")).toStringList();
+        QVERIFY(interfaces.contains(TP_QT_IFACE_CHANNEL_INTERFACE_ROOM));
+        QVERIFY(interfaces.contains(TP_QT_IFACE_CHANNEL_INTERFACE_ROOM_CONFIG));
+        QCOMPARE(channelProperty(room, TP_QT_IFACE_CHANNEL_INTERFACE_ROOM, QStringLiteral("RoomName")),
+                 QVariant(Group));
+        QCOMPARE(channelProperty(room, TP_QT_IFACE_CHANNEL_INTERFACE_ROOM_CONFIG, QStringLiteral("Title")),
+                 QVariant(QStringLiteral("Book club")));
+    }
+
+    void roomTitleFollowsTheGroup()
+    {
+        connectAndGoOnline();
+        ChannelRecorder recorder;
+        QVERIFY(recordNewChannels(&recorder));
+        Q_EMIT m_backend->messageReceived(groupMessageFrom(Alice, 1764250000123, QStringLiteral("hi all")));
+        QTRY_COMPARE(recorder.channels.size(), 1);
+
+        Q_EMIT m_backend->groupTitled(Group, QStringLiteral("Book club"));
+
+        QCOMPARE(channelProperty(recorder.channels.first().channel,
+                                 TP_QT_IFACE_CHANNEL_INTERFACE_ROOM_CONFIG, QStringLiteral("Title")),
+                 QVariant(QStringLiteral("Book club")));
+    }
+
+    // Sending to groups comes later: until then, never claim a send.
+    void sendingInARoomFails()
+    {
+        connectAndGoOnline();
+        ChannelRecorder recorder;
+        QVERIFY(recordNewChannels(&recorder));
+        Q_EMIT m_backend->messageReceived(groupMessageFrom(Alice, 1764250000123, QStringLiteral("hi all")));
+        QTRY_COMPARE(recorder.channels.size(), 1);
+
+        const QDBusMessage reply = sendText(recorder.channels.first().channel, QStringLiteral("hi"));
+
+        QCOMPARE(reply.type(), QDBusMessage::ErrorMessage);
+        QVERIFY(m_backend->sent.isEmpty());
+    }
+
+    void groupAndOneToOneMessagesKeepToTheirOwnChannels()
+    {
+        connectAndGoOnline();
+        ChannelRecorder recorder;
+        QVERIFY(recordNewChannels(&recorder));
+
+        Q_EMIT m_backend->messageReceived(groupMessageFrom(Alice, 1764250000123, QStringLiteral("hi all")));
+        Q_EMIT m_backend->messageReceived(messageFrom(Alice, 1764250009000, QStringLiteral("hi")));
+        Q_EMIT m_backend->messageReceived(groupMessageFrom(Bob, 1764250009500, QStringLiteral("hello")));
+
+        QTRY_COMPARE(recorder.channels.size(), 2);
+        QCOMPARE(pendingMessages(recorder.channels[0]).size(), 2);
+        QCOMPARE(pendingMessages(recorder.channels[1]).size(), 1);
     }
 
     void disappearingMessageIsHeldBack()
@@ -944,6 +1039,17 @@ private:
             m_connection->busName(), m_connection->objectPath(), interface, method);
         call.setArguments(arguments);
         return m_bus->connection().call(call);
+    }
+
+    QVariant channelProperty(const QDBusObjectPath &channel, const QString &interface,
+                             const QString &name)
+    {
+        QDBusMessage call = QDBusMessage::createMethodCall(
+            m_connection->busName(), channel.path(),
+            QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("Get"));
+        call << interface << name;
+        const QDBusMessage reply = m_bus->connection().call(call);
+        return reply.arguments().value(0).value<QDBusVariant>().variant();
     }
 
     QVariant contactListProperty(const QString &name)
