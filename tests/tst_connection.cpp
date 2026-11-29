@@ -401,6 +401,25 @@ private Q_SLOTS:
 
     // Until expiry is implemented, a disappearing message must not land in
     // commhistory, where it would stay forever.
+    // Until rooms exist, a group message must not look like one to us alone.
+    void groupMessageIsNotShownAsOneToOne()
+    {
+        connectAndGoOnline();
+        ChannelRecorder recorder;
+        QVERIFY(recordNewChannels(&recorder));
+        IncomingMessage inGroup = messageFrom(Alice, 1764250000123, QStringLiteral("hi all"));
+        inGroup.group = QStringLiteral("0123456789abcdef").repeated(4);
+
+        Q_EMIT m_backend->messageReceived(inGroup);
+        Q_EMIT m_backend->messageReceived(messageFrom(Alice, 1764250009000, QStringLiteral("hi")));
+
+        QTRY_COMPARE(recorder.channels.size(), 1);
+        const Tp::MessagePartListList pending = pendingMessages(recorder.channels.first());
+        QCOMPARE(pending.size(), 1);
+        QCOMPARE(pending.first().value(1).value(QStringLiteral("content")).variant(),
+                 QVariant(QStringLiteral("hi")));
+    }
+
     void disappearingMessageIsHeldBack()
     {
         connectAndGoOnline();

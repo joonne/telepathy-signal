@@ -16,6 +16,7 @@ use presage::libsignal_service::protocol::{Aci, ServiceId};
 use tokio::sync::mpsc;
 
 use crate::contact::{Name, name};
+use crate::group::{master_key, title};
 use crate::incoming::{Incoming, incoming};
 use crate::outgoing::{self, SendFailure};
 use crate::receipt::{Kind, receipt};
@@ -40,6 +41,8 @@ pub trait Events {
     fn named(&self, peer: &str, name: &Name);
     /// The peers in the store: those who have written to us.
     fn listed(&self, peers: &[String]);
+    /// The group, by its public identifier, has this title.
+    fn titled(&self, group: &str, title: &str);
 }
 
 /// A registered Signal account.
@@ -59,6 +62,8 @@ pub trait Signal: Clone {
     async fn profile(&mut self, peer: &ServiceId) -> Option<Profile>;
     /// The UUIDs of the peers in the store.
     async fn contacts(&self) -> Vec<Uuid>;
+    /// The stored title of the group with this master key.
+    async fn group_title(&self, master_key: &[u8]) -> Option<String>;
 }
 
 /// Opens the account the session is for.
@@ -169,6 +174,8 @@ async fn receive(mut signal: impl Signal + 'static, events: Rc<impl Events + 'st
         named.insert(peer.service_id_string());
         tokio::task::spawn_local(name_peer(signal.clone(), events.clone(), peer));
     }
+    // Each connection titles a group once, when its first message arrives.
+    let mut titled = HashSet::new();
     while let Some(content) = messages.next().await {
         if let Some(message) = incoming(&content) {
             events.message_received(&message);
@@ -177,6 +184,16 @@ async fn receive(mut signal: impl Signal + 'static, events: Rc<impl Events + 'st
                     signal.clone(),
                     events.clone(),
                     content.metadata.sender,
+                ));
+            }
+            if let (Some(group), Some(key)) = (&message.group, master_key(&content))
+                && titled.insert(group.clone())
+            {
+                tokio::task::spawn_local(title_group(
+                    signal.clone(),
+                    events.clone(),
+                    key.to_vec(),
+                    group.clone(),
                 ));
             }
         }
@@ -192,6 +209,12 @@ async fn receive(mut signal: impl Signal + 'static, events: Rc<impl Events + 'st
 async fn name_peer(mut signal: impl Signal, events: Rc<impl Events>, peer: ServiceId) {
     if let Some(name) = signal.profile(&peer).await.as_ref().and_then(name) {
         events.named(&peer.service_id_string(), &name);
+    }
+}
+
+async fn title_group(signal: impl Signal, events: Rc<impl Events>, key: Vec<u8>, group: String) {
+    if let Some(title) = signal.group_title(&key).await.as_deref().and_then(title) {
+        events.titled(&group, &title);
     }
 }
 

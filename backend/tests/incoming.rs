@@ -5,6 +5,7 @@ use presage::libsignal_service::content::{
 use presage::libsignal_service::prelude::Uuid;
 use presage::libsignal_service::proto::data_message::StoryContext;
 use presage::libsignal_service::protocol::{Aci, DeviceId, Pni, ServiceId};
+use signal_backend::group::group_id;
 use signal_backend::incoming::{Incoming, incoming};
 
 const PEER: &str = "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a";
@@ -52,6 +53,7 @@ fn delivers_a_text_message_from_a_peer() {
         incoming(&message),
         Some(Incoming {
             sender: PEER.to_owned(),
+            group: None,
             sent_at: 1_700_000_000_123,
             text: "Hyvää päivää".to_owned(),
             expire_timer: 0,
@@ -90,17 +92,38 @@ fn drops_content_other_than_data_messages() {
     assert_eq!(incoming(&message), None);
 }
 
+fn in_group(master_key: Vec<u8>) -> Content {
+    content(
+        aci(PEER),
+        ContentBody::DataMessage(DataMessage {
+            group_v2: Some(GroupContextV2 {
+                master_key: Some(master_key),
+                ..Default::default()
+            }),
+            ..text("Hei")
+        }),
+    )
+}
+
 #[test]
-fn drops_group_messages() {
-    let message = content(
+fn a_group_message_names_its_group() {
+    let message = incoming(&in_group(vec![7; 32])).unwrap();
+
+    assert_eq!(message.group, group_id(&[7; 32]));
+    assert_eq!(message.sender, PEER);
+}
+
+#[test]
+fn drops_group_messages_without_a_valid_master_key() {
+    assert_eq!(incoming(&in_group(vec![7; 31])), None);
+    let without_key = content(
         aci(PEER),
         ContentBody::DataMessage(DataMessage {
             group_v2: Some(GroupContextV2::default()),
             ..text("Hei")
         }),
     );
-
-    assert_eq!(incoming(&message), None);
+    assert_eq!(incoming(&without_key), None);
 }
 
 #[test]

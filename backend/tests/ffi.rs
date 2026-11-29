@@ -16,11 +16,12 @@ use signal_backend::session::{Events, Failure};
 enum Seen {
     Connected,
     Failed(i32),
-    Message(String, u64, String, u32),
+    Message(String, Option<String>, u64, String, u32),
     SendFailed(String, u64, i32),
     Receipt(String, u64, i32),
     Named(String, String, Option<String>),
     Listed(Vec<String>),
+    Titled(String, String),
 }
 
 type Log = Mutex<Vec<Seen>>;
@@ -44,12 +45,14 @@ extern "C" fn failed(context: *mut c_void, failure: i32) {
 extern "C" fn message_received(
     context: *mut c_void,
     sender: *const c_char,
+    group: *const c_char,
     sent_at: u64,
     text: *const c_char,
     expire_timer: u32,
 ) {
     log(context).lock().unwrap().push(Seen::Message(
         string(sender),
+        (!group.is_null()).then(|| string(group)),
         sent_at,
         string(text),
         expire_timer,
@@ -95,6 +98,13 @@ extern "C" fn listed(context: *mut c_void, peers: *const *const c_char, count: u
     ));
 }
 
+extern "C" fn titled(context: *mut c_void, group: *const c_char, title: *const c_char) {
+    log(context)
+        .lock()
+        .unwrap()
+        .push(Seen::Titled(string(group), string(title)));
+}
+
 fn callbacks(log: &'static Log) -> SignalBackendCallbacks {
     SignalBackendCallbacks {
         context: log as *const Log as *mut c_void,
@@ -105,6 +115,7 @@ fn callbacks(log: &'static Log) -> SignalBackendCallbacks {
         receipt: Some(receipt),
         named: Some(named),
         listed: Some(listed),
+        titled: Some(titled),
     }
 }
 
@@ -121,6 +132,14 @@ fn events_reach_the_c_callbacks() {
     events.failed(Failure::Unreachable);
     events.message_received(&Incoming {
         sender: "peer".into(),
+        group: None,
+        sent_at: 7,
+        text: "hello".into(),
+        expire_timer: 0,
+    });
+    events.message_received(&Incoming {
+        sender: "peer".into(),
+        group: Some("group".into()),
         sent_at: 7,
         text: "hello".into(),
         expire_timer: 0,
@@ -144,13 +163,15 @@ fn events_reach_the_c_callbacks() {
     );
     events.listed(&["peer".into(), "other".into()]);
     events.listed(&[]);
+    events.titled("group", "Book club");
 
     assert_eq!(
         *log.lock().unwrap(),
         vec![
             Seen::Connected,
             Seen::Failed(1),
-            Seen::Message("peer".into(), 7, "hello".into(), 0),
+            Seen::Message("peer".into(), None, 7, "hello".into(), 0),
+            Seen::Message("peer".into(), Some("group".into()), 7, "hello".into(), 0),
             Seen::SendFailed("peer".into(), 8, 1),
             Seen::Receipt("peer".into(), 9, 0),
             Seen::Receipt("peer".into(), 9, 1),
@@ -158,6 +179,7 @@ fn events_reach_the_c_callbacks() {
             Seen::Named("peer".into(), "Ada".into(), None),
             Seen::Listed(vec!["peer".into(), "other".into()]),
             Seen::Listed(vec![]),
+            Seen::Titled("group".into(), "Book club".into()),
         ]
     );
 }
@@ -168,6 +190,7 @@ fn nul_characters_cannot_cut_a_message_short() {
 
     callbacks(log).message_received(&Incoming {
         sender: "peer".into(),
+        group: None,
         sent_at: 7,
         text: "a\0b".into(),
         expire_timer: 0,
@@ -175,7 +198,13 @@ fn nul_characters_cannot_cut_a_message_short() {
 
     assert_eq!(
         *log.lock().unwrap(),
-        vec![Seen::Message("peer".into(), 7, "a\u{FFFD}b".into(), 0)]
+        vec![Seen::Message(
+            "peer".into(),
+            None,
+            7,
+            "a\u{FFFD}b".into(),
+            0
+        )]
     );
 }
 

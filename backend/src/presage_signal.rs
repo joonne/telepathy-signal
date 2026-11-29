@@ -161,4 +161,9 @@ impl Signal for Manager<SqliteStore, Registered> {
             Err(_) => Vec::new(),
         }
     }
+
+    async fn group_title(&self, master_key: &[u8]) -> Option<String> {
+        let master_key = master_key.try_into().ok()?;
+        Some(self.store().group(master_key).await.ok()??.title)
+    }
 }

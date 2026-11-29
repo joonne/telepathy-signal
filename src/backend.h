@@ -9,10 +9,11 @@
 
 #include "peername.h"
 
-// A 1:1 text message from a Signal peer.
+// A text message from a Signal peer, to us or to a group.
 struct IncomingMessage
 {
     QString sender; // the peer's ACI
+    QString group; // the group's public identifier; empty for a message to us alone
     quint64 sentAt = 0; // Signal timestamp: milliseconds since the epoch
     QString text;
     uint expireTimer = 0; // seconds; 0 when the chat has no disappearing messages
@@ -68,6 +69,7 @@ Q_SIGNALS:
     void peerNamed(const QString &peer, const PeerName &name);
     // Once connected: the peers who have written to us, by ACI.
     void peersListed(const QStringList &peers);
+    void groupTitled(const QString &group, const QString &title);
 };
 
 Q_DECLARE_METATYPE(IncomingMessage)

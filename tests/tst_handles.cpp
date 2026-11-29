@@ -37,6 +37,21 @@ private Q_SLOTS:
         QCOMPARE(handles.id(alice + 100), QString());
     }
 
+    void parsesAGroupIdCaseInsensitively()
+    {
+        const QString id = QStringLiteral("0123456789abcdef").repeated(4);
+
+        QCOMPARE(parseGroupId(id), std::optional<QString>(id));
+        QCOMPARE(parseGroupId(id.toUpper()), std::optional<QString>(id));
+    }
+
+    void refusesWhatIsNotAGroupId()
+    {
+        QVERIFY(!parseGroupId(QStringLiteral("0123456789abcdef").repeated(3)));
+        QVERIFY(!parseGroupId(QStringLiteral("0123456789abcdeg").repeated(4)));
+        QVERIFY(!parseGroupId(Alice));
+    }
+
     void parsesAnAciCaseInsensitively()
     {
         QCOMPARE(parseAci(Alice.toUpper()), std::optional<QString>(Alice));

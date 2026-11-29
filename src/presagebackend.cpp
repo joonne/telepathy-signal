@@ -26,14 +26,17 @@ void onFailed(void *context, int32_t code)
     Q_EMIT backendFor(context)->failed(failureFrom(code));
 }
 
-void onMessageReceived(void *context, const char *sender, uint64_t sentAt, const char *text,
-                       uint32_t expireTimer)
+void onMessageReceived(void *context, const char *sender, const char *group, uint64_t sentAt,
+                       const char *text, uint32_t expireTimer)
 {
     const std::optional<QString> aci = parseAci(QString::fromUtf8(sender));
-    if (!aci)
+    const std::optional<QString> groupId =
+        group ? parseGroupId(QString::fromUtf8(group)) : std::optional<QString>(QString());
+    if (!aci || !groupId)
         return;
     IncomingMessage message;
     message.sender = *aci;
+    message.group = *groupId;
     message.sentAt = sentAt;
     message.text = QString::fromUtf8(text);
     message.expireTimer = expireTimer;
@@ -94,9 +97,17 @@ void onListed(void *context, const char *const *peers, size_t count)
     Q_EMIT backendFor(context)->peersListed(acis);
 }
 
+void onTitled(void *context, const char *group, const char *title)
+{
+    const std::optional<QString> groupId = parseGroupId(QString::fromUtf8(group));
+    if (!groupId)
+        return;
+    Q_EMIT backendFor(context)->groupTitled(*groupId, QString::fromUtf8(title));
+}
+
 SignalBackendCallbacks callbacksFor(PresageBackend *backend)
 {
-    return {backend, onConnected, onFailed, onMessageReceived, onSendFailed, onReceipt, onNamed, onListed};
+    return {backend, onConnected, onFailed, onMessageReceived, onSendFailed, onReceipt, onNamed, onListed, onTitled};
 }
 
 } // namespace

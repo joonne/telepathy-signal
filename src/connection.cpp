@@ -210,6 +210,9 @@ void SignalConnection::onMessageReceived(const IncomingMessage &message)
     // keep a disappearing message forever.
     if (message.expireTimer > 0)
         return;
+    // Groups get their own rooms (milestone 5b).
+    if (!message.group.isEmpty())
+        return;
     const QPair<QString, quint64> key(message.sender, message.sentAt);
     if (m_delivered.contains(key))
         return;

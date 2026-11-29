@@ -120,7 +120,7 @@ private Q_SLOTS:
                 [&messages](const IncomingMessage &m) { messages << m; });
         const SignalBackendCallbacks callbacks = fake::current()->callbacks;
 
-        callbacks.message_received(callbacks.context, "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a",
+        callbacks.message_received(callbacks.context, "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a", nullptr,
                                    1700000000123, u8"Hyvää päivää", 3600);
 
         QTRY_COMPARE(messages.size(), 1);
@@ -128,6 +128,51 @@ private Q_SLOTS:
         QCOMPARE(messages[0].sentAt, quint64(1700000000123));
         QCOMPARE(messages[0].text, QStringLiteral("Hyvää päivää"));
         QCOMPARE(messages[0].expireTimer, uint(3600));
+    }
+
+    void deliversGroupMessagesWithTheirGroup()
+    {
+        PresageBackend backend(QStringLiteral("+358401234567"));
+        QSignalSpy received(&backend, &Backend::messageReceived);
+        const SignalBackendCallbacks callbacks = fake::current()->callbacks;
+        const QByteArray group = QByteArray("0123456789ABCDEF").repeated(4);
+
+        callbacks.message_received(callbacks.context, "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a",
+                                   group.constData(), 1700000000123, "hei", 0);
+        callbacks.message_received(callbacks.context, "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a",
+                                   "not a group", 1700000000124, "hei", 0);
+
+        QTRY_COMPARE(received.count(), 1);
+        QCOMPARE(received[0][0].value<IncomingMessage>().group,
+                 QString::fromLatin1(group).toLower());
+    }
+
+    void oneToOneMessagesHaveNoGroup()
+    {
+        PresageBackend backend(QStringLiteral("+358401234567"));
+        QSignalSpy received(&backend, &Backend::messageReceived);
+        const SignalBackendCallbacks callbacks = fake::current()->callbacks;
+
+        callbacks.message_received(callbacks.context, "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a",
+                                   nullptr, 1700000000123, "hei", 0);
+
+        QTRY_COMPARE(received.count(), 1);
+        QVERIFY(received[0][0].value<IncomingMessage>().group.isEmpty());
+    }
+
+    void reportsGroupTitles()
+    {
+        PresageBackend backend(QStringLiteral("+358401234567"));
+        QSignalSpy titled(&backend, &Backend::groupTitled);
+        const SignalBackendCallbacks callbacks = fake::current()->callbacks;
+        const QByteArray group = QByteArray("0123456789abcdef").repeated(4);
+
+        callbacks.titled(callbacks.context, group.constData(), u8"Kirjakerho");
+        callbacks.titled(callbacks.context, "not a group", "Book club");
+
+        QTRY_COMPARE(titled.count(), 1);
+        QCOMPARE(titled[0][0].toString(), QString::fromLatin1(group));
+        QCOMPARE(titled[0][1].toString(), QStringLiteral("Kirjakerho"));
     }
 
     void reportsSendFailures_data()
@@ -259,7 +304,7 @@ private Q_SLOTS:
         const SignalBackendCallbacks callbacks = fake::current()->callbacks;
 
         std::thread([callbacks] {
-            callbacks.message_received(callbacks.context, "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a",
+            callbacks.message_received(callbacks.context, "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a", nullptr,
                                        1700000000123, "", 0);
         }).join();
 
@@ -272,9 +317,9 @@ private Q_SLOTS:
         QSignalSpy received(&backend, &Backend::messageReceived);
         const SignalBackendCallbacks callbacks = fake::current()->callbacks;
 
-        callbacks.message_received(callbacks.context, nullptr, 1700000000123, "", 0);
-        callbacks.message_received(callbacks.context, "+358401234567", 1700000000124, "", 0);
-        callbacks.message_received(callbacks.context, "0B2F7A4E-5D1C-4C3E-9A8B-7F6E5D4C3B2A",
+        callbacks.message_received(callbacks.context, nullptr, nullptr, 1700000000123, "", 0);
+        callbacks.message_received(callbacks.context, "+358401234567", nullptr, 1700000000124, "", 0);
+        callbacks.message_received(callbacks.context, "0B2F7A4E-5D1C-4C3E-9A8B-7F6E5D4C3B2A", nullptr,
                                    1700000000125, "", 0);
 
         QCOMPARE(received.count(), 1);

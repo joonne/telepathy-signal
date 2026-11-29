@@ -35,8 +35,9 @@ typedef struct {
     void *context;
     void (*connected)(void *context);
     void (*failed)(void *context, int32_t failure);
-    void (*message_received)(void *context, const char *sender, uint64_t sent_at,
-                             const char *text, uint32_t expire_timer);
+    // group is the group's public identifier, NULL for a message to us alone.
+    void (*message_received)(void *context, const char *sender, const char *group,
+                             uint64_t sent_at, const char *text, uint32_t expire_timer);
     void (*send_failed)(void *context, const char *recipient, uint64_t sent_at,
                         int32_t failure);
     // The peer's phone got, or the peer read, our message sent at sent_at.
@@ -45,6 +46,8 @@ typedef struct {
     void (*named)(void *context, const char *peer, const char *given, const char *family);
     // Once connected: the peers in the store, those who have written to us.
     void (*listed)(void *context, const char *const *peers, size_t count);
+    // The group, by its public identifier, has this title.
+    void (*titled)(void *context, const char *group, const char *title);
 } SignalBackendCallbacks;
 
 // account is the registered phone number in E.164 form.

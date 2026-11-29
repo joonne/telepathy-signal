@@ -20,11 +20,12 @@ pub struct SignalBackendCallbacks {
     pub connected: Option<extern "C" fn(*mut c_void)>,
     pub failed: Option<extern "C" fn(*mut c_void, i32)>,
     pub message_received:
-        Option<extern "C" fn(*mut c_void, *const c_char, u64, *const c_char, u32)>,
+        Option<extern "C" fn(*mut c_void, *const c_char, *const c_char, u64, *const c_char, u32)>,
     pub send_failed: Option<extern "C" fn(*mut c_void, *const c_char, u64, i32)>,
     pub receipt: Option<extern "C" fn(*mut c_void, *const c_char, u64, i32)>,
     pub named: Option<extern "C" fn(*mut c_void, *const c_char, *const c_char, *const c_char)>,
     pub listed: Option<extern "C" fn(*mut c_void, *const *const c_char, usize)>,
+    pub titled: Option<extern "C" fn(*mut c_void, *const c_char, *const c_char)>,
 }
 
 // signal_backend.h lets the callbacks run on any thread.
@@ -51,10 +52,14 @@ impl Events for SignalBackendCallbacks {
     fn message_received(&self, message: &Incoming) {
         if let Some(message_received) = self.message_received {
             let sender = c_string(&message.sender);
+            let group = message.group.as_deref().map(c_string);
             let text = c_string(&message.text);
             message_received(
                 self.context,
                 sender.as_ptr(),
+                group
+                    .as_ref()
+                    .map_or(std::ptr::null(), |group| group.as_ptr()),
                 message.sent_at,
                 text.as_ptr(),
                 message.expire_timer,
@@ -97,6 +102,14 @@ impl Events for SignalBackendCallbacks {
             let peers: Vec<CString> = peers.iter().map(|peer| c_string(peer)).collect();
             let pointers: Vec<*const c_char> = peers.iter().map(|peer| peer.as_ptr()).collect();
             listed(self.context, pointers.as_ptr(), pointers.len());
+        }
+    }
+
+    fn titled(&self, group: &str, title: &str) {
+        if let Some(titled) = self.titled {
+            let group = c_string(group);
+            let title = c_string(title);
+            titled(self.context, group.as_ptr(), title.as_ptr());
         }
     }
 }

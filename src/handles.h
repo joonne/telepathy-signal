@@ -17,6 +17,17 @@ inline std::optional<QString> parseAci(const QString &id)
     return aci;
 }
 
+// A Signal group's public identifier: 32 bytes in lowercase hex. Never the
+// group's master key, which the back end keeps.
+inline std::optional<QString> parseGroupId(const QString &id)
+{
+    static const QRegularExpression hex(QStringLiteral("^[0-9a-f]{64}$"));
+    const QString group = id.toLower();
+    if (!hex.match(group).hasMatch())
+        return std::nullopt;
+    return group;
+}
+
 // Contact handles for Signal peers, keyed by their TargetID (the ACI). A
 // handle never changes for a peer while the connection lives.
 class Handles

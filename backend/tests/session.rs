@@ -5,13 +5,14 @@ use chrono::{TimeZone, Utc};
 use futures_util::stream::{self, LocalBoxStream, StreamExt};
 use presage::libsignal_service::Profile;
 use presage::libsignal_service::content::{
-    Content, ContentBody, DataMessage, Metadata, ReceiptMessage,
+    Content, ContentBody, DataMessage, GroupContextV2, Metadata, ReceiptMessage,
 };
 use presage::libsignal_service::prelude::Uuid;
 use presage::libsignal_service::profile_name::ProfileName;
 use presage::libsignal_service::proto::receipt_message::Type;
 use presage::libsignal_service::protocol::{Aci, DeviceId, ServiceId};
 use signal_backend::contact::Name;
+use signal_backend::group::group_id;
 use signal_backend::incoming::Incoming;
 use signal_backend::outgoing::SendFailure;
 use signal_backend::receipt::Kind;
@@ -55,6 +56,24 @@ fn text_from_peer(text: &str, sent_at: u64) -> Content {
     )
 }
 
+const GROUP_KEY: [u8; 32] = [7; 32];
+
+/// A text message from PEER to the group, sent at `sent_at`.
+fn text_in_group(text: &str, sent_at: u64) -> Content {
+    from_peer(
+        sent_at,
+        ContentBody::DataMessage(DataMessage {
+            body: Some(text.into()),
+            timestamp: Some(sent_at),
+            group_v2: Some(GroupContextV2 {
+                master_key: Some(GROUP_KEY.to_vec()),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+    )
+}
+
 /// PEER's receipt for our messages sent at `sent_at`.
 fn receipt_from_peer(kind: Type, sent_at: &[u64]) -> Content {
     from_peer(
@@ -75,6 +94,7 @@ enum Seen {
     Receipt(String, u64, Kind),
     Named(String, Name),
     Listed(Vec<String>),
+    Titled(String, String),
 }
 
 #[derive(Clone, Default)]
@@ -96,6 +116,7 @@ impl Events for Recorder {
     fn message_received(&self, message: &Incoming) {
         self.0.borrow_mut().push(Seen::Message(Incoming {
             sender: message.sender.clone(),
+            group: message.group.clone(),
             sent_at: message.sent_at,
             text: message.text.clone(),
             expire_timer: message.expire_timer,
@@ -119,6 +140,11 @@ impl Events for Recorder {
     fn listed(&self, peers: &[String]) {
         self.0.borrow_mut().push(Seen::Listed(peers.to_vec()));
     }
+    fn titled(&self, group: &str, title: &str) {
+        self.0
+            .borrow_mut()
+            .push(Seen::Titled(group.into(), title.into()));
+    }
 }
 
 /// A registered account whose messages and sends the test scripts.
@@ -137,6 +163,9 @@ struct FakeSignal {
     profile: Option<Rc<Profile>>,
     /// The peers in the store.
     contacts: Vec<Uuid>,
+    /// Every group's stored title, and the master keys asked for.
+    group_title: Option<String>,
+    looked_up: Rc<RefCell<Vec<Vec<u8>>>>,
 }
 
 impl Signal for FakeSignal {
@@ -185,6 +214,11 @@ impl Signal for FakeSignal {
 
     async fn contacts(&self) -> Vec<Uuid> {
         self.contacts.clone()
+    }
+
+    async fn group_title(&self, master_key: &[u8]) -> Option<String> {
+        self.looked_up.borrow_mut().push(master_key.to_vec());
+        self.group_title.clone()
     }
 }
 
@@ -275,6 +309,7 @@ fn arriving_messages_reach_telepathy_signal() {
             Seen::Listed(vec![]),
             Seen::Message(Incoming {
                 sender: PEER.into(),
+                group: None,
                 sent_at: 1_700_000_000_001,
                 text: "hello".into(),
                 expire_timer: 0,
@@ -336,6 +371,28 @@ fn connecting_lists_and_names_the_stored_peers() {
             Seen::Named(PEER.into(), ada_name()),
         ]
     );
+}
+
+#[test]
+fn groups_are_titled_once_from_the_store() {
+    let signal = FakeSignal {
+        arriving: vec![
+            text_in_group("hello", 1_700_000_000_001),
+            text_in_group("again", 1_700_000_000_002),
+        ],
+        group_title: Some(" Book club ".into()),
+        ..Default::default()
+    };
+
+    let seen = session(FakeOpener::Opens(signal.clone()), vec![Command::Start]);
+
+    let group = group_id(&GROUP_KEY).unwrap();
+    let titled: Vec<_> = seen
+        .iter()
+        .filter(|seen| matches!(seen, Seen::Titled(..)))
+        .collect();
+    assert_eq!(titled, vec![&Seen::Titled(group, "Book club".into())]);
+    assert_eq!(*signal.looked_up.borrow(), vec![GROUP_KEY.to_vec()]);
 }
 
 #[test]
