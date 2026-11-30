@@ -1,7 +1,7 @@
 Name:       telepathy-signal
 Summary:    Signal connection manager for Telepathy
 Version:    0.1.0
-Release:    15
+Release:    16
 License:    AGPL-3.0-or-later
 Source0:    %{name}-%{version}.tar.gz
 BuildRequires:  cmake
@@ -11,6 +11,8 @@ BuildRequires:  pkgconfig(Qt5DBus)
 BuildRequires:  pkgconfig(Qt5Test)
 BuildRequires:  pkgconfig(TelepathyQt5)
 BuildRequires:  pkgconfig(TelepathyQt5Service)
+# Deletes expired disappearing messages from the conversation history.
+BuildRequires:  pkgconfig(commhistory-qt5)
 # The Rust back end in backend/; its vendor/ and vendor-config.toml come from
 # backend/vendor.sh, run before sfdk build.
 BuildRequires:  rust >= 1.95

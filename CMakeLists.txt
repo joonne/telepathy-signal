@@ -9,6 +9,7 @@ include(GNUInstallDirs)
 find_package(Qt5 REQUIRED COMPONENTS Core DBus Test)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(TP REQUIRED IMPORTED_TARGET TelepathyQt5 TelepathyQt5Service)
+pkg_check_modules(COMMHISTORY REQUIRED IMPORTED_TARGET commhistory-qt5)
 
 add_library(signal-cm STATIC
     src/backend.h
@@ -17,11 +18,12 @@ add_library(signal-cm STATIC
     src/peername.cpp
     src/accountname.cpp
     src/groupsadaptor.cpp
+    src/historyeraser.cpp
     src/protocol.cpp
     src/textchannel.cpp
 )
 target_include_directories(signal-cm PUBLIC src)
-target_link_libraries(signal-cm PUBLIC Qt5::Core Qt5::DBus PkgConfig::TP)
+target_link_libraries(signal-cm PUBLIC Qt5::Core Qt5::DBus PkgConfig::TP PkgConfig::COMMHISTORY)
 
 # Adapts the C interface of the Presage back end; the implementation is
 # linked in separately (a fake in tests).
@@ -61,6 +63,13 @@ foreach(test protocol connection handles messageparts peername accountname)
         MANAGER_FILE="${CMAKE_CURRENT_SOURCE_DIR}/data/signal.manager")
     add_test(NAME ${test} COMMAND tst_${test})
 endforeach()
+
+add_executable(tst_historyeraser tests/tst_historyeraser.cpp)
+target_link_libraries(tst_historyeraser PRIVATE signal-cm Qt5::Test)
+add_test(NAME historyeraser COMMAND tst_historyeraser)
+set_tests_properties(historyeraser PROPERTIES
+    # SQLite journals fail on the SDK's shared host folders: keep it local.
+    ENVIRONMENT "XDG_DATA_HOME=/tmp/telepathy-signal-historyeraser")
 
 add_executable(tst_presagebackend tests/tst_presagebackend.cpp tests/fake/fakesignalbackend.cpp)
 target_link_libraries(tst_presagebackend PRIVATE signal-presage Qt5::Test)
