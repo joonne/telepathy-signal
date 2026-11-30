@@ -53,6 +53,11 @@ void signal_backend_set_profile_name(SignalBackend *backend, const char *display
     backend->profileNames.emplace_back(display_name);
 }
 
+void signal_backend_forget(SignalBackend *backend, const char *chat, uint64_t sent_at)
+{
+    backend->forgotten.emplace_back(chat, sent_at);
+}
+
 void signal_backend_list_groups(SignalBackend *backend)
 {
     ++backend->groupLists;

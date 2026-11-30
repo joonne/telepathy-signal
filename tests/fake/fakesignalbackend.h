@@ -27,6 +27,7 @@ struct SignalBackend
     int groupLists = 0;
     std::vector<std::string> accepted;
     std::vector<std::string> declined;
+    std::vector<std::pair<std::string, uint64_t>> forgotten;
 };
 
 namespace fake {

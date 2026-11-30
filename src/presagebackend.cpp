@@ -184,6 +184,11 @@ void PresageBackend::setProfileName(const QString &displayName)
     signal_backend_set_profile_name(m_backend, displayName.toUtf8().constData());
 }
 
+void PresageBackend::forget(const QString &chat, quint64 sentAt)
+{
+    signal_backend_forget(m_backend, chat.toUtf8().constData(), sentAt);
+}
+
 void PresageBackend::listGroups()
 {
     signal_backend_list_groups(m_backend);

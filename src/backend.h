@@ -79,6 +79,9 @@ public:
     virtual void setProfileName(const QString &displayName) = 0;
     // Report the stored groups through groupsListed(), once connected.
     virtual void listGroups() = 0;
+    // Delete the expired message sent at sentAt in the chat (a peer's ACI or a
+    // group's public identifier) from the store, while connected.
+    virtual void forget(const QString &chat, quint64 sentAt) = 0;
     virtual void acceptInvitation(const QString &group) = 0;
     virtual void declineInvitation(const QString &group) = 0;
 

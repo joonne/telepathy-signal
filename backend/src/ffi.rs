@@ -289,6 +289,24 @@ pub unsafe extern "C" fn signal_backend_set_profile_name(
     });
 }
 
+/// Deletes the expired message sent at `sent_at` in the chat (a peer's ACI or
+/// a group's public identifier) from Presage's store; offline it is ignored.
+///
+/// # Safety
+/// `backend` comes from signal_backend_new() and is not freed; `chat` is a
+/// NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn signal_backend_forget(
+    backend: *mut SignalBackend,
+    chat: *const c_char,
+    sent_at: u64,
+) {
+    unsafe { &*backend }.command(Command::Forget {
+        chat: rust_string(chat),
+        sent_at,
+    });
+}
+
 /// Reports the stored groups through the groups callback, once connected.
 ///
 /// # Safety

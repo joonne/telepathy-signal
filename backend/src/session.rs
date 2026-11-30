@@ -25,6 +25,15 @@ use crate::incoming::{Incoming, incoming};
 use crate::outgoing::{self, SendFailure};
 use crate::receipt::{Kind, receipt};
 
+/// A conversation in Presage's store.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Chat {
+    /// With the peer with this ACI.
+    Peer(Uuid),
+    /// In the group with this master key.
+    Group(Vec<u8>),
+}
+
 /// Why the connection failed; the values of SIGNAL_FAILURE_* in signal_backend.h.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(i32)]
@@ -84,6 +93,8 @@ pub trait Signal: Clone {
         message: DataMessage,
         sent_at: u64,
     ) -> Result<(), SendFailure>;
+    /// Deletes the stored message sent at `sent_at` in the chat.
+    async fn forget(&mut self, chat: Chat, sent_at: u64);
     /// Our account's and our phone number's service IDs.
     fn own_ids(&self) -> Ids;
     async fn accept_invitation(&mut self, master_key: &[u8]) -> Result<(), Failure>;
@@ -118,6 +129,12 @@ pub enum Command {
         group: String,
         sent_at: u64,
         text: String,
+    },
+    /// Delete the expired message sent at `sent_at` in the chat with this
+    /// peer's ACI or group's public identifier from Presage's store.
+    Forget {
+        chat: String,
+        sent_at: u64,
     },
     /// Report the stored groups we are in or invited to.
     ListGroups,
@@ -210,6 +227,22 @@ pub async fn run(
                 }
                 None => events.send_failed(&group, sent_at, SendFailure::Temporary),
             },
+            // Offline the store is closed: telepathy-signal asks again on
+            // the next connection.
+            Command::Forget { chat, sent_at } => {
+                if let Some(connection) = &connection {
+                    let group = connection.groups.borrow().get(&chat).cloned();
+                    let chat = match (group, Uuid::parse_str(&chat)) {
+                        (Some(key), _) => Some(Chat::Group(key)),
+                        (None, Ok(peer)) => Some(Chat::Peer(peer)),
+                        (None, Err(_)) => None,
+                    };
+                    if let Some(chat) = chat {
+                        let mut signal = connection.signal.clone();
+                        tokio::task::spawn_local(async move { signal.forget(chat, sent_at).await });
+                    }
+                }
+            }
             // Offline, the groups are unknown and invitations wait.
             Command::ListGroups => {
                 if let Some(connection) = &connection {

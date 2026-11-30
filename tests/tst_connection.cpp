@@ -34,6 +34,7 @@ public:
     }
     void setProfileName(const QString &displayName) override { profileNames << displayName; }
     void listGroups() override { ++groupLists; }
+    void forget(const QString &chat, quint64 sentAt) override { forgotten << qMakePair(chat, sentAt); }
     void acceptInvitation(const QString &group) override { accepted << group; }
     void declineInvitation(const QString &group) override { declined << group; }
 
@@ -43,6 +44,7 @@ public:
     QList<QPair<QString, quint64>> acknowledged;
     QStringList profileNames;
     int groupLists = 0;
+    QList<QPair<QString, quint64>> forgotten;
     QStringList accepted;
     QStringList declined;
 };

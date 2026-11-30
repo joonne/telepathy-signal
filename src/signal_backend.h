@@ -82,6 +82,9 @@ void signal_backend_acknowledge(SignalBackend *backend, const char *sender, uint
 // Our profile name from the account's display name; ignored when it is the
 // account's number. Uploaded once connected, if Signal has another name.
 void signal_backend_set_profile_name(SignalBackend *backend, const char *display_name);
+// Delete the expired message sent at sent_at in the chat (a peer's ACI or a
+// group's public identifier) from the store. Ignored while not connected.
+void signal_backend_forget(SignalBackend *backend, const char *chat, uint64_t sent_at);
 // Once connected: report the groups through the groups callback.
 void signal_backend_list_groups(SignalBackend *backend);
 // Answer the invitation of the group with this public identifier; the groups

@@ -11,6 +11,7 @@
 #include "backend.h"
 #include "handles.h"
 
+class Expirer;
 class TextChannel;
 
 class SignalConnection : public Tp::BaseConnection
@@ -64,6 +65,7 @@ private:
     Tp::BaseConnectionContactInfoInterfacePtr m_contactInfo;
     Tp::BaseConnectionContactListInterfacePtr m_contactList;
     QObject *m_groups = nullptr;
+    Expirer *m_expirer = nullptr;
 
     const QString m_account;
     std::unique_ptr<Backend> m_backend;

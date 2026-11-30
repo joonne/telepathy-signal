@@ -18,6 +18,7 @@ public:
     void acknowledge(const QString &sender, quint64 sentAt) override;
     void setProfileName(const QString &displayName) override;
     void listGroups() override;
+    void forget(const QString &chat, quint64 sentAt) override;
     void acceptInvitation(const QString &group) override;
     void declineInvitation(const QString &group) override;
 

@@ -211,6 +211,18 @@ private Q_SLOTS:
         QCOMPARE(fake::current()->declined, std::vector<std::string>{group.toStdString()});
     }
 
+    void forgetsThroughTheSignalBackend()
+    {
+        PresageBackend backend(QStringLiteral("+358401234567"));
+
+        backend.forget(QStringLiteral("0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a"), 1700000000123);
+
+        QCOMPARE(fake::current()->forgotten.size(), size_t(1));
+        QCOMPARE(fake::current()->forgotten.front().first,
+                 std::string("0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a"));
+        QCOMPARE(fake::current()->forgotten.front().second, uint64_t(1700000000123));
+    }
+
     void setsTheProfileNameThroughTheSignalBackend()
     {
         PresageBackend backend(QStringLiteral("+358401234567"));

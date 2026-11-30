@@ -16,7 +16,7 @@ use signal_backend::group::{GroupInfo, Ids, Membership, StoredGroup, group_id};
 use signal_backend::incoming::Incoming;
 use signal_backend::outgoing::SendFailure;
 use signal_backend::receipt::Kind;
-use signal_backend::session::{Command, Events, Failure, Opener, Signal, run};
+use signal_backend::session::{Chat, Command, Events, Failure, Opener, Signal, run};
 use tokio::sync::mpsc;
 
 const OUR_KEY: [u8; 32] = [9; 32];
@@ -205,6 +205,8 @@ struct FakeSignal {
     /// Invitations accepted, and declined with the invitee.
     accepted: Rc<RefCell<Vec<Vec<u8>>>>,
     declined: Rc<RefCell<Vec<Declined>>>,
+    /// Messages deleted from the store, by chat and timestamp.
+    forgotten: Rc<RefCell<Vec<(Chat, u64)>>>,
 }
 
 impl Signal for FakeSignal {
@@ -289,6 +291,10 @@ impl Signal for FakeSignal {
             aci: ME.into(),
             pni: OUR_PNI.into(),
         }
+    }
+
+    async fn forget(&mut self, chat: Chat, sent_at: u64) {
+        self.forgotten.borrow_mut().push((chat, sent_at));
     }
 
     async fn accept_invitation(&mut self, master_key: &[u8]) -> Result<(), Failure> {
@@ -842,6 +848,45 @@ fn invitations_to_our_number_cannot_be_accepted() {
     );
 
     assert!(signal.accepted.borrow().is_empty());
+}
+
+fn forget(chat: &str, sent_at: u64) -> Command {
+    Command::Forget {
+        chat: chat.into(),
+        sent_at,
+    }
+}
+
+// An expired message must not outlive its copy in Presage's store.
+#[test]
+fn expired_messages_are_forgotten_in_their_chat() {
+    let signal = FakeSignal {
+        group: Some(book_club()),
+        group_keys: vec![GROUP_KEY.to_vec()],
+        ..Default::default()
+    };
+    let group = group_id(&GROUP_KEY).unwrap();
+
+    session(
+        FakeOpener::Opens(signal.clone()),
+        vec![
+            Command::Start,
+            forget(PEER, 1_700_000_000_001),
+            forget(&group, 1_700_000_000_002),
+            forget(&group_id(&[8; 32]).unwrap(), 1_700_000_000_003),
+        ],
+    );
+
+    assert_eq!(
+        *signal.forgotten.borrow(),
+        vec![
+            (
+                Chat::Peer(Uuid::parse_str(PEER).unwrap()),
+                1_700_000_000_001
+            ),
+            (Chat::Group(GROUP_KEY.to_vec()), 1_700_000_000_002),
+        ]
+    );
 }
 
 #[test]

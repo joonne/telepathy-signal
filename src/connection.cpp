@@ -1,9 +1,12 @@
 #include "connection.h"
 
+#include <QStandardPaths>
 #include <TelepathyQt/Constants>
 
 #include "accountname.h"
+#include "expirer.h"
 #include "groupsadaptor.h"
+#include "historyeraser.h"
 #include "messageparts.h"
 #include "textchannel.h"
 
@@ -72,6 +75,13 @@ SignalConnection::SignalConnection(const QDBusConnection &dbusConnection, const 
     // The account's name in Settings is our Signal profile name.
     auto accountName = new AccountName(dbusConnection, account, this);
     connect(accountName, &AccountName::changed, m_backend.get(), &Backend::setProfileName);
+    // Disappearing messages: erased from the history at their deadline, and
+    // from Presage's store once connected.
+    m_expirer = new Expirer(
+        [](const QString &token) { return HistoryEraser().erase(token); },
+        [this](const QString &chat, quint64 sentAt) { m_backend->forget(chat, sentAt); },
+        expiryPath(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation), account),
+        &QDateTime::currentMSecsSinceEpoch, this);
     // The account page's view of the groups, on the manager's bus name.
     m_groups = new QObject(this);
     new GroupsAdaptor(m_groups, m_backend.get());
@@ -149,6 +159,7 @@ void SignalConnection::onBackendConnected()
 {
     setSelfContact(Handles::Self, m_account);
     setStatus(Tp::ConnectionStatusConnected, Tp::ConnectionStatusReasonRequested);
+    m_expirer->setOnline(true);
     // Until the back end lists the peers in the store.
     m_contactList->setContactListState(Tp::ContactListStateWaiting);
     m_presence->setPresences(
@@ -157,6 +168,7 @@ void SignalConnection::onBackendConnected()
 
 void SignalConnection::onBackendFailed(Backend::Failure failure)
 {
+    m_expirer->setOnline(false);
     setStatus(Tp::ConnectionStatusDisconnected, reasonFor(failure));
     // Lets the connection manager release this connection.
     Q_EMIT disconnected();
@@ -166,6 +178,7 @@ void SignalConnection::onDisconnectRequested()
 {
     if (status() == Tp::ConnectionStatusDisconnected)
         return;
+    m_expirer->setOnline(false);
     m_backend->stop();
     setStatus(Tp::ConnectionStatusDisconnected, Tp::ConnectionStatusReasonRequested);
 }

@@ -26,7 +26,7 @@ use presage_store_sqlite::SqliteStore;
 use crate::contact::Name;
 use crate::group::{Ids, StoredGroup};
 use crate::outgoing::{SendFailure, send_failure};
-use crate::session::{Failure, Opener, Signal};
+use crate::session::{Chat, Failure, Opener, Signal};
 
 /// The account's store: `<data home>/telepathy-signal/<account>/store.db3`, as
 /// signal-register's `paths::store_root` and `prepare_store` lay it out.
@@ -233,6 +233,19 @@ impl Signal for Manager<SqliteStore, Registered> {
             .await
             .map(drop)
             .map_err(|error| send_failure(&error))
+    }
+
+    async fn forget(&mut self, chat: Chat, sent_at: u64) {
+        let thread = match chat {
+            Chat::Peer(peer) => Thread::Contact(ServiceId::Aci(peer.into())),
+            Chat::Group(key) => match key.as_slice().try_into() {
+                Ok(key) => Thread::Group(key),
+                Err(_) => return,
+            },
+        };
+        // The store is a handle on its database. Gone already is as good as deleted.
+        let mut store = self.store().clone();
+        let _ = store.delete_message(&thread, sent_at).await;
     }
 
     fn own_ids(&self) -> Ids {

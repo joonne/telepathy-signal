@@ -4,9 +4,9 @@ use std::sync::Mutex;
 use signal_backend::contact::Name;
 use signal_backend::ffi::{
     SignalBackend, SignalBackendCallbacks, SignalGroup, signal_backend_accept_invitation,
-    signal_backend_acknowledge, signal_backend_decline_invitation, signal_backend_free,
-    signal_backend_list_groups, signal_backend_send, signal_backend_send_to_group,
-    signal_backend_set_profile_name, signal_backend_start,
+    signal_backend_acknowledge, signal_backend_decline_invitation, signal_backend_forget,
+    signal_backend_free, signal_backend_list_groups, signal_backend_send,
+    signal_backend_send_to_group, signal_backend_set_profile_name, signal_backend_start,
 };
 use signal_backend::group::{GroupInfo, Membership};
 use signal_backend::incoming::Incoming;
@@ -251,6 +251,7 @@ fn a_backend_without_a_store_reports_not_registered_before_free_returns() {
         signal_backend_list_groups(backend);
         signal_backend_accept_invitation(backend, c"group".as_ptr());
         signal_backend_decline_invitation(backend, c"group".as_ptr());
+        signal_backend_forget(backend, c"peer".as_ptr(), 12);
         signal_backend_free(backend);
     }
 
