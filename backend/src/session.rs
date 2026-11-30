@@ -238,6 +238,9 @@ pub async fn run(
     }
 }
 
+/// Group titles announced on a connection, by public identifier.
+type Titles = Rc<RefCell<HashMap<String, String>>>;
+
 /// The master keys of the groups this connection knows, by public identifier.
 type GroupKeys = Rc<RefCell<HashMap<String, Vec<u8>>>>;
 
@@ -309,11 +312,12 @@ async fn receive(
             groups.borrow_mut().insert(group, key);
         }
     }
-    // Each connection titles a group once, when its first message arrives.
-    let mut titled = HashSet::new();
+    // The titles announced on this connection, by group.
+    let titles = Titles::default();
     while let Some(content) = messages.next().await {
-        if let Some(message) = incoming(&content) {
-            events.message_received(&message);
+        let message = incoming(&content);
+        if let Some(message) = &message {
+            events.message_received(message);
             if named.insert(message.sender.clone()) {
                 tokio::task::spawn_local(name_peer(
                     signal.clone(),
@@ -321,19 +325,20 @@ async fn receive(
                     content.metadata.sender,
                 ));
             }
-            if let (Some(group), Some(key)) = (&message.group, master_key(&content)) {
-                groups.borrow_mut().insert(group.clone(), key.to_vec());
-            }
-            if let (Some(group), Some(key)) = (&message.group, master_key(&content))
-                && titled.insert(group.clone())
-            {
-                tokio::task::spawn_local(title_group(
-                    signal.clone(),
-                    events.clone(),
-                    key.to_vec(),
-                    group.clone(),
-                ));
-            }
+        }
+        // Presage has stored the group as this message left it.
+        if let Some(key) = master_key(&content)
+            && let Some(group) = group_id(key)
+        {
+            groups.borrow_mut().insert(group.clone(), key.to_vec());
+            tokio::task::spawn_local(follow_group(
+                signal.clone(),
+                events.clone(),
+                titles.clone(),
+                key.to_vec(),
+                group,
+                message.is_none(),
+            ));
         }
         if let Some(receipt) = receipt(&content) {
             for sent_at in receipt.sent_at {
@@ -358,14 +363,28 @@ async fn publish_name(mut signal: impl Signal, profile_name: Name) {
     }
 }
 
-async fn title_group(signal: impl Signal, events: Rc<impl Events>, key: Vec<u8>, group: String) {
+/// Announces the group's title when it differs from the last one announced,
+/// and after an update without text, which may have renamed, joined or left
+/// it, reports the groups.
+async fn follow_group(
+    signal: impl Signal,
+    events: Rc<impl Events>,
+    titles: Titles,
+    key: Vec<u8>,
+    group: String,
+    update: bool,
+) {
     if let Some(stored) = signal.group(&key).await
         && let Some(title) = title(&stored.title)
+        && titles.borrow().get(&group) != Some(&title)
     {
+        titles.borrow_mut().insert(group.clone(), title.clone());
         events.titled(&group, &title);
     }
+    if update {
+        list_groups(signal, events).await;
+    }
 }
-
 async fn list_groups(signal: impl Signal, events: Rc<impl Events>) {
     let ours = signal.own_ids();
     let mut groups = Vec::new();
@@ -419,6 +438,10 @@ async fn send_to_group(
     let sent = async {
         let key = key.ok_or(SendFailure::Permanent)?;
         let stored = signal.group(&key).await.ok_or(SendFailure::Permanent)?;
+        // A group we left, or were removed from, takes no more messages from us.
+        if membership(&stored, &signal.own_ids()) != Some(Membership::Member) {
+            return Err(SendFailure::Permanent);
+        }
         let message = group_outgoing(&text, sent_at, &key, &stored, signal.profile_key())?;
         signal.send_to_group(&key, message, sent_at).await
     };

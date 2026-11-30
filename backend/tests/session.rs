@@ -76,6 +76,22 @@ fn text_in_group(text: &str, sent_at: u64) -> Content {
     )
 }
 
+/// A group update from PEER, without text, as a rename sends it.
+fn update_in_group(sent_at: u64) -> Content {
+    from_peer(
+        sent_at,
+        ContentBody::DataMessage(DataMessage {
+            timestamp: Some(sent_at),
+            group_v2: Some(GroupContextV2 {
+                master_key: Some(GROUP_KEY.to_vec()),
+                revision: Some(5),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+    )
+}
+
 /// PEER's receipt for our messages sent at `sent_at`.
 fn receipt_from_peer(kind: Type, sent_at: &[u64]) -> Content {
     from_peer(
@@ -184,6 +200,8 @@ struct FakeSignal {
     looked_up: Rc<RefCell<Vec<Vec<u8>>>>,
     group_keys: Vec<Vec<u8>>,
     group_sent: Rc<RefCell<Vec<GroupSend>>>,
+    /// The group's title after a rename.
+    renamed: Option<String>,
     /// Invitations accepted, and declined with the invitee.
     accepted: Rc<RefCell<Vec<Vec<u8>>>>,
     declined: Rc<RefCell<Vec<Declined>>>,
@@ -252,7 +270,14 @@ impl Signal for FakeSignal {
 
     async fn group(&self, master_key: &[u8]) -> Option<StoredGroup> {
         self.looked_up.borrow_mut().push(master_key.to_vec());
-        self.group.clone()
+        // A rename takes effect from the second lookup.
+        match (&self.renamed, self.looked_up.borrow().len()) {
+            (Some(title), 2..) => self.group.clone().map(|group| StoredGroup {
+                title: title.clone(),
+                ..group
+            }),
+            _ => self.group.clone(),
+        }
     }
 
     async fn group_keys(&self) -> Vec<Vec<u8>> {
@@ -452,6 +477,49 @@ fn connecting_lists_and_names_the_stored_peers() {
 }
 
 #[test]
+fn a_renamed_group_is_titled_again() {
+    let signal = FakeSignal {
+        arriving: vec![
+            text_in_group("hello", 1_700_000_000_001),
+            update_in_group(1_700_000_000_002),
+        ],
+        group: Some(book_club()),
+        renamed: Some("Readers".into()),
+        ..Default::default()
+    };
+
+    let seen = session(FakeOpener::Opens(signal), vec![Command::Start]);
+
+    let group = group_id(&GROUP_KEY).unwrap();
+    let titled: Vec<_> = seen
+        .iter()
+        .filter(|seen| matches!(seen, Seen::Titled(..)))
+        .collect();
+    assert_eq!(
+        titled,
+        vec![
+            &Seen::Titled(group.clone(), "Book club".into()),
+            &Seen::Titled(group, "Readers".into()),
+        ]
+    );
+}
+
+// The account page follows the groups as they change.
+#[test]
+fn a_group_update_reports_the_groups() {
+    let signal = FakeSignal {
+        arriving: vec![update_in_group(1_700_000_000_002)],
+        group: Some(book_club()),
+        group_keys: vec![GROUP_KEY.to_vec()],
+        ..Default::default()
+    };
+
+    let seen = session(FakeOpener::Opens(signal), vec![Command::Start]);
+
+    assert!(seen.contains(&Seen::Groups(vec![book_club_info(Membership::Member)])));
+}
+
+#[test]
 fn groups_are_titled_once_from_the_store() {
     let signal = FakeSignal {
         arriving: vec![
@@ -476,7 +544,8 @@ fn groups_are_titled_once_from_the_store() {
         .filter(|seen| matches!(seen, Seen::Titled(..)))
         .collect();
     assert_eq!(titled, vec![&Seen::Titled(group, "Book club".into())]);
-    assert_eq!(*signal.looked_up.borrow(), vec![GROUP_KEY.to_vec()]);
+    // Every group message checks the stored title for a rename.
+    assert_eq!(*signal.looked_up.borrow(), vec![GROUP_KEY.to_vec(); 2]);
 }
 
 fn set_profile_name(display_name: &str) -> Command {
@@ -591,6 +660,33 @@ fn sends_go_to_a_stored_group() {
         Some(4)
     );
     assert_eq!(sent[0].2, 1_700_000_000_002);
+}
+
+#[test]
+fn sends_to_a_group_we_left_fail_for_good() {
+    let signal = FakeSignal {
+        group: Some(StoredGroup {
+            members: vec![PEER.into()],
+            ..book_club()
+        }),
+        group_keys: vec![GROUP_KEY.to_vec()],
+        ..Default::default()
+    };
+
+    let seen = session(
+        FakeOpener::Opens(signal.clone()),
+        vec![Command::Start, send_to_group("hi all", 1_700_000_000_002)],
+    );
+
+    assert_eq!(
+        seen.last(),
+        Some(&Seen::SendFailed(
+            group_id(&GROUP_KEY).unwrap(),
+            1_700_000_000_002,
+            SendFailure::Permanent
+        ))
+    );
+    assert!(signal.group_sent.borrow().is_empty());
 }
 
 #[test]

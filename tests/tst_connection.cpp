@@ -627,6 +627,26 @@ private Q_SLOTS:
         QCOMPARE(channels.channels.size(), 1);
     }
 
+    // As in 1:1 chats, until expiry is implemented (milestone 6).
+    void disappearingGroupMessageIsHeldBack()
+    {
+        connectAndGoOnline();
+        ChannelRecorder recorder;
+        QVERIFY(recordNewChannels(&recorder));
+        IncomingMessage disappearing =
+            groupMessageFrom(Alice, 1764250000123, QStringLiteral("gone soon"));
+        disappearing.expireTimer = 3600;
+
+        Q_EMIT m_backend->messageReceived(disappearing);
+        Q_EMIT m_backend->messageReceived(groupMessageFrom(Alice, 1764250009000, QStringLiteral("hi all")));
+
+        QTRY_COMPARE(recorder.channels.size(), 1);
+        const Tp::MessagePartListList pending = pendingMessages(recorder.channels.first());
+        QCOMPARE(pending.size(), 1);
+        QCOMPARE(pending.first().value(1).value(QStringLiteral("content")).variant(),
+                 QVariant(QStringLiteral("hi all")));
+    }
+
     void groupAndOneToOneMessagesKeepToTheirOwnChannels()
     {
         connectAndGoOnline();
