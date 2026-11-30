@@ -5,7 +5,7 @@ use chrono::{TimeZone, Utc};
 use futures_util::stream::{self, LocalBoxStream, StreamExt};
 use presage::libsignal_service::Profile;
 use presage::libsignal_service::content::{
-    Content, ContentBody, DataMessage, GroupContextV2, Metadata, ReceiptMessage,
+    AttachmentPointer, Content, ContentBody, DataMessage, GroupContextV2, Metadata, ReceiptMessage,
 };
 use presage::libsignal_service::prelude::Uuid;
 use presage::libsignal_service::profile_name::ProfileName;
@@ -205,6 +205,8 @@ struct FakeSignal {
     profile: Option<Rc<Profile>>,
     /// The peers in the store.
     contacts: Vec<Uuid>,
+    /// What downloading any attachment gives.
+    attachment: Option<Vec<u8>>,
     /// Our own profile, and the names uploaded.
     own_profile: Option<Rc<Profile>>,
     uploaded: Rc<RefCell<Vec<Name>>>,
@@ -277,6 +279,10 @@ impl Signal for FakeSignal {
 
     fn profile_key(&self) -> [u8; 32] {
         OUR_KEY
+    }
+
+    async fn download(&mut self, _attachment: &AttachmentPointer) -> Option<Vec<u8>> {
+        self.attachment.clone()
     }
 
     async fn own_profile(&mut self) -> Option<Profile> {
@@ -385,6 +391,15 @@ async fn settle() {
 
 /// Runs the session for `commands`, letting it settle after each, then ends it.
 fn session(opener: FakeOpener, commands: Vec<Command>) -> Vec<Seen> {
+    session_saving_to(opener, commands, None)
+}
+
+/// As session(), saving attachments under `home`.
+fn session_saving_to(
+    opener: FakeOpener,
+    commands: Vec<Command>,
+    home: Option<std::path::PathBuf>,
+) -> Vec<Seen> {
     let events = Recorder::default();
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -392,7 +407,7 @@ fn session(opener: FakeOpener, commands: Vec<Command>) -> Vec<Seen> {
         .unwrap();
     let local = tokio::task::LocalSet::new();
     let (sender, receiver) = mpsc::unbounded_channel();
-    let session = local.spawn_local(run(opener, events.clone(), receiver));
+    let session = local.spawn_local(run(opener, events.clone(), receiver, home));
     local.block_on(&runtime, async {
         for command in commands {
             sender.send(command).unwrap();
@@ -934,6 +949,117 @@ fn timer_changes_reach_telepathy_signal() {
         sent_at: 1_700_000_000_004,
         timer: 3600,
     })));
+}
+
+/// An image from PEER, with this text, sent at `sent_at`.
+fn image_from_peer(text: Option<&str>, size: u32, expire_timer: Option<u32>) -> Content {
+    from_peer(
+        1_700_000_000_007,
+        ContentBody::DataMessage(DataMessage {
+            body: text.map(Into::into),
+            timestamp: Some(1_700_000_000_007),
+            expire_timer,
+            attachments: vec![AttachmentPointer {
+                content_type: Some("image/jpeg".into()),
+                size: Some(size),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }),
+    )
+}
+
+fn texts(seen: &[Seen]) -> Vec<String> {
+    seen.iter()
+        .filter_map(|seen| match seen {
+            Seen::Message(message) => Some(message.text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn attachments_are_saved_where_the_phones_apps_look() {
+    let home = tempfile::tempdir().unwrap();
+    let signal = FakeSignal {
+        arriving: vec![image_from_peer(Some("Katso"), 3, None)],
+        attachment: Some(b"jpg".to_vec()),
+        ..Default::default()
+    };
+
+    let seen = session_saving_to(
+        FakeOpener::Opens(signal),
+        vec![Command::Start],
+        Some(home.path().into()),
+    );
+
+    assert_eq!(
+        texts(&seen),
+        vec!["Katso\n[image] saved in Pictures/Signal"]
+    );
+    let saved = home
+        .path()
+        .join("Pictures/Signal/signal-1700000000007-0.jpg");
+    assert_eq!(std::fs::read(saved).unwrap(), b"jpg");
+}
+
+#[test]
+fn a_failed_download_is_told() {
+    let home = tempfile::tempdir().unwrap();
+    let signal = FakeSignal {
+        arriving: vec![image_from_peer(None, 3, None)],
+        attachment: None,
+        ..Default::default()
+    };
+
+    let seen = session_saving_to(
+        FakeOpener::Opens(signal),
+        vec![Command::Start],
+        Some(home.path().into()),
+    );
+
+    assert_eq!(texts(&seen), vec!["[image] could not be downloaded"]);
+}
+
+#[test]
+fn large_attachments_are_not_downloaded() {
+    let home = tempfile::tempdir().unwrap();
+    let signal = FakeSignal {
+        arriving: vec![image_from_peer(None, 200_000_000, None)],
+        attachment: Some(b"jpg".to_vec()),
+        ..Default::default()
+    };
+
+    let seen = session_saving_to(
+        FakeOpener::Opens(signal),
+        vec![Command::Start],
+        Some(home.path().into()),
+    );
+
+    assert_eq!(texts(&seen), vec!["[image] too large to download"]);
+}
+
+// A saved copy would outlive the disappearing message.
+#[test]
+fn disappearing_attachments_are_not_saved() {
+    let home = tempfile::tempdir().unwrap();
+    let signal = FakeSignal {
+        arriving: vec![image_from_peer(None, 3, Some(3600))],
+        attachment: Some(b"jpg".to_vec()),
+        ..Default::default()
+    };
+
+    let seen = session_saving_to(
+        FakeOpener::Opens(signal),
+        vec![Command::Start],
+        Some(home.path().into()),
+    );
+
+    assert_eq!(
+        texts(&seen),
+        vec!["[image] not saved: disappearing message"]
+    );
+    assert!(!home.path().join("Pictures").exists());
 }
 
 #[test]

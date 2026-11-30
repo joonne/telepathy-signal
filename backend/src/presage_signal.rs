@@ -10,7 +10,9 @@ use futures_util::StreamExt;
 use futures_util::stream::LocalBoxStream;
 use presage::Manager;
 use presage::libsignal_service::Profile;
-use presage::libsignal_service::content::{Content, DataMessage, ReceiptMessage};
+use presage::libsignal_service::content::{
+    AttachmentPointer, Content, DataMessage, ReceiptMessage,
+};
 use presage::libsignal_service::prelude::Uuid;
 use presage::libsignal_service::profile_name::ProfileName;
 use presage::libsignal_service::proto::receipt_message::Type;
@@ -183,6 +185,10 @@ impl Signal for Manager<SqliteStore, Registered> {
         self.update_profile(name, None, None)
             .await
             .map_err(|error| connection_failure(&error))
+    }
+
+    async fn download(&mut self, attachment: &AttachmentPointer) -> Option<Vec<u8>> {
+        self.get_attachment(attachment).await.ok()
     }
 
     async fn contacts(&self) -> Vec<Uuid> {

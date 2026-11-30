@@ -1,6 +1,6 @@
 use chrono::{TimeZone, Utc};
 use presage::libsignal_service::content::{
-    Content, ContentBody, DataMessage, GroupContextV2, Metadata, ReceiptMessage,
+    AttachmentPointer, Content, ContentBody, DataMessage, GroupContextV2, Metadata, ReceiptMessage,
 };
 use presage::libsignal_service::prelude::Uuid;
 use presage::libsignal_service::proto::data_message::StoryContext;
@@ -159,5 +159,48 @@ fn falls_back_to_the_envelope_timestamp() {
     assert_eq!(
         incoming(&message).map(|m| m.sent_at),
         Some(1_700_000_000_123)
+    );
+}
+
+fn image() -> AttachmentPointer {
+    AttachmentPointer {
+        content_type: Some("image/jpeg".into()),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn an_attachment_alone_is_a_message() {
+    let message = content(
+        aci(PEER),
+        ContentBody::DataMessage(DataMessage {
+            body: None,
+            attachments: vec![image()],
+            ..text("")
+        }),
+    );
+
+    assert_eq!(incoming(&message).map(|m| m.text), Some("[image]".into()));
+}
+
+#[test]
+fn attachments_follow_the_text_line_by_line() {
+    let message = content(
+        aci(PEER),
+        ContentBody::DataMessage(DataMessage {
+            attachments: vec![
+                image(),
+                AttachmentPointer {
+                    content_type: Some("application/pdf".into()),
+                    ..Default::default()
+                },
+            ],
+            ..text("Katso")
+        }),
+    );
+
+    assert_eq!(
+        incoming(&message).map(|m| m.text),
+        Some("Katso\n[image]\n[file]".into())
     );
 }

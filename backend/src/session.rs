@@ -6,22 +6,26 @@
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use futures_util::StreamExt;
 use futures_util::stream::LocalBoxStream;
 use presage::libsignal_service::Profile;
-use presage::libsignal_service::content::{Content, DataMessage};
+use presage::libsignal_service::content::{AttachmentPointer, Content, DataMessage};
 use presage::libsignal_service::prelude::Uuid;
 use presage::libsignal_service::protocol::{Aci, ServiceId};
 use tokio::sync::mpsc;
 
+use crate::attachment::{
+    LARGEST_DOWNLOAD, Outcome, attachments, file_name, folder, kind, note, unused_path,
+};
 use crate::contact::{Name, name, own_name};
 use crate::group::{
     GroupInfo, Ids, Membership, StoredGroup, group_id, group_outgoing, master_key, membership,
     title,
 };
-use crate::incoming::{Incoming, incoming};
+use crate::incoming::{Incoming, compose, incoming};
 use crate::outgoing::{self, SendFailure};
 use crate::receipt::{Kind, receipt};
 use crate::timer::{TimerChange, timer_change};
@@ -83,6 +87,8 @@ pub trait Signal: Clone {
     async fn profile(&mut self, peer: &ServiceId) -> Option<Profile>;
     /// Our own profile key.
     fn profile_key(&self) -> [u8; 32];
+    /// The attachment's contents, downloaded and decrypted.
+    async fn download(&mut self, attachment: &AttachmentPointer) -> Option<Vec<u8>>;
     /// Our own profile as Signal last gave it.
     async fn own_profile(&mut self) -> Option<Profile>;
     /// Publishes our profile with this name.
@@ -165,6 +171,9 @@ pub async fn run(
     opener: impl Opener,
     events: impl Events + 'static,
     mut commands: mpsc::UnboundedReceiver<Command>,
+    // Attachments are saved under this folder's Pictures, Videos, Music and
+    // Documents; without one they are not downloaded.
+    home: Option<PathBuf>,
 ) {
     let events = Rc::new(events);
     let mut connection: Option<Connection<_>> = None;
@@ -180,6 +189,7 @@ pub async fn run(
                         events.clone(),
                         profile_name.clone(),
                         groups.clone(),
+                        home.clone(),
                     ));
                     connection = Some(Connection {
                         signal,
@@ -319,6 +329,7 @@ async fn receive(
     events: Rc<impl Events + 'static>,
     profile_name: Option<Name>,
     groups: GroupKeys,
+    home: Option<PathBuf>,
 ) {
     let mut messages = match signal.messages().await {
         Ok(messages) => messages,
@@ -357,7 +368,24 @@ async fn receive(
         while let Some(content) = messages.next().await {
             let message = incoming(&content);
             if let Some(message) = &message {
-                events.message_received(message);
+                let (attached, body) = attachments(&content);
+                if attached.is_empty() {
+                    events.message_received(message);
+                } else {
+                    tokio::task::spawn_local(deliver_with_media(
+                        signal.clone(),
+                        events.clone(),
+                        Incoming {
+                            sender: message.sender.clone(),
+                            group: message.group.clone(),
+                            sent_at: message.sent_at,
+                            text: body.unwrap_or_default().to_owned(),
+                            expire_timer: message.expire_timer,
+                        },
+                        attached.to_vec(),
+                        home.clone(),
+                    ));
+                }
                 if named.insert(message.sender.clone()) {
                     tokio::task::spawn_local(name_peer(
                         signal.clone(),
@@ -427,6 +455,51 @@ async fn reopen(signal: &mut impl Signal) -> Result<LocalBoxStream<'static, Cont
 async fn name_peer(mut signal: impl Signal, events: Rc<impl Events>, peer: ServiceId) {
     if let Some(name) = signal.profile(&peer).await.as_ref().and_then(name) {
         events.named(&peer.service_id_string(), &name);
+    }
+}
+
+/// Delivers the message once its attachments are saved, each told by a line
+/// of its own. A disappearing message's attachments are not saved: the copy
+/// would outlive it.
+async fn deliver_with_media(
+    mut signal: impl Signal,
+    events: Rc<impl Events>,
+    mut message: Incoming,
+    attachments: Vec<AttachmentPointer>,
+    home: Option<PathBuf>,
+) {
+    let mut lines = Vec::new();
+    for (index, attachment) in attachments.iter().enumerate() {
+        let outcome = if message.expire_timer > 0 {
+            Outcome::Disappearing
+        } else if attachment.size() > LARGEST_DOWNLOAD {
+            Outcome::TooLarge
+        } else {
+            save(&mut signal, attachment, &message, index, home.as_deref()).await
+        };
+        lines.push(note(kind(attachment), &outcome));
+    }
+    let body = Some(message.text.as_str()).filter(|text| !text.is_empty());
+    message.text = compose(body, lines).unwrap_or_default();
+    events.message_received(&message);
+}
+
+async fn save(
+    signal: &mut impl Signal,
+    attachment: &AttachmentPointer,
+    message: &Incoming,
+    index: usize,
+    home: Option<&std::path::Path>,
+) -> Outcome {
+    let (Some(home), Some(contents)) = (home, signal.download(attachment).await) else {
+        return Outcome::Failed;
+    };
+    let dir = home.join(folder(kind(attachment)));
+    let name = file_name(attachment, message.sent_at, index);
+    let path = unused_path(&dir, &name, std::path::Path::exists);
+    match std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&path, contents)) {
+        Ok(()) => Outcome::Saved,
+        Err(_) => Outcome::Failed,
     }
 }
 

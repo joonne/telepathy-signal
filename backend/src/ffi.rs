@@ -184,6 +184,7 @@ impl SignalBackend {
         opener: impl Opener + Send + 'static,
         callbacks: SignalBackendCallbacks,
         account: String,
+        home: Option<std::path::PathBuf>,
     ) -> *mut SignalBackend {
         let (commands, receiver) = mpsc::unbounded_channel();
         let thread = std::thread::spawn(move || {
@@ -195,7 +196,7 @@ impl SignalBackend {
             };
             let local = tokio::task::LocalSet::new();
             // Dropping the LocalSet cancels any send still in flight.
-            local.block_on(&runtime, session::run(opener, callbacks, receiver));
+            local.block_on(&runtime, session::run(opener, callbacks, receiver, home));
         });
         Box::into_raw(Box::new(SignalBackend {
             commands,
@@ -231,7 +232,9 @@ pub unsafe extern "C" fn signal_backend_new(
         &account,
     )
     .unwrap_or_default();
-    SignalBackend::spawn(PresageOpener::new(store), callbacks, account)
+    // Attachments go where the phone's own apps look, under the home folder.
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    SignalBackend::spawn(PresageOpener::new(store), callbacks, account, home)
 }
 
 /// # Safety

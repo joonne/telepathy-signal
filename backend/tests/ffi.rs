@@ -273,6 +273,7 @@ fn a_backend_without_a_store_reports_not_registered_before_free_returns() {
         PresageOpener::new(home.path().join("store.db3")),
         callbacks(log),
         "+358401234567".into(),
+        None,
     );
 
     unsafe {

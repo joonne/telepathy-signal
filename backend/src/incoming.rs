@@ -1,6 +1,9 @@
 use presage::libsignal_service::content::{Content, ContentBody};
 use presage::libsignal_service::protocol::ServiceId;
 
+use presage::libsignal_service::content::AttachmentPointer;
+
+use crate::attachment::{kind, placeholder};
 use crate::group::group_id;
 
 /// A text message from a Signal peer, to us or to a group, as telepathy-signal
@@ -40,7 +43,29 @@ pub fn incoming(content: &Content) -> Option<Incoming> {
             Some(timestamp) => timestamp,
             None => u64::try_from(content.metadata.client_timestamp.timestamp_millis()).ok()?,
         },
-        text: message.body.clone().filter(|body| !body.is_empty())?,
+        text: message_text(message.body.as_deref(), &message.attachments)?,
         expire_timer: message.expire_timer.unwrap_or(0),
     })
+}
+
+/// The text, then a line for each attachment; None when there is neither.
+fn message_text(body: Option<&str>, attachments: &[AttachmentPointer]) -> Option<String> {
+    compose(
+        body,
+        attachments
+            .iter()
+            .map(|attachment| placeholder(kind(attachment)).to_owned())
+            .collect(),
+    )
+}
+
+/// The text, then the attachments' lines; None when there is neither.
+pub fn compose(body: Option<&str>, lines: Vec<String>) -> Option<String> {
+    let lines: Vec<String> = body
+        .filter(|body| !body.is_empty())
+        .map(str::to_owned)
+        .into_iter()
+        .chain(lines)
+        .collect();
+    (!lines.is_empty()).then(|| lines.join("\n"))
 }
