@@ -18,6 +18,7 @@ use presage::libsignal_service::profile_name::ProfileName;
 use presage::libsignal_service::proto::receipt_message::Type;
 use presage::libsignal_service::protocol::ServiceId;
 use presage::libsignal_service::push_service::ServiceError;
+use presage::libsignal_service::sender::AttachmentSpec;
 use presage::manager::Registered;
 use presage::model::ServiceIdType;
 use presage::model::identity::OnNewIdentity;
@@ -189,6 +190,21 @@ impl Signal for Manager<SqliteStore, Registered> {
 
     async fn download(&mut self, attachment: &AttachmentPointer) -> Option<Vec<u8>> {
         self.get_attachment(attachment).await.ok()
+    }
+
+    async fn upload(
+        &mut self,
+        files: Vec<(AttachmentSpec, Vec<u8>)>,
+    ) -> Result<Vec<AttachmentPointer>, SendFailure> {
+        let uploads = self
+            .upload_attachments(files)
+            .await
+            .map_err(|error| send_failure(&error))?;
+        // A file that did not go up is worth trying again.
+        uploads
+            .into_iter()
+            .map(|upload| upload.map_err(|_| SendFailure::Temporary))
+            .collect()
     }
 
     async fn contacts(&self) -> Vec<Uuid> {

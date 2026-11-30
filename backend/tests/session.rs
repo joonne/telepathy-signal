@@ -11,6 +11,8 @@ use presage::libsignal_service::prelude::Uuid;
 use presage::libsignal_service::profile_name::ProfileName;
 use presage::libsignal_service::proto::receipt_message::Type;
 use presage::libsignal_service::protocol::{Aci, DeviceId, ServiceId};
+use presage::libsignal_service::sender::AttachmentSpec;
+use signal_backend::attachment::OutgoingFile;
 use signal_backend::contact::Name;
 use signal_backend::group::{GroupInfo, Ids, Membership, StoredGroup, group_id};
 use signal_backend::incoming::Incoming;
@@ -207,6 +209,9 @@ struct FakeSignal {
     contacts: Vec<Uuid>,
     /// What downloading any attachment gives.
     attachment: Option<Vec<u8>>,
+    /// The content types uploaded, and how uploading fails.
+    uploaded_types: Rc<RefCell<Vec<String>>>,
+    upload_fails: Option<SendFailure>,
     /// Our own profile, and the names uploaded.
     own_profile: Option<Rc<Profile>>,
     uploaded: Rc<RefCell<Vec<Name>>>,
@@ -283,6 +288,27 @@ impl Signal for FakeSignal {
 
     async fn download(&mut self, _attachment: &AttachmentPointer) -> Option<Vec<u8>> {
         self.attachment.clone()
+    }
+
+    async fn upload(
+        &mut self,
+        files: Vec<(AttachmentSpec, Vec<u8>)>,
+    ) -> Result<Vec<AttachmentPointer>, SendFailure> {
+        if let Some(failure) = self.upload_fails {
+            return Err(failure);
+        }
+        Ok(files
+            .into_iter()
+            .map(|(spec, _)| {
+                self.uploaded_types
+                    .borrow_mut()
+                    .push(spec.content_type.clone());
+                AttachmentPointer {
+                    content_type: Some(spec.content_type),
+                    ..Default::default()
+                }
+            })
+            .collect())
     }
 
     async fn own_profile(&mut self) -> Option<Profile> {
@@ -1060,6 +1086,84 @@ fn disappearing_attachments_are_not_saved() {
         vec!["[image] not saved: disappearing message"]
     );
     assert!(!home.path().join("Pictures").exists());
+}
+
+fn send_files(chat: &str, caption: Option<&str>) -> Command {
+    Command::SendFiles {
+        chat: chat.into(),
+        sent_at: 1_700_000_000_008,
+        files: vec![OutgoingFile {
+            contents: b"jpeg".to_vec(),
+            content_type: "image/jpeg".into(),
+            file_name: Some("view.jpg".into()),
+        }],
+        caption: caption.map(Into::into),
+    }
+}
+
+#[test]
+fn shared_files_go_to_the_peer_as_one_message() {
+    let signal = FakeSignal::default();
+
+    session(
+        FakeOpener::Opens(signal.clone()),
+        vec![Command::Start, send_files(PEER, Some("Katso"))],
+    );
+
+    assert_eq!(*signal.uploaded_types.borrow(), vec!["image/jpeg"]);
+    let sent = signal.sent.borrow();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].0, aci(PEER));
+    assert_eq!(sent[0].1.body.as_deref(), Some("Katso"));
+    assert_eq!(sent[0].1.attachments.len(), 1);
+    assert_eq!(sent[0].1.profile_key, Some(OUR_KEY.to_vec()));
+    assert_eq!(sent[0].2, 1_700_000_000_008);
+}
+
+#[test]
+fn shared_files_go_to_a_group() {
+    let signal = FakeSignal {
+        group: Some(book_club()),
+        group_keys: vec![GROUP_KEY.to_vec()],
+        ..Default::default()
+    };
+
+    session(
+        FakeOpener::Opens(signal.clone()),
+        vec![
+            Command::Start,
+            send_files(&group_id(&GROUP_KEY).unwrap(), None),
+        ],
+    );
+
+    let sent = signal.group_sent.borrow();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].1.body, None);
+    assert_eq!(sent[0].1.attachments.len(), 1);
+    assert!(sent[0].1.group_v2.is_some());
+}
+
+#[test]
+fn a_failed_upload_is_a_failed_send() {
+    let signal = FakeSignal {
+        upload_fails: Some(SendFailure::Temporary),
+        ..Default::default()
+    };
+
+    let seen = session(
+        FakeOpener::Opens(signal.clone()),
+        vec![Command::Start, send_files(PEER, None)],
+    );
+
+    assert_eq!(
+        seen.last(),
+        Some(&Seen::SendFailed(
+            PEER.into(),
+            1_700_000_000_008,
+            SendFailure::Temporary
+        ))
+    );
+    assert!(signal.sent.borrow().is_empty());
 }
 
 #[test]

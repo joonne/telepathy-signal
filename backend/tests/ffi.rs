@@ -3,9 +3,10 @@ use std::sync::Mutex;
 
 use signal_backend::contact::Name;
 use signal_backend::ffi::{
-    SignalBackend, SignalBackendCallbacks, SignalGroup, signal_backend_accept_invitation,
-    signal_backend_acknowledge, signal_backend_decline_invitation, signal_backend_forget,
-    signal_backend_free, signal_backend_list_groups, signal_backend_send,
+    SignalBackend, SignalBackendCallbacks, SignalFile, SignalGroup,
+    signal_backend_accept_invitation, signal_backend_acknowledge,
+    signal_backend_decline_invitation, signal_backend_forget, signal_backend_free,
+    signal_backend_list_groups, signal_backend_send, signal_backend_send_files,
     signal_backend_send_to_group, signal_backend_set_profile_name, signal_backend_start,
 };
 use signal_backend::group::{GroupInfo, Membership};
@@ -289,6 +290,13 @@ fn a_backend_without_a_store_reports_not_registered_before_free_returns() {
         signal_backend_accept_invitation(backend, c"group".as_ptr());
         signal_backend_decline_invitation(backend, c"group".as_ptr());
         signal_backend_forget(backend, c"peer".as_ptr(), 12);
+        let file = SignalFile {
+            data: b"jpeg".as_ptr(),
+            size: 4,
+            content_type: c"image/jpeg".as_ptr(),
+            file_name: std::ptr::null(),
+        };
+        signal_backend_send_files(backend, c"peer".as_ptr(), 15, std::ptr::null(), &file, 1);
         signal_backend_free(backend);
     }
 
@@ -297,7 +305,8 @@ fn a_backend_without_a_store_reports_not_registered_before_free_returns() {
         vec![
             Seen::Failed(0),
             Seen::SendFailed("peer".into(), 9, 0),
-            Seen::SendFailed("group".into(), 11, 0)
+            Seen::SendFailed("group".into(), 11, 0),
+            Seen::SendFailed("peer".into(), 15, 0)
         ]
     );
 }

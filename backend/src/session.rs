@@ -15,10 +15,12 @@ use presage::libsignal_service::Profile;
 use presage::libsignal_service::content::{AttachmentPointer, Content, DataMessage};
 use presage::libsignal_service::prelude::Uuid;
 use presage::libsignal_service::protocol::{Aci, ServiceId};
+use presage::libsignal_service::sender::AttachmentSpec;
 use tokio::sync::mpsc;
 
 use crate::attachment::{
-    LARGEST_DOWNLOAD, Outcome, attachments, file_name, folder, kind, note, unused_path,
+    LARGEST_DOWNLOAD, Outcome, OutgoingFile, attachments, file_name, folder, kind, note, spec,
+    unused_path,
 };
 use crate::contact::{Name, name, own_name};
 use crate::group::{
@@ -89,6 +91,11 @@ pub trait Signal: Clone {
     fn profile_key(&self) -> [u8; 32];
     /// The attachment's contents, downloaded and decrypted.
     async fn download(&mut self, attachment: &AttachmentPointer) -> Option<Vec<u8>>;
+    /// Encrypts and uploads the files, giving pointers to send them by.
+    async fn upload(
+        &mut self,
+        files: Vec<(AttachmentSpec, Vec<u8>)>,
+    ) -> Result<Vec<AttachmentPointer>, SendFailure>;
     /// Our own profile as Signal last gave it.
     async fn own_profile(&mut self) -> Option<Profile>;
     /// Publishes our profile with this name.
@@ -147,6 +154,14 @@ pub enum Command {
     Forget {
         chat: String,
         sent_at: u64,
+    },
+    /// Files, with an optional caption, to the peer with this ACI or the group
+    /// with this public identifier, in one message.
+    SendFiles {
+        chat: String,
+        sent_at: u64,
+        files: Vec<OutgoingFile>,
+        caption: Option<String>,
     },
     /// Report the stored groups we are in or invited to.
     ListGroups,
@@ -242,6 +257,25 @@ pub async fn run(
                     ));
                 }
                 None => events.send_failed(&group, sent_at, SendFailure::Temporary),
+            },
+            Command::SendFiles {
+                chat,
+                sent_at,
+                files,
+                caption,
+            } => match &connection {
+                Some(connection) => {
+                    let key = connection.groups.borrow().get(&chat).cloned();
+                    tokio::task::spawn_local(send_files(
+                        connection.signal.clone(),
+                        events.clone(),
+                        key,
+                        chat,
+                        sent_at,
+                        (files, caption),
+                    ));
+                }
+                None => events.send_failed(&chat, sent_at, SendFailure::Temporary),
             },
             // Offline the store is closed: telepathy-signal asks again on
             // the next connection.
@@ -575,6 +609,65 @@ async fn answer_invitation(
     list_groups(signal, events).await;
 }
 
+/// Tells how a send to the chat went: failed, or sent with a disappearing
+/// timer that now runs for our copy.
+fn report(events: &impl Events, chat: &str, sent_at: u64, sent: Result<u32, SendFailure>) {
+    match sent {
+        Ok(0) => {}
+        Ok(timer) => events.expiring(chat, sent_at, timer),
+        Err(failure) => events.send_failed(chat, sent_at, failure),
+    }
+}
+
+/// Sends files to a peer, or to the group with this master key, in one
+/// message. Nothing is uploaded for a chat we cannot send to.
+async fn send_files(
+    mut signal: impl Signal,
+    events: Rc<impl Events>,
+    key: Option<Vec<u8>>,
+    chat: String,
+    sent_at: u64,
+    (files, caption): (Vec<OutgoingFile>, Option<String>),
+) {
+    let sent = async {
+        let body = caption.filter(|caption| !caption.is_empty());
+        let uploads = files
+            .into_iter()
+            .map(|file| (spec(&file), file.contents))
+            .collect();
+        match key {
+            Some(key) => {
+                let stored = signal.group(&key).await.ok_or(SendFailure::Permanent)?;
+                if membership(&stored, &signal.own_ids()) != Some(Membership::Member) {
+                    return Err(SendFailure::Permanent);
+                }
+                let attachments = signal.upload(uploads).await?;
+                let message = DataMessage {
+                    body,
+                    attachments,
+                    ..group_outgoing("", sent_at, &key, &stored, signal.profile_key())
+                };
+                signal
+                    .send_to_group(&key, message, sent_at)
+                    .await
+                    .map(|()| stored.timer)
+            }
+            None => {
+                let peer = outgoing::recipient(&chat)?;
+                let timer = signal.chat_timer(&peer).await.map_or(0, |(timer, _)| timer);
+                let attachments = signal.upload(uploads).await?;
+                let message = DataMessage {
+                    body,
+                    attachments,
+                    ..outgoing::outgoing("", sent_at, signal.profile_key())
+                };
+                signal.send(peer, message, sent_at).await.map(|()| timer)
+            }
+        }
+    };
+    report(&*events, &chat, sent_at, sent.await);
+}
+
 async fn send_to_group(
     mut signal: impl Signal,
     events: Rc<impl Events>,
@@ -596,11 +689,7 @@ async fn send_to_group(
             .await
             .map(|()| stored.timer)
     };
-    match sent.await {
-        Ok(0) => {}
-        Ok(timer) => events.expiring(&group, sent_at, timer),
-        Err(failure) => events.send_failed(&group, sent_at, failure),
-    }
+    report(&*events, &group, sent_at, sent.await);
 }
 
 async fn send(
@@ -616,9 +705,5 @@ async fn send(
         let message = outgoing::outgoing(&text, sent_at, signal.profile_key());
         signal.send(peer, message, sent_at).await.map(|()| timer)
     };
-    match sent.await {
-        Ok(0) => {}
-        Ok(timer) => events.expiring(&recipient, sent_at, timer),
-        Err(failure) => events.send_failed(&recipient, sent_at, failure),
-    }
+    report(&*events, &recipient, sent_at, sent.await);
 }

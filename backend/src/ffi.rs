@@ -5,6 +5,7 @@ use std::thread::JoinHandle;
 
 use tokio::sync::mpsc;
 
+use crate::attachment::OutgoingFile;
 use crate::contact::Name;
 use crate::group::GroupInfo;
 use crate::incoming::Incoming;
@@ -31,6 +32,15 @@ pub struct SignalBackendCallbacks {
     pub groups: Option<extern "C" fn(*mut c_void, *const SignalGroup, usize)>,
     pub expiring: Option<extern "C" fn(*mut c_void, *const c_char, u64, u32)>,
     pub timer_changed: Option<extern "C" fn(*mut c_void, *const c_char, *const c_char, u64, u32)>,
+}
+
+/// SignalFile in signal_backend.h.
+#[repr(C)]
+pub struct SignalFile {
+    pub data: *const u8,
+    pub size: usize,
+    pub content_type: *const c_char,
+    pub file_name: *const c_char,
 }
 
 /// SignalGroup in signal_backend.h.
@@ -315,6 +325,49 @@ pub unsafe extern "C" fn signal_backend_set_profile_name(
     backend.command(Command::SetProfileName {
         display_name: rust_string(display_name),
         account: backend.account.clone(),
+    });
+}
+
+/// Sends the files, with an optional caption, in one message to the chat (a
+/// peer's ACI or a group's public identifier). The contents are copied before
+/// this returns.
+///
+/// # Safety
+/// `backend` comes from signal_backend_new() and is not freed; `chat` is a
+/// NUL-terminated string, `caption` one or NULL; `files` points to `count`
+/// files whose `data` holds `size` bytes, `content_type` is a NUL-terminated
+/// string and `file_name` one or NULL.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn signal_backend_send_files(
+    backend: *mut SignalBackend,
+    chat: *const c_char,
+    sent_at: u64,
+    caption: *const c_char,
+    files: *const SignalFile,
+    count: usize,
+) {
+    let files = if count == 0 {
+        &[][..]
+    } else {
+        unsafe { std::slice::from_raw_parts(files, count) }
+    };
+    let files = files
+        .iter()
+        .map(|file| OutgoingFile {
+            contents: if file.size == 0 {
+                Vec::new()
+            } else {
+                unsafe { std::slice::from_raw_parts(file.data, file.size) }.to_vec()
+            },
+            content_type: rust_string(file.content_type),
+            file_name: (!file.file_name.is_null()).then(|| rust_string(file.file_name)),
+        })
+        .collect();
+    unsafe { &*backend }.command(Command::SendFiles {
+        chat: rust_string(chat),
+        sent_at,
+        files,
+        caption: (!caption.is_null()).then(|| rust_string(caption)),
     });
 }
 

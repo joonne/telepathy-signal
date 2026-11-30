@@ -28,6 +28,14 @@ enum {
     SIGNAL_RECEIPT_READ = 1,
 };
 
+// A file to send; file_name may be NULL.
+typedef struct {
+    const uint8_t *data;
+    size_t size;
+    const char *content_type;
+    const char *file_name;
+} SignalFile;
+
 // Values of SignalGroup.membership.
 enum {
     SIGNAL_GROUP_MEMBER = 0,
@@ -82,6 +90,11 @@ void signal_backend_send(SignalBackend *backend, const char *recipient, uint64_t
                          const char *text);
 // The received message from sender (an ACI), sent at sent_at, reached the
 // history: Signal tells the sender it was delivered.
+// Files, with an optional caption (NULL for none), in one message to the chat:
+// a peer's ACI or a group's public identifier. The contents are copied before
+// this returns; failures name the chat.
+void signal_backend_send_files(SignalBackend *backend, const char *chat, uint64_t sent_at,
+                               const char *caption, const SignalFile *files, size_t count);
 // group is the group's public identifier; a failure names the group.
 void signal_backend_send_to_group(SignalBackend *backend, const char *group, uint64_t sent_at,
                                   const char *text);

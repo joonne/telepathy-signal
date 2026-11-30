@@ -112,3 +112,22 @@ fn an_existing_file_is_not_overwritten() {
         PathBuf::from("/m/b.jpg")
     );
 }
+
+use signal_backend::attachment::{OutgoingFile, spec};
+
+#[test]
+fn a_file_is_uploaded_with_its_type_length_and_name() {
+    let file = OutgoingFile {
+        contents: b"jpeg bytes".to_vec(),
+        content_type: "image/jpeg".into(),
+        file_name: Some("view.jpg".into()),
+    };
+
+    let spec = spec(&file);
+
+    assert_eq!(spec.content_type, "image/jpeg");
+    assert_eq!(spec.length, 10);
+    assert_eq!(spec.file_name.as_deref(), Some("view.jpg"));
+    assert_eq!(spec.caption, None);
+    assert_eq!(spec.voice_note, None);
+}

@@ -141,3 +141,27 @@ pub fn attachments(content: &Content) -> (&[AttachmentPointer], Option<&str>) {
         _ => (&[], None),
     }
 }
+
+/// A file we send, read by telepathy-signal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutgoingFile {
+    pub contents: Vec<u8>,
+    pub content_type: String,
+    pub file_name: Option<String>,
+}
+
+/// How the file is uploaded: its type, length and name, nothing more.
+pub fn spec(file: &OutgoingFile) -> presage::libsignal_service::sender::AttachmentSpec {
+    presage::libsignal_service::sender::AttachmentSpec {
+        content_type: file.content_type.clone(),
+        length: file.contents.len(),
+        file_name: file.file_name.clone(),
+        preview: None,
+        voice_note: None,
+        borderless: None,
+        width: None,
+        height: None,
+        caption: None,
+        blur_hash: None,
+    }
+}
