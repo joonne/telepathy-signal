@@ -663,6 +663,48 @@ private Q_SLOTS:
         QCOMPARE(channels.channels.size(), 1);
     }
 
+    // Our own message disappears from the send, as in Signal.
+    void expiringSendIsScheduled()
+    {
+        connectAndGoOnline();
+
+        Q_EMIT m_backend->sentExpiring(Alice, 1764250000125, 3600);
+
+        const QString schedule = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
+            + QStringLiteral("/telepathy-signal/") + Account + QStringLiteral("/expiry.json");
+        QFile file(schedule);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QVERIFY(file.readAll().contains(Alice.toLatin1() + "/1764250000125"));
+    }
+
+    void timerChangeIsToldInTheChat()
+    {
+        connectAndGoOnline();
+        ChannelRecorder recorder;
+        QVERIFY(recordNewChannels(&recorder));
+        TimerChange change;
+        change.sender = Alice;
+        change.sentAt = 1764250000126;
+        change.timer = 604800;
+
+        Q_EMIT m_backend->timerChanged(change);
+        change.group = Group;
+        change.sentAt = 1764250000127;
+        change.timer = 0;
+        Q_EMIT m_backend->timerChanged(change);
+
+        QTRY_COMPARE(recorder.channels.size(), 2);
+        const Tp::MessagePartListList chat = pendingMessages(recorder.channels[0]);
+        QCOMPARE(chat.size(), 1);
+        QCOMPARE(chat[0].value(0).value(QStringLiteral("silent")).variant(), QVariant(true));
+        QCOMPARE(chat[0].value(1).value(QStringLiteral("content")).variant(),
+                 QVariant(QStringLiteral("Disappearing messages set to 1 week")));
+        QCOMPARE(recorder.channels[1].properties.value(channelKey("TargetHandleType")).toUInt(),
+                 uint(Tp::HandleTypeRoom));
+        QCOMPARE(pendingMessages(recorder.channels[1])[0].value(1).value(QStringLiteral("content")).variant(),
+                 QVariant(QStringLiteral("Disappearing messages turned off")));
+    }
+
     void disappearingGroupMessageIsShown()
     {
         connectAndGoOnline();

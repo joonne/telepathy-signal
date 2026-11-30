@@ -14,6 +14,7 @@ use signal_backend::outgoing::SendFailure;
 use signal_backend::presage_signal::PresageOpener;
 use signal_backend::receipt::Kind;
 use signal_backend::session::{Events, Failure};
+use signal_backend::timer::TimerChange;
 
 #[derive(Debug, PartialEq, Eq)]
 enum Seen {
@@ -26,6 +27,8 @@ enum Seen {
     Listed(Vec<String>),
     Titled(String, String),
     Groups(Vec<(String, String, i32)>),
+    Expiring(String, u64, u32),
+    TimerChanged(String, Option<String>, u64, u32),
 }
 
 type Log = Mutex<Vec<Seen>>;
@@ -119,6 +122,28 @@ extern "C" fn groups(context: *mut c_void, groups: *const SignalGroup, count: us
     ));
 }
 
+extern "C" fn expiring(context: *mut c_void, chat: *const c_char, sent_at: u64, timer: u32) {
+    log(context)
+        .lock()
+        .unwrap()
+        .push(Seen::Expiring(string(chat), sent_at, timer));
+}
+
+extern "C" fn timer_changed(
+    context: *mut c_void,
+    sender: *const c_char,
+    group: *const c_char,
+    sent_at: u64,
+    timer: u32,
+) {
+    log(context).lock().unwrap().push(Seen::TimerChanged(
+        string(sender),
+        (!group.is_null()).then(|| string(group)),
+        sent_at,
+        timer,
+    ));
+}
+
 fn callbacks(log: &'static Log) -> SignalBackendCallbacks {
     SignalBackendCallbacks {
         context: log as *const Log as *mut c_void,
@@ -131,6 +156,8 @@ fn callbacks(log: &'static Log) -> SignalBackendCallbacks {
         listed: Some(listed),
         titled: Some(titled),
         groups: Some(groups),
+        expiring: Some(expiring),
+        timer_changed: Some(timer_changed),
     }
 }
 
@@ -184,6 +211,13 @@ fn events_reach_the_c_callbacks() {
         title: "Book club".into(),
         membership: Membership::InvitedByNumber,
     }]);
+    events.expiring("peer", 13, 3600);
+    events.timer_changed(&TimerChange {
+        sender: "peer".into(),
+        group: Some("group".into()),
+        sent_at: 14,
+        timer: 0,
+    });
 
     assert_eq!(
         *log.lock().unwrap(),
@@ -201,6 +235,8 @@ fn events_reach_the_c_callbacks() {
             Seen::Listed(vec![]),
             Seen::Titled("group".into(), "Book club".into()),
             Seen::Groups(vec![("group".into(), "Book club".into(), 2)]),
+            Seen::Expiring("peer".into(), 13, 3600),
+            Seen::TimerChanged("peer".into(), Some("group".into()), 14, 0),
         ]
     );
 }

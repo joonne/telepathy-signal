@@ -1,8 +1,6 @@
 use presage::libsignal_service::content::{Content, ContentBody, DataMessage, GroupContextV2};
 use presage::libsignal_service::prelude::{GroupMasterKey, GroupSecretParams};
 
-use crate::outgoing::SendFailure;
-
 /// The group's public identifier, in hex. Telepathy and commhistory know a
 /// group by it; the master key, which admits to the group, stays in Presage.
 pub fn group_id(master_key: &[u8]) -> Option<String> {
@@ -75,20 +73,15 @@ pub fn membership(group: &StoredGroup, ours: &Ids) -> Option<Membership> {
 }
 
 /// The text message to send to the group with this master key, with our
-/// profile key. Presage would make a message in a disappearing group
-/// disappear, which commhistory cannot do yet (milestone 6), so such groups
-/// are refused.
+/// profile key. Presage fills in the group's disappearing timer.
 pub fn group_outgoing(
     text: &str,
     sent_at: u64,
     master_key: &[u8],
     group: &StoredGroup,
     profile_key: [u8; 32],
-) -> Result<DataMessage, SendFailure> {
-    if group.timer > 0 {
-        return Err(SendFailure::Permanent);
-    }
-    Ok(DataMessage {
+) -> DataMessage {
+    DataMessage {
         body: Some(text.to_owned()),
         timestamp: Some(sent_at),
         profile_key: Some(profile_key.to_vec()),
@@ -98,7 +91,7 @@ pub fn group_outgoing(
             ..Default::default()
         }),
         ..Default::default()
-    })
+    }
 }
 
 /// A group as the account page shows it.

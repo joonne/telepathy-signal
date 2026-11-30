@@ -175,6 +175,16 @@ SignalConnection::SignalConnection(const QDBusConnection &dbusConnection, const 
     connect(m_backend.get(), &Backend::peerNamed, this, &SignalConnection::onPeerNamed);
     connect(m_backend.get(), &Backend::peersListed, this, &SignalConnection::onPeersListed);
     connect(m_backend.get(), &Backend::groupTitled, this, &SignalConnection::onGroupTitled);
+    connect(m_backend.get(), &Backend::timerChanged, this, &SignalConnection::onTimerChanged);
+    connect(m_backend.get(), &Backend::sentExpiring, this,
+            [this](const QString &chat, quint64 sentAt, uint timer) {
+                Expiry expiry;
+                expiry.token = messageToken(chat, sentAt);
+                expiry.chat = chat;
+                expiry.sentAt = sentAt;
+                expiry.expiresAt = QDateTime::currentMSecsSinceEpoch() + qint64(timer) * 1000;
+                m_expirer->add(expiry);
+            });
     // BaseConnection emits disconnected() for the D-Bus Disconnect method.
     connect(this, &Tp::BaseConnection::disconnected, this,
             &SignalConnection::onDisconnectRequested);
@@ -527,6 +537,24 @@ void SignalConnection::list(uint peer, const QString &id)
     mutual.subscribe = Tp::SubscriptionStateYes;
     mutual.publish = Tp::SubscriptionStateYes;
     m_contactList->contactsChangedWithID({{peer, mutual}}, {{peer, id}}, {});
+}
+
+// Messages shows no timer of its own: the change is told as a silent line.
+void SignalConnection::onTimerChanged(const TimerChange &change)
+{
+    const QPair<QString, quint64> key(change.sender, change.sentAt);
+    if (m_delivered.contains(key))
+        return;
+    const uint sender = m_handles.ensure(change.sender);
+    TextChannel *channel = change.group.isEmpty()
+        ? channelWith(sender)
+        : roomWith(m_rooms.ensure(change.group), sender);
+    if (!channel)
+        return;
+    channel->receive(noticeParts(messageToken(change.sender, change.sentAt), sender, change.sender,
+                                 change.sentAt, timerText(change.timer),
+                                 QDateTime::currentDateTimeUtc()));
+    m_delivered.insert(key);
 }
 
 void SignalConnection::onPeerNamed(const QString &peer, const PeerName &name)

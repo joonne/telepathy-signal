@@ -29,6 +29,48 @@ class TestMessageParts : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
+    void timerTextNamesTheLargestWholeUnit_data()
+    {
+        QTest::addColumn<uint>("seconds");
+        QTest::addColumn<QString>("text");
+        QTest::newRow("off") << 0u << QStringLiteral("Disappearing messages turned off");
+        QTest::newRow("30 s") << 30u << QStringLiteral("Disappearing messages set to 30 seconds");
+        QTest::newRow("5 min") << 300u << QStringLiteral("Disappearing messages set to 5 minutes");
+        QTest::newRow("1 h") << 3600u << QStringLiteral("Disappearing messages set to 1 hour");
+        QTest::newRow("8 h") << 28800u << QStringLiteral("Disappearing messages set to 8 hours");
+        QTest::newRow("1 d") << 86400u << QStringLiteral("Disappearing messages set to 1 day");
+        QTest::newRow("1 w") << 604800u << QStringLiteral("Disappearing messages set to 1 week");
+        QTest::newRow("4 w") << 2419200u << QStringLiteral("Disappearing messages set to 4 weeks");
+        QTest::newRow("90 s") << 90u << QStringLiteral("Disappearing messages set to 90 seconds");
+    }
+
+    void timerTextNamesTheLargestWholeUnit()
+    {
+        QFETCH(uint, seconds);
+        QFETCH(QString, text);
+
+        QCOMPARE(timerText(seconds), text);
+    }
+
+    // commhistoryd stores a silent message without notifying; it would drop
+    // a Notice.
+    void noticeIsASilentMessageFromTheSender()
+    {
+        const Tp::MessagePartList parts =
+            noticeParts(QStringLiteral("peer/1"), 7, QStringLiteral("peer"), 1700000000123,
+                        QStringLiteral("Disappearing messages turned off"),
+                        QDateTime::fromMSecsSinceEpoch(1700000001000));
+
+        QCOMPARE(parts.size(), 2);
+        QCOMPARE(parts[0].value(QStringLiteral("silent")).variant(), QVariant(true));
+        QCOMPARE(parts[0].value(QStringLiteral("message-sender")).variant().toUInt(), 7u);
+        QCOMPARE(parts[0].value(QStringLiteral("message-token")).variant(), QVariant(QStringLiteral("peer/1")));
+        QCOMPARE(parts[0].value(QStringLiteral("message-type")).variant().toUInt(),
+                 uint(Tp::ChannelTextMessageTypeNormal));
+        QCOMPARE(parts[1].value(QStringLiteral("content")).variant(),
+                 QVariant(QStringLiteral("Disappearing messages turned off")));
+    }
+
     void headerIdentifiesSenderAndTimes()
     {
         const Tp::MessagePartList parts =

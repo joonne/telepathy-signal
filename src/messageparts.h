@@ -24,3 +24,11 @@ std::optional<QString> outgoingText(const Tp::MessagePartList &parts);
 // delivery-echo: commhistoryd would store an echo as a second message.
 Tp::MessagePartList deliveryReport(const QString &token, uint recipientHandle,
                                    const QString &recipientId, Tp::DeliveryStatus status);
+
+// The line that tells a chat's new disappearing timer, in seconds; 0 is off.
+QString timerText(uint seconds);
+
+// A silent message from the sender, telling of a change in the chat:
+// commhistoryd stores it without a notification, and would drop a Notice.
+Tp::MessagePartList noticeParts(const QString &token, uint senderHandle, const QString &senderId,
+                                quint64 sentAt, const QString &text, const QDateTime &receivedAt);

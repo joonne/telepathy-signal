@@ -65,6 +65,13 @@ typedef struct {
     // The stored groups we are in or invited to, after signal_backend_list_groups()
     // or an answered invitation.
     void (*groups)(void *context, const SignalGroup *groups, size_t count);
+    // Our message sent at sent_at in the chat (a peer's ACI or a group's public
+    // identifier) disappears timer seconds after sending.
+    void (*expiring)(void *context, const char *chat, uint64_t sent_at, uint32_t timer);
+    // A peer set the disappearing timer, in seconds (0 is off), of the chat
+    // with them, or of the group (its public identifier; NULL for a 1:1 chat).
+    void (*timer_changed)(void *context, const char *sender, const char *group, uint64_t sent_at,
+                          uint32_t timer);
 } SignalBackendCallbacks;
 
 // account is the registered phone number in E.164 form.

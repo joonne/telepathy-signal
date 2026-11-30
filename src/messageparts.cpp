@@ -52,3 +52,46 @@ Tp::MessagePartList deliveryReport(const QString &token, uint recipientHandle,
     header[QStringLiteral("delivery-token")] = QDBusVariant(token);
     return {header};
 }
+
+QString timerText(uint seconds)
+{
+    if (seconds == 0)
+        return QStringLiteral("Disappearing messages turned off");
+    struct Unit
+    {
+        uint seconds;
+        const char *one;
+        const char *many;
+    };
+    static const Unit units[] = {{604800, "week", "weeks"}, {86400, "day", "days"},
+                                 {3600, "hour", "hours"},   {60, "minute", "minutes"},
+                                 {1, "second", "seconds"}};
+    for (const Unit &unit : units) {
+        if (seconds % unit.seconds != 0)
+            continue;
+        const uint count = seconds / unit.seconds;
+        return QStringLiteral("Disappearing messages set to %1 %2")
+            .arg(count)
+            .arg(QLatin1String(count == 1 ? unit.one : unit.many));
+    }
+    return QString();
+}
+
+Tp::MessagePartList noticeParts(const QString &token, uint senderHandle, const QString &senderId,
+                                quint64 sentAt, const QString &text, const QDateTime &receivedAt)
+{
+    Tp::MessagePart header;
+    header[QStringLiteral("message-token")] = QDBusVariant(token);
+    header[QStringLiteral("message-sender")] = QDBusVariant(senderHandle);
+    header[QStringLiteral("message-sender-id")] = QDBusVariant(senderId);
+    header[QStringLiteral("message-sent")] = QDBusVariant(qint64(sentAt / 1000));
+    header[QStringLiteral("message-received")] =
+        QDBusVariant(qint64(receivedAt.toMSecsSinceEpoch() / 1000));
+    header[QStringLiteral("message-type")] = QDBusVariant(uint(Tp::ChannelTextMessageTypeNormal));
+    header[QStringLiteral("silent")] = QDBusVariant(true);
+
+    Tp::MessagePart body;
+    body[QStringLiteral("content-type")] = QDBusVariant(QStringLiteral("text/plain"));
+    body[QStringLiteral("content")] = QDBusVariant(text);
+    return {header, body};
+}

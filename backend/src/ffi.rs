@@ -12,6 +12,7 @@ use crate::outgoing::SendFailure;
 use crate::presage_signal::{PresageOpener, store_path};
 use crate::receipt::Kind;
 use crate::session::{self, Command, Events, Failure, Opener};
+use crate::timer::TimerChange;
 
 /// SignalBackendCallbacks in signal_backend.h.
 #[repr(C)]
@@ -28,6 +29,8 @@ pub struct SignalBackendCallbacks {
     pub listed: Option<extern "C" fn(*mut c_void, *const *const c_char, usize)>,
     pub titled: Option<extern "C" fn(*mut c_void, *const c_char, *const c_char)>,
     pub groups: Option<extern "C" fn(*mut c_void, *const SignalGroup, usize)>,
+    pub expiring: Option<extern "C" fn(*mut c_void, *const c_char, u64, u32)>,
+    pub timer_changed: Option<extern "C" fn(*mut c_void, *const c_char, *const c_char, u64, u32)>,
 }
 
 /// SignalGroup in signal_backend.h.
@@ -139,6 +142,29 @@ impl Events for SignalBackendCallbacks {
                 })
                 .collect();
             callback(self.context, entries.as_ptr(), entries.len());
+        }
+    }
+
+    fn timer_changed(&self, change: &TimerChange) {
+        if let Some(timer_changed) = self.timer_changed {
+            let sender = c_string(&change.sender);
+            let group = change.group.as_deref().map(c_string);
+            timer_changed(
+                self.context,
+                sender.as_ptr(),
+                group
+                    .as_ref()
+                    .map_or(std::ptr::null(), |group| group.as_ptr()),
+                change.sent_at,
+                change.timer,
+            );
+        }
+    }
+
+    fn expiring(&self, chat: &str, sent_at: u64, timer: u32) {
+        if let Some(expiring) = self.expiring {
+            let chat = c_string(chat);
+            expiring(self.context, chat.as_ptr(), sent_at, timer);
         }
     }
 }

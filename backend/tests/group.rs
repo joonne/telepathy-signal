@@ -3,7 +3,6 @@ use presage::libsignal_service::prelude::{GroupMasterKey, GroupSecretParams};
 use signal_backend::group::{
     Ids, Membership, StoredGroup, group_id, group_outgoing, membership, title,
 };
-use signal_backend::outgoing::SendFailure;
 
 const KEY: [u8; 32] = [7; 32];
 
@@ -107,7 +106,7 @@ const OUR_KEY: [u8; 32] = [9; 32];
 fn a_group_message_carries_the_group_and_its_revision() {
     assert_eq!(
         group_outgoing("Hei", 1_700_000_000_123, &KEY, &stored(4, 0), OUR_KEY),
-        Ok(DataMessage {
+        DataMessage {
             body: Some("Hei".into()),
             timestamp: Some(1_700_000_000_123),
             profile_key: Some(OUR_KEY.to_vec()),
@@ -117,16 +116,14 @@ fn a_group_message_carries_the_group_and_its_revision() {
                 ..Default::default()
             }),
             ..Default::default()
-        })
+        }
     );
 }
 
-// Presage would give the message the group's timer, which commhistory cannot
-// honour yet (milestone 6).
+// Presage fills in the group's timer, as for a 1:1 chat.
 #[test]
-fn refuses_groups_with_disappearing_messages() {
-    assert_eq!(
-        group_outgoing("Hei", 1_700_000_000_123, &KEY, &stored(4, 3600), OUR_KEY),
-        Err(SendFailure::Permanent)
-    );
+fn a_group_message_leaves_the_timer_to_presage() {
+    let message = group_outgoing("Hei", 1_700_000_000_123, &KEY, &stored(4, 3600), OUR_KEY);
+
+    assert_eq!(message.expire_timer, None);
 }

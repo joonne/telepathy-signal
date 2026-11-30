@@ -17,6 +17,7 @@ use signal_backend::incoming::Incoming;
 use signal_backend::outgoing::SendFailure;
 use signal_backend::receipt::Kind;
 use signal_backend::session::{Chat, Command, Events, Failure, Opener, Signal, backoff, run};
+use signal_backend::timer::TimerChange;
 use tokio::sync::mpsc;
 
 const OUR_KEY: [u8; 32] = [9; 32];
@@ -114,6 +115,8 @@ enum Seen {
     Listed(Vec<String>),
     Titled(String, String),
     Groups(Vec<GroupInfo>),
+    Expiring(String, u64, u32),
+    TimerChanged(TimerChange),
 }
 
 #[derive(Clone, Default)]
@@ -166,6 +169,14 @@ impl Events for Recorder {
     }
     fn groups(&self, groups: &[GroupInfo]) {
         self.0.borrow_mut().push(Seen::Groups(groups.to_vec()));
+    }
+    fn timer_changed(&self, change: &TimerChange) {
+        self.0.borrow_mut().push(Seen::TimerChanged(change.clone()));
+    }
+    fn expiring(&self, chat: &str, sent_at: u64, timer: u32) {
+        self.0
+            .borrow_mut()
+            .push(Seen::Expiring(chat.into(), sent_at, timer));
     }
 }
 
@@ -901,6 +912,31 @@ fn expired_messages_are_forgotten_in_their_chat() {
 }
 
 #[test]
+fn timer_changes_reach_telepathy_signal() {
+    let signal = FakeSignal {
+        arriving: vec![from_peer(
+            1_700_000_000_004,
+            ContentBody::DataMessage(DataMessage {
+                flags: Some(2),
+                expire_timer: Some(3600),
+                timestamp: Some(1_700_000_000_004),
+                ..Default::default()
+            }),
+        )],
+        ..Default::default()
+    };
+
+    let seen = session(FakeOpener::Opens(signal), vec![Command::Start]);
+
+    assert!(seen.contains(&Seen::TimerChanged(TimerChange {
+        sender: PEER.into(),
+        group: None,
+        sent_at: 1_700_000_000_004,
+        timer: 3600,
+    })));
+}
+
+#[test]
 fn receipts_reach_telepathy_signal() {
     let signal = FakeSignal {
         arriving: vec![
@@ -987,8 +1023,9 @@ fn sends_go_to_the_peer() {
     );
 }
 
+// Our own message disappears from the send, as in Signal.
 #[test]
-fn sends_to_disappearing_chats_are_refused() {
+fn sends_in_disappearing_chats_report_their_expiry() {
     let signal = FakeSignal {
         chat_timer: Some((3600, 2)),
         ..Default::default()
@@ -999,15 +1036,38 @@ fn sends_to_disappearing_chats_are_refused() {
         vec![Command::Start, send("hi", 1_700_000_000_002)],
     );
 
+    assert_eq!(signal.sent.borrow().len(), 1);
     assert_eq!(
-        seen,
-        vec![
-            Seen::Connected,
-            Seen::Listed(vec![]),
-            Seen::SendFailed(PEER.into(), 1_700_000_000_002, SendFailure::Permanent)
-        ]
+        seen.last(),
+        Some(&Seen::Expiring(PEER.into(), 1_700_000_000_002, 3600))
     );
-    assert!(signal.sent.borrow().is_empty());
+}
+
+#[test]
+fn sends_in_disappearing_groups_report_their_expiry() {
+    let signal = FakeSignal {
+        group: Some(StoredGroup {
+            timer: 600,
+            ..book_club()
+        }),
+        group_keys: vec![GROUP_KEY.to_vec()],
+        ..Default::default()
+    };
+
+    let seen = session(
+        FakeOpener::Opens(signal.clone()),
+        vec![Command::Start, send_to_group("hi all", 1_700_000_000_003)],
+    );
+
+    assert_eq!(signal.group_sent.borrow().len(), 1);
+    assert_eq!(
+        seen.last(),
+        Some(&Seen::Expiring(
+            group_id(&GROUP_KEY).unwrap(),
+            1_700_000_000_003,
+            600
+        ))
+    );
 }
 
 #[test]

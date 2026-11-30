@@ -24,6 +24,7 @@ use crate::group::{
 use crate::incoming::{Incoming, incoming};
 use crate::outgoing::{self, SendFailure};
 use crate::receipt::{Kind, receipt};
+use crate::timer::{TimerChange, timer_change};
 
 /// A conversation in Presage's store.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,6 +59,11 @@ pub trait Events {
     fn titled(&self, group: &str, title: &str);
     /// The stored groups we are in or invited to.
     fn groups(&self, groups: &[GroupInfo]);
+    /// A peer set a chat's disappearing timer.
+    fn timer_changed(&self, change: &TimerChange);
+    /// Our message sent at `sent_at` in the chat (a peer's ACI or a group's
+    /// public identifier) disappears `timer` seconds after sending.
+    fn expiring(&self, chat: &str, sent_at: u64, timer: u32);
 }
 
 /// A registered Signal account.
@@ -374,6 +380,9 @@ async fn receive(
                     message.is_none(),
                 ));
             }
+            if let Some(change) = timer_change(&content) {
+                events.timer_changed(&change);
+            }
             if let Some(receipt) = receipt(&content) {
                 for sent_at in receipt.sent_at {
                     events.receipt(&receipt.peer, sent_at, receipt.kind);
@@ -508,11 +517,16 @@ async fn send_to_group(
         if membership(&stored, &signal.own_ids()) != Some(Membership::Member) {
             return Err(SendFailure::Permanent);
         }
-        let message = group_outgoing(&text, sent_at, &key, &stored, signal.profile_key())?;
-        signal.send_to_group(&key, message, sent_at).await
+        let message = group_outgoing(&text, sent_at, &key, &stored, signal.profile_key());
+        signal
+            .send_to_group(&key, message, sent_at)
+            .await
+            .map(|()| stored.timer)
     };
-    if let Err(failure) = sent.await {
-        events.send_failed(&group, sent_at, failure);
+    match sent.await {
+        Ok(0) => {}
+        Ok(timer) => events.expiring(&group, sent_at, timer),
+        Err(failure) => events.send_failed(&group, sent_at, failure),
     }
 }
 
@@ -525,11 +539,13 @@ async fn send(
 ) {
     let sent = async {
         let peer = outgoing::recipient(&recipient)?;
-        let timer = signal.chat_timer(&peer).await;
-        let message = outgoing::outgoing(&text, sent_at, timer, signal.profile_key())?;
-        signal.send(peer, message, sent_at).await
+        let timer = signal.chat_timer(&peer).await.map_or(0, |(timer, _)| timer);
+        let message = outgoing::outgoing(&text, sent_at, signal.profile_key());
+        signal.send(peer, message, sent_at).await.map(|()| timer)
     };
-    if let Err(failure) = sent.await {
-        events.send_failed(&recipient, sent_at, failure);
+    match sent.await {
+        Ok(0) => {}
+        Ok(timer) => events.expiring(&recipient, sent_at, timer),
+        Err(failure) => events.send_failed(&recipient, sent_at, failure),
     }
 }

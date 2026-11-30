@@ -8,28 +8,25 @@ const KEY: [u8; 32] = [9; 32];
 #[test]
 fn builds_a_text_message() {
     assert_eq!(
-        outgoing("Hyvää päivää", 1_700_000_000_123, None, KEY),
-        Ok(DataMessage {
+        outgoing("Hyvää päivää", 1_700_000_000_123, KEY),
+        DataMessage {
             body: Some("Hyvää päivää".to_owned()),
             timestamp: Some(1_700_000_000_123),
             // Lets the peer read our profile, and add us to groups.
             profile_key: Some(KEY.to_vec()),
             ..Default::default()
-        })
+        }
     );
 }
 
+// Presage fills in the chat's disappearing timer and its version; a timer
+// set here would announce a timer change instead.
 #[test]
-fn refuses_chats_with_disappearing_messages() {
-    assert_eq!(
-        outgoing("Hei", 1_700_000_000_123, Some((3600, 2)), KEY),
-        Err(SendFailure::Permanent)
-    );
-}
+fn leaves_the_disappearing_timer_to_presage() {
+    let message = outgoing("Hei", 1_700_000_000_123, KEY);
 
-#[test]
-fn sends_to_chats_whose_timer_was_turned_off() {
-    assert!(outgoing("Hei", 1_700_000_000_123, Some((0, 3)), KEY).is_ok());
+    assert_eq!(message.expire_timer, None);
+    assert_eq!(message.expire_timer_version, None);
 }
 
 #[test]

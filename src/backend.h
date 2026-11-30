@@ -28,6 +28,15 @@ struct OutgoingMessage
     QString text;
 };
 
+// A peer set a chat's disappearing timer.
+struct TimerChange
+{
+    QString sender; // the peer's ACI
+    QString group; // the group's public identifier; empty for a 1:1 chat
+    quint64 sentAt = 0;
+    uint timer = 0; // seconds; 0 is off
+};
+
 // A stored Signal group, as the account page lists it.
 struct GroupEntry
 {
@@ -96,11 +105,16 @@ Q_SIGNALS:
     void peersListed(const QStringList &peers);
     void groupTitled(const QString &group, const QString &title);
     void groupsListed(const QList<GroupEntry> &groups);
+    // Our message sent at sentAt in the chat (a peer's ACI or a group's public
+    // identifier) disappears timer seconds after sending.
+    void sentExpiring(const QString &chat, quint64 sentAt, uint timer);
+    void timerChanged(const TimerChange &change);
 };
 
 Q_DECLARE_METATYPE(IncomingMessage)
 Q_DECLARE_METATYPE(PeerName)
 Q_DECLARE_METATYPE(GroupEntry)
+Q_DECLARE_METATYPE(TimerChange)
 Q_DECLARE_METATYPE(QList<GroupEntry>)
 Q_DECLARE_METATYPE(Backend::Failure)
 Q_DECLARE_METATYPE(Backend::SendFailure)

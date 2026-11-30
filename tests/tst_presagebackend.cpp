@@ -211,6 +211,42 @@ private Q_SLOTS:
         QCOMPARE(fake::current()->declined, std::vector<std::string>{group.toStdString()});
     }
 
+    void reportsExpiringSends()
+    {
+        PresageBackend backend(QStringLiteral("+358401234567"));
+        QSignalSpy expiring(&backend, &Backend::sentExpiring);
+        const SignalBackendCallbacks callbacks = fake::current()->callbacks;
+        const QByteArray group = QByteArray("0123456789abcdef").repeated(4);
+
+        callbacks.expiring(callbacks.context, "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a", 1700000000123, 3600);
+        callbacks.expiring(callbacks.context, group.constData(), 1700000000124, 600);
+        callbacks.expiring(callbacks.context, "+358401234567", 1700000000125, 600);
+
+        QTRY_COMPARE(expiring.count(), 2);
+        QCOMPARE(expiring[0][0].toString(), QStringLiteral("0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a"));
+        QCOMPARE(expiring[0][2].toUInt(), 3600u);
+        QCOMPARE(expiring[1][0].toString(), QString::fromLatin1(group));
+    }
+
+    void reportsTimerChanges()
+    {
+        PresageBackend backend(QStringLiteral("+358401234567"));
+        QSignalSpy changed(&backend, &Backend::timerChanged);
+        const SignalBackendCallbacks callbacks = fake::current()->callbacks;
+        const QByteArray group = QByteArray("0123456789abcdef").repeated(4);
+
+        callbacks.timer_changed(callbacks.context, "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a",
+                                group.constData(), 1700000000123, 3600);
+        callbacks.timer_changed(callbacks.context, "+358401234567", nullptr, 1700000000124, 0);
+
+        QTRY_COMPARE(changed.count(), 1);
+        const TimerChange change = changed[0][0].value<TimerChange>();
+        QCOMPARE(change.sender, QStringLiteral("0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a"));
+        QCOMPARE(change.group, QString::fromLatin1(group));
+        QCOMPARE(change.sentAt, quint64(1700000000123));
+        QCOMPARE(change.timer, 3600u);
+    }
+
     void forgetsThroughTheSignalBackend()
     {
         PresageBackend backend(QStringLiteral("+358401234567"));

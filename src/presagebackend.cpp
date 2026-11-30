@@ -139,10 +139,38 @@ void onGroups(void *context, const SignalGroup *groups, size_t count)
     Q_EMIT backendFor(context)->groupsListed(entries);
 }
 
+void onExpiring(void *context, const char *chat, uint64_t sentAt, uint32_t timer)
+{
+    const QString id = QString::fromUtf8(chat);
+    std::optional<QString> target = parseAci(id);
+    if (!target)
+        target = parseGroupId(id);
+    if (!target)
+        return;
+    Q_EMIT backendFor(context)->sentExpiring(*target, sentAt, timer);
+}
+
+void onTimerChanged(void *context, const char *sender, const char *group, uint64_t sentAt,
+                    uint32_t timer)
+{
+    const std::optional<QString> aci = parseAci(QString::fromUtf8(sender));
+    const std::optional<QString> groupId =
+        group ? parseGroupId(QString::fromUtf8(group)) : std::optional<QString>(QString());
+    if (!aci || !groupId)
+        return;
+    TimerChange change;
+    change.sender = *aci;
+    change.group = *groupId;
+    change.sentAt = sentAt;
+    change.timer = timer;
+    Q_EMIT backendFor(context)->timerChanged(change);
+}
+
 SignalBackendCallbacks callbacksFor(PresageBackend *backend)
 {
     return {backend,   onConnected, onFailed, onMessageReceived, onSendFailed,
-            onReceipt, onNamed,     onListed, onTitled,          onGroups};
+            onReceipt, onNamed,     onListed, onTitled,          onGroups,
+            onExpiring, onTimerChanged};
 }
 
 } // namespace
@@ -153,6 +181,7 @@ PresageBackend::PresageBackend(const QString &account)
     // Callbacks emit on a Presage thread; receivers here get them queued.
     qRegisterMetaType<IncomingMessage>();
     qRegisterMetaType<PeerName>();
+    qRegisterMetaType<TimerChange>();
     qRegisterMetaType<QList<GroupEntry>>();
     qRegisterMetaType<Backend::Failure>();
     qRegisterMetaType<Backend::SendFailure>();
