@@ -272,6 +272,27 @@ private Q_SLOTS:
         QCOMPARE(recorder.changes.last(), qMakePair(uint(Tp::ConnectionStatusDisconnected), reason));
     }
 
+    // Mission Control follows a connection by its status, not its bus name:
+    // one that goes away must say so, however it goes.
+    void destroyedConnectionAnnouncesItIsDisconnected()
+    {
+        // By any sender: the connection releases its bus name right after the
+        // signal, and QtDBus may then drop it for a match on that name.
+        StatusRecorder recorder;
+        QVERIFY(m_bus->connection().connect(QString(), m_connection->objectPath(),
+                                            TP_QT_IFACE_CONNECTION, QStringLiteral("StatusChanged"),
+                                            &recorder, SLOT(statusChanged(uint, uint))));
+        connectAndGoOnline();
+        QTRY_COMPARE(recorder.changes.size(), 2);
+
+        m_connection.reset();
+
+        QTRY_COMPARE(recorder.changes.size(), 3);
+        QCOMPARE(recorder.changes.last(),
+                 qMakePair(uint(Tp::ConnectionStatusDisconnected),
+                           uint(Tp::ConnectionStatusReasonNetworkError)));
+    }
+
     void disconnectStopsTheBackend()
     {
         StatusRecorder recorder;
@@ -387,10 +408,18 @@ private Q_SLOTS:
         m_bus->connection().call(QDBusMessage::createMethodCall(
             busName, path, TP_QT_IFACE_CONNECTION, QStringLiteral("Connect")));
         QTRY_VERIFY(m_backend);
+        StatusRecorder recorder;
+        QVERIFY(m_bus->connection().connect(QString(), path, TP_QT_IFACE_CONNECTION,
+                                            QStringLiteral("StatusChanged"), &recorder,
+                                            SLOT(statusChanged(uint, uint))));
 
         Q_EMIT m_backend->failed(Backend::Failure::Unreachable);
 
         QTRY_VERIFY(!m_bus->connection().interface()->isServiceRegistered(busName));
+        // Mission Control learns of it only from the status, which must not be
+        // lost as the connection leaves the bus.
+        QTRY_COMPARE(recorder.changes.size(), 1);
+        QCOMPARE(recorder.changes.last().first, uint(Tp::ConnectionStatusDisconnected));
     }
 
     void incomingMessageAnnouncesAChannelForTheSender()

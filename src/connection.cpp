@@ -1,5 +1,6 @@
 #include "connection.h"
 
+#include <QLoggingCategory>
 #include <QStandardPaths>
 #include <TelepathyQt/Constants>
 
@@ -9,6 +10,8 @@
 #include "historyeraser.h"
 #include "messageparts.h"
 #include "textchannel.h"
+
+Q_LOGGING_CATEGORY(lcConnection, "telepathy.signal.connection", QtInfoMsg)
 
 namespace {
 
@@ -50,6 +53,17 @@ Tp::FieldSpec singleField(const QString &name)
     spec.name = name;
     spec.max = 1;
     return spec;
+}
+
+// Sends what is queued on the bus connection: the bus answers a call only
+// after everything queued before it. QtDBus may otherwise drop a signal
+// whose object is unregistered right after.
+void flush(QDBusConnection bus)
+{
+    bus.call(QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.DBus"),
+                                            QStringLiteral("/org/freedesktop/DBus"),
+                                            QStringLiteral("org.freedesktop.DBus"),
+                                            QStringLiteral("GetId")));
 }
 
 Tp::ConnectionStatusReason reasonFor(Backend::Failure failure)
@@ -142,6 +156,12 @@ SignalConnection::SignalConnection(const QDBusConnection &dbusConnection, const 
 // tp-qt keeps a connection's bus name after the connection is gone.
 SignalConnection::~SignalConnection()
 {
+    qCInfo(lcConnection) << "destroyed" << uniqueName() << "status" << status();
+    // Mission Control follows a connection by its status: one that goes away
+    // still connected would look alive to it for good.
+    if (status() != Tp::ConnectionStatusDisconnected)
+        setStatus(Tp::ConnectionStatusDisconnected, Tp::ConnectionStatusReasonNetworkError);
+    flush(dbusConnection());
     dbusConnection().unregisterObject(groupsPath(m_account));
     if (isRegistered()) {
         dbusConnection().unregisterObject(objectPath());
@@ -151,12 +171,14 @@ SignalConnection::~SignalConnection()
 
 void SignalConnection::doConnect(Tp::DBusError *)
 {
+    qCInfo(lcConnection) << "connecting" << uniqueName();
     setStatus(Tp::ConnectionStatusConnecting, Tp::ConnectionStatusReasonRequested);
     m_backend->start();
 }
 
 void SignalConnection::onBackendConnected()
 {
+    qCInfo(lcConnection) << "connected" << uniqueName();
     setSelfContact(Handles::Self, m_account);
     setStatus(Tp::ConnectionStatusConnected, Tp::ConnectionStatusReasonRequested);
     m_expirer->setOnline(true);
@@ -168,14 +190,17 @@ void SignalConnection::onBackendConnected()
 
 void SignalConnection::onBackendFailed(Backend::Failure failure)
 {
+    qCInfo(lcConnection) << "backend failed" << uniqueName() << int(failure) << "status" << status();
     m_expirer->setOnline(false);
     setStatus(Tp::ConnectionStatusDisconnected, reasonFor(failure));
+    flush(dbusConnection());
     // Lets the connection manager release this connection.
     Q_EMIT disconnected();
 }
 
 void SignalConnection::onDisconnectRequested()
 {
+    qCInfo(lcConnection) << "disconnect requested" << uniqueName() << "status" << status();
     if (status() == Tp::ConnectionStatusDisconnected)
         return;
     m_expirer->setOnline(false);

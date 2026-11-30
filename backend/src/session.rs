@@ -347,39 +347,72 @@ async fn receive(
     }
     // The titles announced on this connection, by group.
     let titles = Titles::default();
-    while let Some(content) = messages.next().await {
-        let message = incoming(&content);
-        if let Some(message) = &message {
-            events.message_received(message);
-            if named.insert(message.sender.clone()) {
-                tokio::task::spawn_local(name_peer(
+    loop {
+        while let Some(content) = messages.next().await {
+            let message = incoming(&content);
+            if let Some(message) = &message {
+                events.message_received(message);
+                if named.insert(message.sender.clone()) {
+                    tokio::task::spawn_local(name_peer(
+                        signal.clone(),
+                        events.clone(),
+                        content.metadata.sender,
+                    ));
+                }
+            }
+            // Presage has stored the group as this message left it.
+            if let Some(key) = master_key(&content)
+                && let Some(group) = group_id(key)
+            {
+                groups.borrow_mut().insert(group.clone(), key.to_vec());
+                tokio::task::spawn_local(follow_group(
                     signal.clone(),
                     events.clone(),
-                    content.metadata.sender,
+                    titles.clone(),
+                    key.to_vec(),
+                    group,
+                    message.is_none(),
                 ));
             }
-        }
-        // Presage has stored the group as this message left it.
-        if let Some(key) = master_key(&content)
-            && let Some(group) = group_id(key)
-        {
-            groups.borrow_mut().insert(group.clone(), key.to_vec());
-            tokio::task::spawn_local(follow_group(
-                signal.clone(),
-                events.clone(),
-                titles.clone(),
-                key.to_vec(),
-                group,
-                message.is_none(),
-            ));
-        }
-        if let Some(receipt) = receipt(&content) {
-            for sent_at in receipt.sent_at {
-                events.receipt(&receipt.peer, sent_at, receipt.kind);
+            if let Some(receipt) = receipt(&content) {
+                for sent_at in receipt.sent_at {
+                    events.receipt(&receipt.peer, sent_at, receipt.kind);
+                }
             }
         }
+        // Signal's websocket closes now and then: open it again, as its apps
+        // do, rather than lose the connection.
+        messages = match reopen(&mut signal).await {
+            Ok(messages) => messages,
+            Err(failure) => return events.failed(failure),
+        };
     }
-    events.failed(Failure::Unreachable);
+}
+
+/// How long to wait before the next attempt to reopen the message stream:
+/// at once, then doubling from a second up to a minute.
+pub fn backoff(failures: u32) -> std::time::Duration {
+    match failures {
+        0 => std::time::Duration::ZERO,
+        n => std::time::Duration::from_secs(1 << (n - 1).min(6))
+            .min(std::time::Duration::from_secs(60)),
+    }
+}
+
+/// Reopens the message stream until it opens, or the account is gone.
+async fn reopen(signal: &mut impl Signal) -> Result<LocalBoxStream<'static, Content>, Failure> {
+    let mut failures = 0;
+    loop {
+        // The first attempt goes at once: even a zero sleep waits for a timer tick.
+        if failures > 0 {
+            tokio::time::sleep(backoff(failures)).await;
+        }
+        match signal.messages().await {
+            Ok(messages) => return Ok(messages),
+            Err(Failure::NotRegistered) => return Err(Failure::NotRegistered),
+            Err(Failure::Unreachable) => failures += 1,
+        }
+    }
 }
 
 async fn name_peer(mut signal: impl Signal, events: Rc<impl Events>, peer: ServiceId) {

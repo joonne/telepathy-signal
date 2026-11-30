@@ -16,7 +16,7 @@ use signal_backend::group::{GroupInfo, Ids, Membership, StoredGroup, group_id};
 use signal_backend::incoming::Incoming;
 use signal_backend::outgoing::SendFailure;
 use signal_backend::receipt::Kind;
-use signal_backend::session::{Chat, Command, Events, Failure, Opener, Signal, run};
+use signal_backend::session::{Chat, Command, Events, Failure, Opener, Signal, backoff, run};
 use tokio::sync::mpsc;
 
 const OUR_KEY: [u8; 32] = [9; 32];
@@ -179,8 +179,11 @@ type GroupSend = (Vec<u8>, DataMessage, u64);
 #[derive(Clone, Default)]
 struct FakeSignal {
     arriving: Vec<Content>,
-    /// Whether the connection drops after the arriving messages.
+    /// Whether the connection drops after the arriving messages, how often
+    /// the message stream was opened, and how reopening it fails.
     drops: bool,
+    opens: Rc<Cell<usize>>,
+    reopen_fails: Option<Failure>,
     chat_timer: Option<(u32, u32)>,
     send_fails: Option<SendFailure>,
     /// Set once the session drops the message stream.
@@ -211,6 +214,14 @@ struct FakeSignal {
 
 impl Signal for FakeSignal {
     async fn messages(&mut self) -> Result<LocalBoxStream<'static, Content>, Failure> {
+        self.opens.set(self.opens.get() + 1);
+        // Reopening after a drop: it fails, or stays open with nothing new.
+        if self.opens.get() > 1 {
+            if let Some(failure) = self.reopen_fails {
+                return Err(failure);
+            }
+            return Ok(stream::pending().boxed_local());
+        }
         // An open connection: nothing arrives until the test says so.
         let arriving = stream::iter(self.arriving.clone());
         let messages = if self.drops {
@@ -912,9 +923,24 @@ fn receipts_reach_telepathy_signal() {
 }
 
 #[test]
-fn a_dropped_connection_is_reported() {
+fn a_dropped_connection_is_reopened() {
     let signal = FakeSignal {
         drops: true,
+        ..Default::default()
+    };
+
+    let seen = session(FakeOpener::Opens(signal.clone()), vec![Command::Start]);
+
+    // Signal's websocket closes now and then; its apps just open it again.
+    assert_eq!(seen, vec![Seen::Connected, Seen::Listed(vec![])]);
+    assert_eq!(signal.opens.get(), 2);
+}
+
+#[test]
+fn an_account_lost_while_reopening_is_reported() {
+    let signal = FakeSignal {
+        drops: true,
+        reopen_fails: Some(Failure::NotRegistered),
         ..Default::default()
     };
 
@@ -923,7 +949,7 @@ fn a_dropped_connection_is_reported() {
         vec![
             Seen::Connected,
             Seen::Listed(vec![]),
-            Seen::Failed(Failure::Unreachable)
+            Seen::Failed(Failure::NotRegistered)
         ]
     );
 }
@@ -1109,4 +1135,15 @@ fn acknowledgements_while_offline_are_dropped() {
 
     assert_eq!(seen, vec![]);
     assert!(signal.acknowledged.borrow().is_empty());
+}
+
+#[test]
+fn reopening_backs_off_up_to_a_minute() {
+    use std::time::Duration;
+
+    assert_eq!(backoff(0), Duration::ZERO);
+    assert_eq!(backoff(1), Duration::from_secs(1));
+    assert_eq!(backoff(3), Duration::from_secs(4));
+    assert_eq!(backoff(7), Duration::from_secs(60));
+    assert_eq!(backoff(100), Duration::from_secs(60));
 }
