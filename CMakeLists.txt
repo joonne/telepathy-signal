@@ -16,8 +16,10 @@ add_library(signal-cm STATIC
     src/connection.cpp
     src/messageparts.cpp
     src/peername.cpp
+    src/privatefile.cpp
     src/accountname.cpp
     src/groupsadaptor.cpp
+    src/disappearing.cpp
     src/expirer.cpp
     src/expiry.cpp
     src/historyeraser.cpp
@@ -57,7 +59,7 @@ install(FILES data/org.freedesktop.Telepathy.ConnectionManager.signal.service
         DESTINATION ${CMAKE_INSTALL_DATADIR}/dbus-1/services)
 
 enable_testing()
-foreach(test protocol connection handles messageparts peername accountname expiry expirer)
+foreach(test protocol connection handles messageparts peername accountname expiry expirer disappearing)
     add_executable(tst_${test} tests/tst_${test}.cpp)
     target_link_libraries(tst_${test} PRIVATE signal-cm Qt5::Test)
     target_compile_definitions(tst_${test} PRIVATE

@@ -1,10 +1,14 @@
 #include "connection.h"
 
+#include <CommHistory/DatabaseIO>
+#include <CommHistory/Event>
+#include <CommHistory/updateslistener.h>
 #include <QLoggingCategory>
 #include <QStandardPaths>
 #include <TelepathyQt/Constants>
 
 #include "accountname.h"
+#include "disappearing.h"
 #include "expirer.h"
 #include "groupsadaptor.h"
 #include "historyeraser.h"
@@ -66,6 +70,15 @@ void flush(QDBusConnection bus)
                                             QStringLiteral("GetId")));
 }
 
+// Whether the history has the message as read. One not stored yet, which
+// commhistoryd does shortly after delivery, is not read.
+bool isReadInHistory(const QString &token)
+{
+    CommHistory::Event event;
+    return CommHistory::DatabaseIO::instance()->getEventByMessageToken(token, event)
+        && event.isValid() && event.isRead();
+}
+
 Tp::ConnectionStatusReason reasonFor(Backend::Failure failure)
 {
     switch (failure) {
@@ -96,6 +109,20 @@ SignalConnection::SignalConnection(const QDBusConnection &dbusConnection, const 
         [this](const QString &chat, quint64 sentAt) { m_backend->forget(chat, sentAt); },
         expiryPath(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation), account),
         &QDateTime::currentMSecsSinceEpoch, this);
+    // Received disappearing messages start their timers once read. Messages
+    // marks whole conversations read, which libcommhistory announces as
+    // group updates.
+    m_disappearing = new Disappearing(
+        &isReadInHistory,
+        [this](const Expiry &expiry) { m_expirer->add(expiry); },
+        unreadPath(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation), account),
+        &QDateTime::currentMSecsSinceEpoch, this);
+    auto updates = new CommHistory::UpdatesListener(this);
+    const auto check = [this] { m_disappearing->check(); };
+    connect(updates, &CommHistory::UpdatesListener::eventsAdded, this, check);
+    connect(updates, &CommHistory::UpdatesListener::eventsUpdated, this, check);
+    connect(updates, &CommHistory::UpdatesListener::groupsUpdated, this, check);
+    connect(updates, &CommHistory::UpdatesListener::groupsUpdatedFull, this, check);
     // The account page's view of the groups, on the manager's bus name.
     m_groups = new QObject(this);
     new GroupsAdaptor(m_groups, m_backend.get());
@@ -257,10 +284,6 @@ Tp::ContactAttributesMap SignalConnection::contactAttributes(const Tp::UIntList 
 
 void SignalConnection::onMessageReceived(const IncomingMessage &message)
 {
-    // Held back until expiry is implemented (milestone 6): commhistory would
-    // keep a disappearing message forever.
-    if (message.expireTimer > 0)
-        return;
     const QPair<QString, quint64> key(message.sender, message.sentAt);
     if (m_delivered.contains(key))
         return;
@@ -274,6 +297,14 @@ void SignalConnection::onMessageReceived(const IncomingMessage &message)
     channel->receive(incomingParts(message, sender, QDateTime::currentDateTimeUtc()));
     m_delivered.insert(key);
     m_unacknowledged.insert(messageToken(message.sender, message.sentAt), key);
+    if (message.expireTimer > 0) {
+        Unread unread;
+        unread.token = messageToken(message.sender, message.sentAt);
+        unread.chat = message.group.isEmpty() ? message.sender : message.group;
+        unread.sentAt = message.sentAt;
+        unread.timer = message.expireTimer;
+        m_disappearing->received(unread);
+    }
 }
 
 Tp::BaseChannelPtr SignalConnection::channelFor(const QVariantMap &request, Tp::DBusError *error)

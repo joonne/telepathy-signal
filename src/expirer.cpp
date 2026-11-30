@@ -1,20 +1,12 @@
 #include "expirer.h"
 
-#include <QDir>
-#include <QFile>
-#include <QFileInfo>
-#include <QSaveFile>
+#include "privatefile.h"
 
 namespace {
 
 // QTimer cannot wait longer than about 24 days; wake up and look again.
 constexpr qint64 LongestWait = 24 * 60 * 60 * 1000;
 
-QList<Expiry> load(const QString &path)
-{
-    QFile file(path);
-    return file.open(QIODevice::ReadOnly) ? parseExpiries(file.readAll()) : QList<Expiry>();
-}
 
 } // namespace
 
@@ -24,7 +16,7 @@ Expirer::Expirer(Erase erase, Forget forget, const QString &path, Clock now, QOb
     , m_forget(std::move(forget))
     , m_path(path)
     , m_now(std::move(now))
-    , m_schedule(load(path))
+    , m_schedule(parseExpiries(readFile(path)))
 {
     m_timer.setSingleShot(true);
     connect(&m_timer, &QTimer::timeout, this, &Expirer::expire);
@@ -79,11 +71,5 @@ void Expirer::wakeAtNextDeadline()
 
 void Expirer::save() const
 {
-    QDir().mkpath(QFileInfo(m_path).absolutePath());
-    QSaveFile file(m_path);
-    if (!file.open(QIODevice::WriteOnly))
-        return;
-    file.write(toJson(m_schedule));
-    if (file.commit())
-        QFile::setPermissions(m_path, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+    writePrivately(m_path, toJson(m_schedule));
 }

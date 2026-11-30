@@ -16,6 +16,16 @@ Expiry expiry(quint64 sentAt, qint64 expiresAt)
     return entry;
 }
 
+Unread unread(quint64 sentAt, uint timer)
+{
+    Unread entry;
+    entry.token = Alice + QLatin1Char('/') + QString::number(sentAt);
+    entry.chat = Alice;
+    entry.sentAt = sentAt;
+    entry.timer = timer;
+    return entry;
+}
+
 } // namespace
 
 class TestExpiry : public QObject
@@ -50,6 +60,26 @@ private Q_SLOTS:
     {
         QCOMPARE(expiryPath(QStringLiteral("/home/user/.local/share"), QStringLiteral("+358401234567")),
                  QStringLiteral("/home/user/.local/share/telepathy-signal/+358401234567/expiry.json"));
+    }
+
+    // A disappearing message's timer starts when it is read, as in Signal.
+    void readMessagesStartTheirTimer()
+    {
+        const QList<Unread> waiting{unread(1, 60), unread(2, 3600)};
+        const auto isRead = [](const QString &token) { return token.endsWith(QLatin1String("/1")); };
+
+        const auto [started, stillUnread] = startRead(waiting, isRead, 10000);
+
+        QCOMPARE(started, QList<Expiry>{expiry(1, 10000 + 60 * 1000)});
+        QCOMPARE(stillUnread, QList<Unread>{unread(2, 3600)});
+    }
+
+    void unreadMessagesSurviveAsJson()
+    {
+        const QList<Unread> waiting{unread(1, 60), unread(2, 3600)};
+
+        QCOMPARE(parseUnread(unreadToJson(waiting)), waiting);
+        QCOMPARE(parseUnread(R"([{"token":"a/1","chat":"a","sentAt":"1"}])"), QList<Unread>());
     }
 
     void parsingDropsWhatIsNotAnExpiry()

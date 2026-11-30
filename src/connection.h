@@ -11,6 +11,7 @@
 #include "backend.h"
 #include "handles.h"
 
+class Disappearing;
 class Expirer;
 class TextChannel;
 
@@ -66,6 +67,7 @@ private:
     Tp::BaseConnectionContactListInterfacePtr m_contactList;
     QObject *m_groups = nullptr;
     Expirer *m_expirer = nullptr;
+    Disappearing *m_disappearing = nullptr;
 
     const QString m_account;
     std::unique_ptr<Backend> m_backend;

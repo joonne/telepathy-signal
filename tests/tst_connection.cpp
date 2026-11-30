@@ -179,6 +179,11 @@ class TestConnection : public QObject
 private Q_SLOTS:
     void initTestCase()
     {
+        // The connection keeps disappearing messages' state in the data folder.
+        QStandardPaths::setTestModeEnabled(true);
+        QDir(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
+             + QStringLiteral("/telepathy-signal"))
+            .removeRecursively();
         Tp::registerTypes();
     }
 
@@ -658,24 +663,19 @@ private Q_SLOTS:
         QCOMPARE(channels.channels.size(), 1);
     }
 
-    // As in 1:1 chats, until expiry is implemented (milestone 6).
-    void disappearingGroupMessageIsHeldBack()
+    void disappearingGroupMessageIsShown()
     {
         connectAndGoOnline();
         ChannelRecorder recorder;
         QVERIFY(recordNewChannels(&recorder));
         IncomingMessage disappearing =
-            groupMessageFrom(Alice, 1764250000123, QStringLiteral("gone soon"));
+            groupMessageFrom(Alice, 1764250000124, QStringLiteral("gone soon"));
         disappearing.expireTimer = 3600;
 
         Q_EMIT m_backend->messageReceived(disappearing);
-        Q_EMIT m_backend->messageReceived(groupMessageFrom(Alice, 1764250009000, QStringLiteral("hi all")));
 
         QTRY_COMPARE(recorder.channels.size(), 1);
-        const Tp::MessagePartListList pending = pendingMessages(recorder.channels.first());
-        QCOMPARE(pending.size(), 1);
-        QCOMPARE(pending.first().value(1).value(QStringLiteral("content")).variant(),
-                 QVariant(QStringLiteral("hi all")));
+        QCOMPARE(pendingMessages(recorder.channels.first()).size(), 1);
     }
 
     void groupAndOneToOneMessagesKeepToTheirOwnChannels()
@@ -693,7 +693,8 @@ private Q_SLOTS:
         QCOMPARE(pendingMessages(recorder.channels[1]).size(), 1);
     }
 
-    void disappearingMessageIsHeldBack()
+    // Shown, and its timer starts once it is read (milestone 6).
+    void disappearingMessageIsShownAndAwaitsReading()
     {
         connectAndGoOnline();
         ChannelRecorder recorder;
@@ -702,13 +703,14 @@ private Q_SLOTS:
         disappearing.expireTimer = 3600;
 
         Q_EMIT m_backend->messageReceived(disappearing);
-        Q_EMIT m_backend->messageReceived(messageFrom(Alice, 1764250009000, QStringLiteral("later")));
 
         QTRY_COMPARE(recorder.channels.size(), 1);
-        const Tp::MessagePartListList pending = pendingMessages(recorder.channels.first());
-        QCOMPARE(pending.size(), 1);
-        QCOMPARE(pending.first().value(1).value(QStringLiteral("content")).variant(),
-                 QVariant(QStringLiteral("later")));
+        QCOMPARE(pendingMessages(recorder.channels.first()).size(), 1);
+        const QString unread = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
+            + QStringLiteral("/telepathy-signal/") + Account + QStringLiteral("/unread.json");
+        QFile file(unread);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QVERIFY(file.readAll().contains("1764250000123"));
     }
 
     // commhistoryd acknowledges a message once it is in the history; only

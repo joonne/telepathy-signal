@@ -4,7 +4,9 @@
 #include <QList>
 #include <QString>
 
+#include <functional>
 #include <optional>
+#include <utility>
 
 // A disappearing message and when it must be gone.
 struct Expiry
@@ -21,6 +23,31 @@ struct Expiry
     }
 };
 
+// A disappearing message whose timer starts when it is read.
+struct Unread
+{
+    QString token;
+    QString chat;
+    quint64 sentAt = 0;
+    uint timer = 0; // seconds
+
+    bool operator==(const Unread &other) const
+    {
+        return token == other.token && chat == other.chat && sentAt == other.sentAt
+            && timer == other.timer;
+    }
+};
+
+// The unread messages that have been read by now get their deadline; the
+// rest stay unread.
+std::pair<QList<Expiry>, QList<Unread>> startRead(const QList<Unread> &unread,
+                                                  const std::function<bool(const QString &)> &isRead,
+                                                  qint64 now);
+
+QByteArray unreadToJson(const QList<Unread> &unread);
+// The unread messages in the JSON; anything else is dropped.
+QList<Unread> parseUnread(const QByteArray &json);
+
 // The messages whose deadline has come by now, and those still to wait.
 QList<Expiry> due(const QList<Expiry> &schedule, qint64 now);
 QList<Expiry> remaining(const QList<Expiry> &schedule, qint64 now);
@@ -30,6 +57,9 @@ std::optional<qint64> nextDeadline(const QList<Expiry> &schedule);
 
 // The account's schedule file, beside its Presage store.
 QString expiryPath(const QString &dataHome, const QString &account);
+
+// The account's unread disappearing messages, beside its schedule.
+QString unreadPath(const QString &dataHome, const QString &account);
 
 QByteArray toJson(const QList<Expiry> &schedule);
 // The expiries in the JSON; anything else is dropped.
