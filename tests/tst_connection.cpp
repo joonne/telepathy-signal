@@ -35,6 +35,14 @@ public:
     void setProfileName(const QString &displayName) override { profileNames << displayName; }
     void listGroups() override { ++groupLists; }
     void forget(const QString &chat, quint64 sentAt) override { forgotten << qMakePair(chat, sentAt); }
+    void sendFiles(const QString &chat, quint64 sentAt, const QList<SharedFile> &files,
+                   const QString &caption) override
+    {
+        sharedChats << chat;
+        sharedAt << sentAt;
+        shared << files;
+        captions << caption;
+    }
     void acceptInvitation(const QString &group) override { accepted << group; }
     void declineInvitation(const QString &group) override { declined << group; }
 
@@ -45,6 +53,10 @@ public:
     QStringList profileNames;
     int groupLists = 0;
     QList<QPair<QString, quint64>> forgotten;
+    QStringList sharedChats;
+    QList<quint64> sharedAt;
+    QList<QList<SharedFile>> shared;
+    QStringList captions;
     QStringList accepted;
     QStringList declined;
 };
@@ -83,11 +95,13 @@ class MessageRecorder : public QObject
 
 public:
     QStringList sentTokens;
+    Tp::MessagePartListList sent;
     Tp::MessagePartListList received;
 
 public Q_SLOTS:
     void messageSent(const QDBusMessage &message)
     {
+        sent << qdbus_cast<Tp::MessagePartList>(message.arguments().value(0));
         sentTokens << message.arguments().value(2).toString();
     }
     void messageReceived(const QDBusMessage &message)
@@ -1039,6 +1053,79 @@ private Q_SLOTS:
         QCOMPARE(m_backend->declined, QStringList{Group});
     }
 
+    // The share plugin hands files over by file descriptor, as MMS does.
+    void sharedFilesAreSentAndShownInTheChat()
+    {
+        connectAndGoOnline();
+        QTemporaryDir dir;
+        QFile file(dir.path() + QStringLiteral("/view.png"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(QByteArray::fromHex("89504e470d0a1a0a") + QByteArray("rest of a png"));
+        file.close();
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        ChannelRecorder channels;
+        QVERIFY(recordNewChannels(&channels));
+        MessageRecorder messages;
+        QVERIFY(m_bus->connection().connect(m_connection->busName(), QString(),
+                                            TP_QT_IFACE_CHANNEL_INTERFACE_MESSAGES,
+                                            QStringLiteral("MessageSent"), &messages,
+                                            SLOT(messageSent(QDBusMessage))));
+        const QVariantMap configuration{
+            {QStringLiteral("resources"),
+             QVariantList{QVariant::fromValue(QDBusUnixFileDescriptor(file.handle()))}}};
+
+        const QDBusMessage reply = callShare({Alice, configuration, QStringLiteral("Katso")});
+
+        QCOMPARE(reply.errorName(), QString());
+        QCOMPARE(reply.arguments().value(0).toBool(), true);
+        QCOMPARE(m_backend->sharedChats, QStringList{Alice});
+        QCOMPARE(m_backend->captions, QStringList{QStringLiteral("Katso")});
+        QCOMPARE(m_backend->shared[0].size(), 1);
+        QCOMPARE(m_backend->shared[0][0].fileName, QStringLiteral("view.png"));
+        QCOMPARE(m_backend->shared[0][0].contentType, QStringLiteral("image/png"));
+        QVERIFY(m_backend->shared[0][0].contents.startsWith(QByteArray::fromHex("89504e47")));
+        QTRY_COMPARE(messages.sent.size(), 1);
+        QCOMPARE(messages.sent[0].value(1).value(QStringLiteral("content")).variant(),
+                 QVariant(QStringLiteral("Katso\n[image] view.png")));
+        QCOMPARE(messages.sentTokens[0],
+                 Alice + QLatin1Char('/') + QString::number(m_backend->sharedAt[0]));
+    }
+
+    void filesSharedToAGroupGoToItsRoom()
+    {
+        connectAndGoOnline();
+        ChannelRecorder channels;
+        QVERIFY(recordNewChannels(&channels));
+        const QVariantMap inline_{{QStringLiteral("name"), QStringLiteral("notes.txt")},
+                                  {QStringLiteral("type"), QStringLiteral("text/plain")},
+                                  {QStringLiteral("data"), QByteArray("hello")}};
+        const QVariantMap configuration{{QStringLiteral("resources"), QVariantList{inline_}}};
+
+        QVERIFY(callShare({Group, configuration, QString()}).arguments().value(0).toBool());
+
+        QCOMPARE(m_backend->sharedChats, QStringList{Group});
+        QTRY_COMPARE(channels.channels.size(), 1);
+        QCOMPARE(channels.channels[0].properties.value(channelKey("TargetHandleType")).toUInt(),
+                 uint(Tp::HandleTypeRoom));
+    }
+
+    void sharingNeedsAChatAndAFile()
+    {
+        connectAndGoOnline();
+        const QVariantMap inline_{{QStringLiteral("name"), QStringLiteral("notes.txt")},
+                                  {QStringLiteral("data"), QByteArray("hello")}};
+
+        QCOMPARE(callShare({QStringLiteral("not a chat"),
+                            QVariantMap{{QStringLiteral("resources"), QVariantList{inline_}}},
+                            QString()})
+                     .arguments()
+                     .value(0)
+                     .toBool(),
+                 false);
+        QCOMPARE(callShare({Alice, QVariantMap(), QString()}).arguments().value(0).toBool(), false);
+        QVERIFY(m_backend->sharedChats.isEmpty());
+    }
+
     void offersOneToOneTextChannels()
     {
         QDBusMessage get = QDBusMessage::createMethodCall(
@@ -1232,6 +1319,15 @@ private:
         QDBusMessage call = QDBusMessage::createMethodCall(
             m_connection->busName(), QStringLiteral("/io/github/sailfish_telepathy/Signal/358401234567"),
             QStringLiteral("io.github.sailfish_telepathy.Signal.Groups"), method);
+        call.setArguments(arguments);
+        return m_bus->connection().call(call);
+    }
+
+    QDBusMessage callShare(const QVariantList &arguments)
+    {
+        QDBusMessage call = QDBusMessage::createMethodCall(
+            m_connection->busName(), QStringLiteral("/io/github/sailfish_telepathy/Signal/358401234567"),
+            QStringLiteral("io.github.sailfish_telepathy.Signal.Share"), QStringLiteral("ShareFiles"));
         call.setArguments(arguments);
         return m_bus->connection().call(call);
     }

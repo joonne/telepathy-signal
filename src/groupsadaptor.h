@@ -2,6 +2,9 @@
 
 #include <QDBusAbstractAdaptor>
 #include <QVariantList>
+#include <QVariantMap>
+
+#include <functional>
 
 #include "backend.h"
 
@@ -35,4 +38,26 @@ private:
 
     Backend *m_backend;
     QVariantList m_groups;
+};
+
+// The share plugin's way to send files to one of the account's chats.
+class ShareAdaptor : public QDBusAbstractAdaptor
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "io.github.sailfish_telepathy.Signal.Share")
+
+public:
+    // Sends the configuration's files to the chat; true when any were sent.
+    using Share = std::function<bool(const QString &chat, const QVariantMap &configuration,
+                                     const QString &caption)>;
+
+    ShareAdaptor(QObject *object, Share share);
+
+public Q_SLOTS:
+    // chat is a peer's ACI or a group's public identifier; configuration is
+    // the share action's, with its files as file descriptors.
+    bool ShareFiles(const QString &chat, const QVariantMap &configuration, const QString &caption);
+
+private:
+    Share m_share;
 };

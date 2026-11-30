@@ -32,3 +32,10 @@ QString timerText(uint seconds);
 // commhistoryd stores it without a notification, and would drop a Notice.
 Tp::MessagePartList noticeParts(const QString &token, uint senderHandle, const QString &senderId,
                                 quint64 sentAt, const QString &text, const QDateTime &receivedAt);
+
+// The text that tells of files we shared: the caption, then a line for each
+// file, such as "[image] view.png".
+QString sharedText(const QString &caption, const QList<SharedFile> &files);
+
+// A message we sent ourselves, as MessageSent announces it.
+Tp::MessagePartList sentParts(const QString &text, quint64 sentAt);

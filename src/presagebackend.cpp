@@ -1,5 +1,7 @@
 #include "presagebackend.h"
 
+#include <vector>
+
 #include "handles.h"
 
 namespace {
@@ -216,6 +218,24 @@ void PresageBackend::setProfileName(const QString &displayName)
 void PresageBackend::forget(const QString &chat, quint64 sentAt)
 {
     signal_backend_forget(m_backend, chat.toUtf8().constData(), sentAt);
+}
+
+void PresageBackend::sendFiles(const QString &chat, quint64 sentAt,
+                               const QList<SharedFile> &files, const QString &caption)
+{
+    // The UTF-8 strings must live until the call returns; the back end copies.
+    QList<QByteArray> strings;
+    std::vector<SignalFile> signalFiles;
+    for (const SharedFile &file : files) {
+        strings << file.contentType.toUtf8() << file.fileName.toUtf8();
+        signalFiles.push_back({reinterpret_cast<const uint8_t *>(file.contents.constData()),
+                               size_t(file.contents.size()), strings[strings.size() - 2].constData(),
+                               file.fileName.isEmpty() ? nullptr : strings.last().constData()});
+    }
+    const QByteArray captionText = caption.toUtf8();
+    signal_backend_send_files(m_backend, chat.toUtf8().constData(), sentAt,
+                              caption.isEmpty() ? nullptr : captionText.constData(),
+                              signalFiles.data(), signalFiles.size());
 }
 
 void PresageBackend::listGroups()

@@ -51,3 +51,15 @@ void GroupsAdaptor::onGroupsListed(const QList<GroupEntry> &groups)
     m_groups = groupsVariant(groups);
     Q_EMIT GroupsChanged(m_groups);
 }
+
+ShareAdaptor::ShareAdaptor(QObject *object, Share share)
+    : QDBusAbstractAdaptor(object)
+    , m_share(std::move(share))
+{
+}
+
+bool ShareAdaptor::ShareFiles(const QString &chat, const QVariantMap &configuration,
+                              const QString &caption)
+{
+    return m_share(chat, configuration, caption);
+}

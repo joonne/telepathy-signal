@@ -28,6 +28,7 @@ struct SignalBackend
     std::vector<std::string> accepted;
     std::vector<std::string> declined;
     std::vector<std::pair<std::string, uint64_t>> forgotten;
+    std::vector<std::string> filesSentTo;
 };
 
 namespace fake {

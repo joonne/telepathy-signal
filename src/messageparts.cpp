@@ -95,3 +95,30 @@ Tp::MessagePartList noticeParts(const QString &token, uint senderHandle, const Q
     body[QStringLiteral("content")] = QDBusVariant(text);
     return {header, body};
 }
+
+QString sharedText(const QString &caption, const QList<SharedFile> &files)
+{
+    QStringList lines;
+    if (!caption.isEmpty())
+        lines << caption;
+    for (const SharedFile &file : files) {
+        const QString kind = file.contentType.startsWith(QLatin1String("image/")) ? QStringLiteral("[image]")
+            : file.contentType.startsWith(QLatin1String("video/"))               ? QStringLiteral("[video]")
+            : file.contentType.startsWith(QLatin1String("audio/"))               ? QStringLiteral("[audio]")
+                                                                                  : QStringLiteral("[file]");
+        lines << (file.fileName.isEmpty() ? kind : kind + QLatin1Char(' ') + file.fileName);
+    }
+    return lines.join(QLatin1Char('\n'));
+}
+
+Tp::MessagePartList sentParts(const QString &text, quint64 sentAt)
+{
+    Tp::MessagePart header;
+    header[QStringLiteral("message-sent")] = QDBusVariant(qint64(sentAt / 1000));
+    header[QStringLiteral("message-type")] = QDBusVariant(uint(Tp::ChannelTextMessageTypeNormal));
+
+    Tp::MessagePart body;
+    body[QStringLiteral("content-type")] = QDBusVariant(QStringLiteral("text/plain"));
+    body[QStringLiteral("content")] = QDBusVariant(text);
+    return {header, body};
+}

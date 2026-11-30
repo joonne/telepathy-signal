@@ -1,5 +1,7 @@
 #pragma once
 
+#include <QByteArray>
+#include <QList>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -26,6 +28,14 @@ struct OutgoingMessage
     QString group; // the group's public identifier; empty for a message to one peer
     quint64 sentAt = 0; // Signal timestamp: milliseconds since the epoch
     QString text;
+};
+
+// A file to send, read from what the share plugin handed over.
+struct SharedFile
+{
+    QByteArray contents;
+    QString contentType;
+    QString fileName;
 };
 
 // A peer set a chat's disappearing timer.
@@ -91,6 +101,10 @@ public:
     // Delete the expired message sent at sentAt in the chat (a peer's ACI or a
     // group's public identifier) from the store, while connected.
     virtual void forget(const QString &chat, quint64 sentAt) = 0;
+    // Files, with a caption (empty for none), in one message to the chat: a
+    // peer's ACI or a group's public identifier. Failures name the chat.
+    virtual void sendFiles(const QString &chat, quint64 sentAt, const QList<SharedFile> &files,
+                           const QString &caption) = 0;
     virtual void acceptInvitation(const QString &group) = 0;
     virtual void declineInvitation(const QString &group) = 0;
 

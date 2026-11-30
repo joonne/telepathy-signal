@@ -25,6 +25,9 @@ public:
     void receive(const Tp::MessagePartList &parts);
     // A room's title, which Messages shows as the conversation's name.
     void setTitle(const QString &title);
+    // Tells that we sent a message on another way than this channel's
+    // SendMessage, such as by sharing files: commhistoryd stores it.
+    void announceSent(const Tp::MessagePartList &parts, const QString &token);
 
     // 1:1 text chats, requestable by handle or by TargetID (Messages uses
     // TargetID).
@@ -39,6 +42,7 @@ private:
 
     Tp::BaseChannelTextTypePtr m_text;
     Tp::BaseChannelRoomConfigInterfacePtr m_roomConfig;
+    Tp::BaseChannelMessagesInterfacePtr m_messages;
     Sender m_sender;
     Acknowledged m_acknowledged;
 };

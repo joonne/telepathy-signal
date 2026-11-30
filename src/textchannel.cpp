@@ -21,10 +21,10 @@ TextChannel::TextChannel(Tp::BaseConnection *connection, Tp::HandleType targetTy
     m_text = Tp::BaseChannelTextType::create(this);
     m_text->setMessageAcknowledgedCallback(Tp::memFun(this, &TextChannel::onAcknowledged));
     plugInterface(m_text);
-    auto messages = Tp::BaseChannelMessagesInterface::create(
+    m_messages = Tp::BaseChannelMessagesInterface::create(
         m_text.data(), {QStringLiteral("text/plain")}, {Tp::ChannelTextMessageTypeNormal}, 0, 0);
-    messages->setSendMessageCallback(Tp::memFun(this, &TextChannel::sendMessage));
-    plugInterface(messages);
+    m_messages->setSendMessageCallback(Tp::memFun(this, &TextChannel::sendMessage));
+    plugInterface(m_messages);
     if (targetType == Tp::HandleTypeRoom) {
         // commhistoryd reads the title only from a channel with both.
         plugInterface(Tp::BaseChannelRoomInterface::create(targetID, QString(), QString(), 0,
@@ -32,6 +32,11 @@ TextChannel::TextChannel(Tp::BaseConnection *connection, Tp::HandleType targetTy
         m_roomConfig = Tp::BaseChannelRoomConfigInterface::create();
         plugInterface(m_roomConfig);
     }
+}
+
+void TextChannel::announceSent(const Tp::MessagePartList &parts, const QString &token)
+{
+    m_messages->messageSent(parts, 0, token);
 }
 
 void TextChannel::setTitle(const QString &title)

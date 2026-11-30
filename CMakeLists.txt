@@ -24,6 +24,7 @@ add_library(signal-cm STATIC
     src/expiry.cpp
     src/historyeraser.cpp
     src/protocol.cpp
+    src/sharedfiles.cpp
     src/textchannel.cpp
 )
 target_include_directories(signal-cm PUBLIC src)

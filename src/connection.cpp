@@ -12,6 +12,7 @@
 #include "expirer.h"
 #include "groupsadaptor.h"
 #include "historyeraser.h"
+#include "sharedfiles.h"
 #include "messageparts.h"
 #include "textchannel.h"
 
@@ -126,6 +127,10 @@ SignalConnection::SignalConnection(const QDBusConnection &dbusConnection, const 
     // The account page's view of the groups, on the manager's bus name.
     m_groups = new QObject(this);
     new GroupsAdaptor(m_groups, m_backend.get());
+    new ShareAdaptor(m_groups, [this](const QString &chat, const QVariantMap &configuration,
+                                      const QString &caption) {
+        return shareFiles(chat, configuration, caption);
+    });
     QDBusConnection(dbusConnection).registerObject(groupsPath(account), m_groups,
                                                    QDBusConnection::ExportAdaptors);
     auto requests = Tp::BaseConnectionRequestsInterface::create(this);
@@ -451,6 +456,33 @@ QString SignalConnection::send(const QString &recipient, const QString &text)
     message.text = text;
     m_backend->send(message);
     return messageToken(recipient, message.sentAt);
+}
+
+bool SignalConnection::shareFiles(const QString &chat, const QVariantMap &configuration,
+                                  const QString &caption)
+{
+    const std::optional<QString> peer = parseAci(chat);
+    const std::optional<QString> group = peer ? std::nullopt : parseGroupId(chat);
+    if (!peer && !group)
+        return false;
+    QVariant resources = configuration.value(QStringLiteral("resources"));
+    if (resources.userType() == qMetaTypeId<QDBusArgument>())
+        resources = qdbus_cast<QVariantList>(resources.value<QDBusArgument>());
+    const QList<SharedFile> files = sharedFiles(resources.toList());
+    if (files.isEmpty())
+        return false;
+
+    const QString target = peer ? *peer : *group;
+    const quint64 sentAt = nextSentAt();
+    if (group)
+        m_groupSends.insert(sentAt, *group);
+    m_backend->sendFiles(target, sentAt, files, caption);
+    TextChannel *channel = peer ? channelWith(m_handles.ensure(*peer))
+                                : roomWith(m_rooms.ensure(*group), selfHandle());
+    if (channel)
+        channel->announceSent(sentParts(sharedText(caption, files), sentAt),
+                              messageToken(target, sentAt));
+    return true;
 }
 
 QString SignalConnection::sendToGroup(const QString &group, const QString &text)
