@@ -115,6 +115,26 @@ private Q_SLOTS:
 
         QCOMPARE(outgoingText({header, image}), std::optional<QString>());
     }
+
+    // A sent message already in the history carries its event, so that
+    // commhistoryd updates that event rather than storing a second one.
+    void sentMessageNamesItsHistoryEvent()
+    {
+        const Tp::MessagePartList parts = sentParts(QStringLiteral("[image] view.png"), 1700000000123, 42);
+
+        QCOMPARE(parts.size(), 2);
+        QCOMPARE(parts[0].value(QStringLiteral("x-commhistory-event-id")).variant(), QVariant(42));
+        QCOMPARE(parts[0].value(QStringLiteral("message-sent")).variant(), QVariant(qint64(1700000000)));
+        QCOMPARE(parts[1].value(QStringLiteral("content")).variant(),
+                 QVariant(QStringLiteral("[image] view.png")));
+    }
+
+    void sentMessageWithoutAnEventHasNoEventHeader()
+    {
+        const Tp::MessagePartList parts = sentParts(QStringLiteral("hi"), 1700000000123, std::nullopt);
+
+        QVERIFY(!parts[0].contains(QStringLiteral("x-commhistory-event-id")));
+    }
 };
 
 QTEST_GUILESS_MAIN(TestMessageParts)

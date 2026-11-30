@@ -23,6 +23,7 @@ add_library(signal-cm STATIC
     src/expirer.cpp
     src/expiry.cpp
     src/historyeraser.cpp
+    src/historywriter.cpp
     src/protocol.cpp
     src/sharedfiles.cpp
     src/textchannel.cpp
@@ -69,12 +70,22 @@ foreach(test protocol connection handles messageparts peername accountname expir
     add_test(NAME ${test} COMMAND tst_${test})
 endforeach()
 
+# The connection keeps the conversation history: keep it local, as below.
+set_tests_properties(connection PROPERTIES
+    ENVIRONMENT "XDG_DATA_HOME=/tmp/telepathy-signal-connection")
+
 add_executable(tst_historyeraser tests/tst_historyeraser.cpp)
 target_link_libraries(tst_historyeraser PRIVATE signal-cm Qt5::Test)
 add_test(NAME historyeraser COMMAND tst_historyeraser)
 set_tests_properties(historyeraser PROPERTIES
     # SQLite journals fail on the SDK's shared host folders: keep it local.
     ENVIRONMENT "XDG_DATA_HOME=/tmp/telepathy-signal-historyeraser")
+
+add_executable(tst_historywriter tests/tst_historywriter.cpp)
+target_link_libraries(tst_historywriter PRIVATE signal-cm Qt5::Test)
+add_test(NAME historywriter COMMAND tst_historywriter)
+set_tests_properties(historywriter PROPERTIES
+    ENVIRONMENT "XDG_DATA_HOME=/tmp/telepathy-signal-historywriter")
 
 add_executable(tst_presagebackend tests/tst_presagebackend.cpp tests/fake/fakesignalbackend.cpp)
 target_link_libraries(tst_presagebackend PRIVATE signal-presage Qt5::Test)

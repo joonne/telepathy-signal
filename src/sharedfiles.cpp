@@ -30,13 +30,18 @@ SharedFile shared(const QByteArray &contents, const QString &fileName, const QSt
     return file;
 }
 
-std::optional<SharedFile> fromDescriptor(const QDBusUnixFileDescriptor &descriptor)
+std::optional<QByteArray> readDescriptor(const QDBusUnixFileDescriptor &descriptor)
 {
     QFile file;
     if (!descriptor.isValid()
         || !file.open(descriptor.fileDescriptor(), QIODevice::ReadOnly, QFileDevice::DontCloseHandle))
         return std::nullopt;
-    const std::optional<QByteArray> contents = readAll(file);
+    return readAll(file);
+}
+
+std::optional<SharedFile> fromDescriptor(const QDBusUnixFileDescriptor &descriptor)
+{
+    const std::optional<QByteArray> contents = readDescriptor(descriptor);
     if (!contents)
         return std::nullopt;
     // The descriptor's link names the file it was opened on.
@@ -60,13 +65,22 @@ std::optional<SharedFile> fromPath(const QString &pathOrUrl)
     return shared(*contents, QFileInfo(path).fileName(), QString());
 }
 
+// A map holds the file's name and type, and either its descriptor (as
+// Sailfish.Share passes files) or its data inline.
 std::optional<SharedFile> fromMap(const QVariantMap &map)
 {
+    const QString name = map.value(QStringLiteral("name")).toString();
+    const QString type = map.value(QStringLiteral("type")).toString();
+    const QVariant descriptor = map.value(QStringLiteral("fileDescriptor"));
+    if (descriptor.userType() == qMetaTypeId<QDBusUnixFileDescriptor>()) {
+        const std::optional<QByteArray> contents =
+            readDescriptor(descriptor.value<QDBusUnixFileDescriptor>());
+        return contents ? shared(*contents, name, type) : std::optional<SharedFile>();
+    }
     const QVariant data = map.value(QStringLiteral("data"));
     if (!data.isValid() || data.toByteArray().size() > LargestShare)
         return std::nullopt;
-    return shared(data.toByteArray(), map.value(QStringLiteral("name")).toString(),
-                  map.value(QStringLiteral("type")).toString());
+    return shared(data.toByteArray(), name, type);
 }
 
 // D-Bus hands nested values over as QDBusArgument.

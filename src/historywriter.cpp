@@ -1,0 +1,32 @@
+#include "historywriter.h"
+
+#include <CommHistory/DatabaseIO>
+#include <CommHistory/Event>
+#include <CommHistory/EventModel>
+#include <CommHistory/Group>
+#include <CommHistory/Recipient>
+
+std::optional<int> HistoryWriter::storeSent(const SentMessage &sent)
+{
+    CommHistory::EventModel events;
+    QList<CommHistory::Group> groups;
+    if (!events.databaseIO().getGroups(sent.account, sent.chat, groups) || groups.isEmpty())
+        return std::nullopt;
+
+    const QDateTime sentAt = QDateTime::fromMSecsSinceEpoch(qint64(sent.sentAt / 1000) * 1000);
+    CommHistory::Event event;
+    event.setType(CommHistory::Event::IMEvent);
+    event.setDirection(CommHistory::Event::Outbound);
+    event.setStatus(CommHistory::Event::SentStatus);
+    event.setIsRead(true);
+    event.setLocalUid(sent.account);
+    event.setRecipients(CommHistory::Recipient(sent.account, sent.chat));
+    event.setGroupId(groups.first().id());
+    event.setFreeText(sent.text);
+    event.setMessageToken(sent.token);
+    event.setStartTime(sentAt);
+    event.setEndTime(sentAt);
+    if (!events.addEvent(event))
+        return std::nullopt;
+    return event.id();
+}

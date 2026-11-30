@@ -48,6 +48,18 @@ private Q_SLOTS:
         QCOMPARE(changed[0][0].toString(), QStringLiteral("Ada Lovelace"));
     }
 
+    // The connection files shared messages under its account's path.
+    void tellsThePathOfOurAccount()
+    {
+        m_missionControl->add(Ours, Number, QStringLiteral("Ada Lovelace"));
+
+        AccountName name(m_bus->connection(), Number);
+        QSignalSpy found(&name, &AccountName::found);
+
+        QTRY_COMPARE(found.count(), 1);
+        QCOMPARE(found[0][0].toString(), Ours);
+    }
+
     void followsRenames()
     {
         m_missionControl->add(Ours, Number, QStringLiteral("Ada Lovelace"));

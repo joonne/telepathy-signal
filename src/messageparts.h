@@ -37,5 +37,6 @@ Tp::MessagePartList noticeParts(const QString &token, uint senderHandle, const Q
 // file, such as "[image] view.png".
 QString sharedText(const QString &caption, const QList<SharedFile> &files);
 
-// A message we sent ourselves, as MessageSent announces it.
-Tp::MessagePartList sentParts(const QString &text, quint64 sentAt);
+// A message we sent ourselves, as MessageSent announces it. With the event
+// that already holds it in the history, commhistoryd stores no second one.
+Tp::MessagePartList sentParts(const QString &text, quint64 sentAt, std::optional<int> eventId);

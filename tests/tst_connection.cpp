@@ -13,6 +13,13 @@
 
 #include <memory>
 
+#include <CommHistory/DatabaseIO>
+#include <CommHistory/Event>
+#include <CommHistory/EventModel>
+#include <CommHistory/Group>
+#include <CommHistory/GroupModel>
+#include <CommHistory/Recipient>
+
 #include "backend.h"
 #include "protocol.h"
 #include "fakemissioncontrol.h"
@@ -1053,12 +1060,14 @@ private Q_SLOTS:
         QCOMPARE(m_backend->declined, QStringList{Group});
     }
 
-    // The share plugin hands files over by file descriptor, as MMS does.
+    // The share plugin hands each file over as a map holding its descriptor,
+    // name and type, as Sailfish.Share's replaceFileResourcesWithFileDescriptors
+    // makes them for MMS.
     void sharedFilesAreSentAndShownInTheChat()
     {
         connectAndGoOnline();
         QTemporaryDir dir;
-        QFile file(dir.path() + QStringLiteral("/view.png"));
+        QFile file(dir.path() + QStringLiteral("/IMG_0001"));
         QVERIFY(file.open(QIODevice::WriteOnly));
         file.write(QByteArray::fromHex("89504e470d0a1a0a") + QByteArray("rest of a png"));
         file.close();
@@ -1072,7 +1081,12 @@ private Q_SLOTS:
                                             SLOT(messageSent(QDBusMessage))));
         const QVariantMap configuration{
             {QStringLiteral("resources"),
-             QVariantList{QVariant::fromValue(QDBusUnixFileDescriptor(file.handle()))}}};
+             QVariantList{QVariantMap{
+                 {QStringLiteral("fileDescriptor"),
+                  QVariant::fromValue(QDBusUnixFileDescriptor(file.handle()))},
+                 {QStringLiteral("name"), QStringLiteral("view.png")},
+                 {QStringLiteral("size"), file.size()},
+                 {QStringLiteral("type"), QStringLiteral("image/png")}}}}};
 
         const QDBusMessage reply = callShare({Alice, configuration, QStringLiteral("Katso")});
 
@@ -1089,6 +1103,51 @@ private Q_SLOTS:
                  QVariant(QStringLiteral("Katso\n[image] view.png")));
         QCOMPARE(messages.sentTokens[0],
                  Alice + QLatin1Char('/') + QString::number(m_backend->sharedAt[0]));
+    }
+
+    // commhistoryd may not watch a channel opened for a share yet, and would
+    // miss its MessageSent: the share goes into the history first, and the
+    // announcement names that event so that nothing is stored twice.
+    void sharedFilesGoIntoTheHistory()
+    {
+        const QString ours = QStringLiteral("/org/freedesktop/Telepathy/Account/signal/signal/signal_21");
+        FakeMissionControl missionControl(m_bus->address());
+        missionControl.add(ours, Account, QStringLiteral("Ada Lovelace"));
+        m_connection.reset();
+        Tp::DBusError error;
+        m_connection = m_protocol->createConnection({{QStringLiteral("account"), Account}}, &error);
+        QVERIFY(m_connection->registerObject(&error));
+        QTRY_COMPARE(m_backend->profileNames.size(), 1);
+        connectAndGoOnline();
+        CommHistory::GroupModel groups;
+        CommHistory::Group conversation;
+        conversation.setLocalUid(ours);
+        conversation.setRecipients(CommHistory::RecipientList() << CommHistory::Recipient(ours, Alice));
+        conversation.setChatType(CommHistory::Group::ChatTypeP2P);
+        QVERIFY(groups.addGroup(conversation));
+        MessageRecorder messages;
+        QVERIFY(m_bus->connection().connect(m_connection->busName(), QString(),
+                                            TP_QT_IFACE_CHANNEL_INTERFACE_MESSAGES,
+                                            QStringLiteral("MessageSent"), &messages,
+                                            SLOT(messageSent(QDBusMessage))));
+        const QVariantMap configuration{
+            {QStringLiteral("resources"),
+             QVariantList{QVariantMap{{QStringLiteral("data"), QByteArray("hello")},
+                                      {QStringLiteral("name"), QStringLiteral("note.txt")},
+                                      {QStringLiteral("type"), QStringLiteral("text/plain")}}}}};
+
+        QVERIFY(callShare({Alice, configuration, QString()}).arguments().value(0).toBool());
+
+        QTRY_COMPARE(messages.sent.size(), 1);
+        const QVariant eventId =
+            messages.sent[0].value(0).value(QStringLiteral("x-commhistory-event-id")).variant();
+        QVERIFY(eventId.isValid());
+        CommHistory::EventModel events;
+        CommHistory::Event event;
+        QVERIFY(events.databaseIO().getEvent(eventId.toInt(), event));
+        QCOMPARE(event.groupId(), conversation.id());
+        QCOMPARE(event.messageToken(), messages.sentTokens[0]);
+        QCOMPARE(event.freeText(), QStringLiteral("[file] note.txt"));
     }
 
     void filesSharedToAGroupGoToItsRoom()

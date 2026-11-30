@@ -27,6 +27,8 @@ public:
 
 Q_SIGNALS:
     void changed(const QString &displayName);
+    // Our account in Mission Control, by its object path.
+    void found(const QString &path);
 
 private Q_SLOTS:
     void onAccountPropertyChanged(const QVariantMap &properties);

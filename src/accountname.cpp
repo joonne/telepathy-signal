@@ -92,6 +92,7 @@ void AccountName::choose()
     m_bus.connect(AccountManager, *account, AccountInterface,
                   QStringLiteral("AccountPropertyChanged"), this,
                   SLOT(onAccountPropertyChanged(QVariantMap)));
+    Q_EMIT found(*account);
     Q_EMIT changed(m_displayNames.value(*account));
 }
 

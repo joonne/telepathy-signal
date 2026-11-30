@@ -111,11 +111,13 @@ QString sharedText(const QString &caption, const QList<SharedFile> &files)
     return lines.join(QLatin1Char('\n'));
 }
 
-Tp::MessagePartList sentParts(const QString &text, quint64 sentAt)
+Tp::MessagePartList sentParts(const QString &text, quint64 sentAt, std::optional<int> eventId)
 {
     Tp::MessagePart header;
     header[QStringLiteral("message-sent")] = QDBusVariant(qint64(sentAt / 1000));
     header[QStringLiteral("message-type")] = QDBusVariant(uint(Tp::ChannelTextMessageTypeNormal));
+    if (eventId)
+        header[QStringLiteral("x-commhistory-event-id")] = QDBusVariant(*eventId);
 
     Tp::MessagePart body;
     body[QStringLiteral("content-type")] = QDBusVariant(QStringLiteral("text/plain"));

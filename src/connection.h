@@ -72,6 +72,8 @@ private:
     Disappearing *m_disappearing = nullptr;
 
     const QString m_account;
+    // Our account in Mission Control, once found: the history's localUid.
+    QString m_accountPath;
     std::unique_ptr<Backend> m_backend;
     Handles m_handles;
     // Room handles for groups, keyed by their public identifier.

@@ -12,6 +12,7 @@
 #include "expirer.h"
 #include "groupsadaptor.h"
 #include "historyeraser.h"
+#include "historywriter.h"
 #include "sharedfiles.h"
 #include "messageparts.h"
 #include "textchannel.h"
@@ -103,6 +104,7 @@ SignalConnection::SignalConnection(const QDBusConnection &dbusConnection, const 
     // The account's name in Settings is our Signal profile name.
     auto accountName = new AccountName(dbusConnection, account, this);
     connect(accountName, &AccountName::changed, m_backend.get(), &Backend::setProfileName);
+    connect(accountName, &AccountName::found, this, [this](const QString &path) { m_accountPath = path; });
     // Disappearing messages: erased from the history at their deadline, and
     // from Presage's store once connected.
     m_expirer = new Expirer(
@@ -477,11 +479,20 @@ bool SignalConnection::shareFiles(const QString &chat, const QVariantMap &config
     if (group)
         m_groupSends.insert(sentAt, *group);
     m_backend->sendFiles(target, sentAt, files, caption);
+    // commhistoryd may not watch a channel opened for this yet: store the
+    // message ourselves, and name the event in the announcement.
+    SentMessage sent;
+    sent.account = m_accountPath;
+    sent.chat = target;
+    sent.text = sharedText(caption, files);
+    sent.sentAt = sentAt;
+    sent.token = messageToken(target, sentAt);
+    const std::optional<int> eventId =
+        m_accountPath.isEmpty() ? std::nullopt : HistoryWriter().storeSent(sent);
     TextChannel *channel = peer ? channelWith(m_handles.ensure(*peer))
                                 : roomWith(m_rooms.ensure(*group), selfHandle());
     if (channel)
-        channel->announceSent(sentParts(sharedText(caption, files), sentAt),
-                              messageToken(target, sentAt));
+        channel->announceSent(sentParts(sent.text, sentAt, eventId), sent.token);
     return true;
 }
 
