@@ -56,7 +56,7 @@ pub enum Membership {
     Member = 0,
     /// Invited by our account: we can accept.
     Invited = 1,
-    /// Invited by our phone number's identity, which Presage cannot accept.
+    /// Invited by our phone number's identity: we can accept as our account.
     InvitedByNumber = 2,
 }
 

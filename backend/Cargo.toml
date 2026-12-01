@@ -11,8 +11,8 @@ crate-type = ["staticlib", "rlib"]
 
 [dependencies]
 # Presage with our changes on branch sailfish (based on whisperfish/presage c16d00b).
-presage = { git = "https://github.com/joonne/presage", rev = "4ee5bfa49a9ae6a26536519a03f118d5d5535820" }
-presage-store-sqlite = { git = "https://github.com/joonne/presage", rev = "4ee5bfa49a9ae6a26536519a03f118d5d5535820" }
+presage = { git = "https://github.com/joonne/presage", rev = "5d19ecb4df04bcea4d996da81fbfacb22e6710ca" }
+presage-store-sqlite = { git = "https://github.com/joonne/presage", rev = "5d19ecb4df04bcea4d996da81fbfacb22e6710ca" }
 futures-util = "0.3"
 tokio = { version = "1", features = ["rt", "sync", "time"] }
 

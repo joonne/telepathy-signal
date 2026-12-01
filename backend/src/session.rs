@@ -126,7 +126,8 @@ pub trait Signal: Clone {
     async fn forget(&mut self, chat: Chat, sent_at: u64);
     /// Our account's and our phone number's service IDs.
     fn own_ids(&self) -> Ids;
-    async fn accept_invitation(&mut self, master_key: &[u8]) -> Result<(), Failure>;
+    /// Accepts the invitation sent to `invitee`, one of our own service IDs.
+    async fn accept_invitation(&mut self, master_key: &[u8], invitee: &str) -> Result<(), Failure>;
     /// Declines the invitation sent to `invitee`, one of our own service IDs.
     async fn decline_invitation(&mut self, master_key: &[u8], invitee: &str)
     -> Result<(), Failure>;
@@ -630,8 +631,8 @@ async fn list_groups(signal: impl Signal, events: Rc<impl Events>) {
     events.groups(&groups);
 }
 
-/// Accepts or declines the group's invitation, then reports the groups as
-/// they now are. Only an invitation to our account can be accepted.
+/// Accepts or declines the group's invitation, sent to our account or our
+/// number's identity, then reports the groups as they now are.
 async fn answer_invitation(
     mut signal: impl Signal,
     events: Rc<impl Events>,
@@ -642,13 +643,15 @@ async fn answer_invitation(
         && let Some(stored) = signal.group(&key).await
     {
         let ours = signal.own_ids();
-        let _ = match (membership(&stored, &ours), accept) {
-            (Some(Membership::Invited), true) => signal.accept_invitation(&key).await,
-            (Some(Membership::Invited), false) => signal.decline_invitation(&key, &ours.aci).await,
-            (Some(Membership::InvitedByNumber), false) => {
-                signal.decline_invitation(&key, &ours.pni).await
-            }
-            _ => Ok(()),
+        let invitee = match membership(&stored, &ours) {
+            Some(Membership::Invited) => Some(&ours.aci),
+            Some(Membership::InvitedByNumber) => Some(&ours.pni),
+            _ => None,
+        };
+        let _ = match (invitee, accept) {
+            (Some(invitee), true) => signal.accept_invitation(&key, invitee).await,
+            (Some(invitee), false) => signal.decline_invitation(&key, invitee).await,
+            (None, _) => Ok(()),
         };
     }
     list_groups(signal, events).await;

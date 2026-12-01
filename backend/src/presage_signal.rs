@@ -278,8 +278,10 @@ impl Signal for Manager<SqliteStore, Registered> {
         }
     }
 
-    async fn accept_invitation(&mut self, master_key: &[u8]) -> Result<(), Failure> {
-        self.accept_group_invitation(master_key)
+    async fn accept_invitation(&mut self, master_key: &[u8], invitee: &str) -> Result<(), Failure> {
+        let invitee =
+            ServiceId::parse_from_service_id_string(invitee).ok_or(Failure::Unreachable)?;
+        self.accept_group_invitation(master_key, invitee)
             .await
             .map_err(|error| connection_failure(&error))
     }

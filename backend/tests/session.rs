@@ -211,8 +211,9 @@ impl Events for Recorder {
     }
 }
 
-/// A group's master key, and the identity whose invitation was declined.
-type Declined = (Vec<u8>, String);
+/// A group's master key, and the invited identity whose invitation was
+/// answered.
+type Answer = (Vec<u8>, String);
 
 /// A message sent to the group with a master key, at a time.
 type GroupSend = (Vec<u8>, DataMessage, u64);
@@ -253,8 +254,8 @@ struct FakeSignal {
     /// The group's title after a rename.
     renamed: Option<String>,
     /// Invitations accepted, and declined with the invitee.
-    accepted: Rc<RefCell<Vec<Vec<u8>>>>,
-    declined: Rc<RefCell<Vec<Declined>>>,
+    accepted: Rc<RefCell<Vec<Answer>>>,
+    declined: Rc<RefCell<Vec<Answer>>>,
     /// Messages deleted from the store, by chat and timestamp.
     forgotten: Rc<RefCell<Vec<(Chat, u64)>>>,
 }
@@ -380,8 +381,10 @@ impl Signal for FakeSignal {
         self.forgotten.borrow_mut().push((chat, sent_at));
     }
 
-    async fn accept_invitation(&mut self, master_key: &[u8]) -> Result<(), Failure> {
-        self.accepted.borrow_mut().push(master_key.to_vec());
+    async fn accept_invitation(&mut self, master_key: &[u8], invitee: &str) -> Result<(), Failure> {
+        self.accepted
+            .borrow_mut()
+            .push((master_key.to_vec(), invitee.into()));
         Ok(())
     }
 
@@ -895,12 +898,15 @@ fn accepting_an_invitation_lists_the_groups_again() {
         ],
     );
 
-    assert_eq!(*signal.accepted.borrow(), vec![GROUP_KEY.to_vec()]);
+    assert_eq!(
+        *signal.accepted.borrow(),
+        vec![(GROUP_KEY.to_vec(), ME.to_string())]
+    );
     assert!(matches!(seen.last(), Some(Seen::Groups(_))));
 }
 
 // The invitation names our account or our number's identity, and only that
-// one can be declined.
+// one can be answered.
 #[test]
 fn declining_names_the_invited_identity() {
     let signal = FakeSignal {
@@ -924,7 +930,7 @@ fn declining_names_the_invited_identity() {
 }
 
 #[test]
-fn invitations_to_our_number_cannot_be_accepted() {
+fn accepting_names_the_invited_identity() {
     let signal = FakeSignal {
         group: Some(invited(OUR_PNI)),
         group_keys: vec![GROUP_KEY.to_vec()],
@@ -939,7 +945,10 @@ fn invitations_to_our_number_cannot_be_accepted() {
         ],
     );
 
-    assert!(signal.accepted.borrow().is_empty());
+    assert_eq!(
+        *signal.accepted.borrow(),
+        vec![(GROUP_KEY.to_vec(), OUR_PNI.to_string())]
+    );
 }
 
 fn forget(chat: &str, sent_at: u64) -> Command {
