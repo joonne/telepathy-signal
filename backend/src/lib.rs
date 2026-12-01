@@ -7,5 +7,6 @@ pub mod outgoing;
 pub mod presage_signal;
 pub mod quote;
 pub mod receipt;
+pub mod revision;
 pub mod session;
 pub mod timer;

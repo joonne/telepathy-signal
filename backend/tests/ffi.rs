@@ -30,6 +30,8 @@ enum Seen {
     Groups(Vec<(String, String, i32)>),
     Expiring(String, u64, u32),
     TimerChanged(String, Option<String>, u64, u32),
+    Edited(String, u64, String),
+    Deleted(String, u64),
 }
 
 type Log = Mutex<Vec<Seen>>;
@@ -145,6 +147,25 @@ extern "C" fn timer_changed(
     ));
 }
 
+extern "C" fn message_edited(
+    context: *mut c_void,
+    sender: *const c_char,
+    sent_at: u64,
+    text: *const c_char,
+) {
+    log(context)
+        .lock()
+        .unwrap()
+        .push(Seen::Edited(string(sender), sent_at, string(text)));
+}
+
+extern "C" fn message_deleted(context: *mut c_void, sender: *const c_char, sent_at: u64) {
+    log(context)
+        .lock()
+        .unwrap()
+        .push(Seen::Deleted(string(sender), sent_at));
+}
+
 fn callbacks(log: &'static Log) -> SignalBackendCallbacks {
     SignalBackendCallbacks {
         context: log as *const Log as *mut c_void,
@@ -159,6 +180,8 @@ fn callbacks(log: &'static Log) -> SignalBackendCallbacks {
         groups: Some(groups),
         expiring: Some(expiring),
         timer_changed: Some(timer_changed),
+        message_edited: Some(message_edited),
+        message_deleted: Some(message_deleted),
     }
 }
 
@@ -219,6 +242,14 @@ fn events_reach_the_c_callbacks() {
         sent_at: 14,
         timer: 0,
     });
+    events.edited(&Incoming {
+        sender: "peer".into(),
+        group: None,
+        sent_at: 15,
+        text: "fixed".into(),
+        expire_timer: 0,
+    });
+    events.deleted("peer", 16);
 
     assert_eq!(
         *log.lock().unwrap(),
@@ -238,6 +269,8 @@ fn events_reach_the_c_callbacks() {
             Seen::Groups(vec![("group".into(), "Book club".into(), 2)]),
             Seen::Expiring("peer".into(), 13, 3600),
             Seen::TimerChanged("peer".into(), Some("group".into()), 14, 0),
+            Seen::Edited("peer".into(), 15, "fixed".into()),
+            Seen::Deleted("peer".into(), 16),
         ]
     );
 }

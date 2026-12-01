@@ -30,3 +30,13 @@ std::optional<int> HistoryWriter::storeSent(const SentMessage &sent)
         return std::nullopt;
     return event.id();
 }
+
+bool HistoryWriter::replaceText(const QString &token, const QString &text)
+{
+    CommHistory::EventModel events;
+    CommHistory::Event event;
+    if (!events.databaseIO().getEventByMessageToken(token, event) || !event.isValid())
+        return false;
+    event.setFreeText(text);
+    return events.modifyEvent(event);
+}

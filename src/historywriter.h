@@ -22,4 +22,8 @@ public:
     // Stores a sent message in the chat's conversation. The event's ID, or
     // nothing when the history has no conversation with the chat.
     std::optional<int> storeSent(const SentMessage &sent);
+
+    // Gives the message with this token new text, as its sender edited it.
+    // False when the history has no such message.
+    bool replaceText(const QString &token, const QString &text);
 };

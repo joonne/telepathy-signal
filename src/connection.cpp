@@ -183,6 +183,15 @@ SignalConnection::SignalConnection(const QDBusConnection &dbusConnection, const 
     connect(m_backend.get(), &Backend::peersListed, this, &SignalConnection::onPeersListed);
     connect(m_backend.get(), &Backend::groupTitled, this, &SignalConnection::onGroupTitled);
     connect(m_backend.get(), &Backend::timerChanged, this, &SignalConnection::onTimerChanged);
+    // Messages has no edit or delete of its own: the history changes in place.
+    connect(m_backend.get(), &Backend::messageEdited, this,
+            [](const QString &sender, quint64 sentAt, const QString &text) {
+                HistoryWriter().replaceText(messageToken(sender, sentAt), text);
+            });
+    connect(m_backend.get(), &Backend::messageDeleted, this,
+            [](const QString &sender, quint64 sentAt) {
+                HistoryEraser().erase(messageToken(sender, sentAt));
+            });
     connect(m_backend.get(), &Backend::sentExpiring, this,
             [this](const QString &chat, quint64 sentAt, uint timer) {
                 Expiry expiry;

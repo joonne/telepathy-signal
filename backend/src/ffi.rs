@@ -32,6 +32,8 @@ pub struct SignalBackendCallbacks {
     pub groups: Option<extern "C" fn(*mut c_void, *const SignalGroup, usize)>,
     pub expiring: Option<extern "C" fn(*mut c_void, *const c_char, u64, u32)>,
     pub timer_changed: Option<extern "C" fn(*mut c_void, *const c_char, *const c_char, u64, u32)>,
+    pub message_edited: Option<extern "C" fn(*mut c_void, *const c_char, u64, *const c_char)>,
+    pub message_deleted: Option<extern "C" fn(*mut c_void, *const c_char, u64)>,
 }
 
 /// SignalFile in signal_backend.h.
@@ -168,6 +170,26 @@ impl Events for SignalBackendCallbacks {
                 change.sent_at,
                 change.timer,
             );
+        }
+    }
+
+    fn edited(&self, message: &Incoming) {
+        if let Some(message_edited) = self.message_edited {
+            let sender = c_string(&message.sender);
+            let text = c_string(&message.text);
+            message_edited(
+                self.context,
+                sender.as_ptr(),
+                message.sent_at,
+                text.as_ptr(),
+            );
+        }
+    }
+
+    fn deleted(&self, sender: &str, sent_at: u64) {
+        if let Some(message_deleted) = self.message_deleted {
+            let sender = c_string(sender);
+            message_deleted(self.context, sender.as_ptr(), sent_at);
         }
     }
 

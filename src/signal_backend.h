@@ -80,6 +80,10 @@ typedef struct {
     // with them, or of the group (its public identifier; NULL for a 1:1 chat).
     void (*timer_changed)(void *context, const char *sender, const char *group, uint64_t sent_at,
                           uint32_t timer);
+    // The sender edited their message sent at sent_at; it now reads text.
+    void (*message_edited)(void *context, const char *sender, uint64_t sent_at, const char *text);
+    // The sender deleted their message sent at sent_at for everyone.
+    void (*message_deleted)(void *context, const char *sender, uint64_t sent_at);
 } SignalBackendCallbacks;
 
 // account is the registered phone number in E.164 form.

@@ -31,6 +31,7 @@ use crate::incoming::{Incoming, compose, incoming};
 use crate::outgoing::{self, SendFailure};
 use crate::quote::{Quoted, author_name, quoted, quoted_text};
 use crate::receipt::{Kind, receipt};
+use crate::revision::{Edit, Revision, revision};
 use crate::timer::{TimerChange, timer_change};
 
 /// A conversation in Presage's store.
@@ -68,6 +69,11 @@ pub trait Events {
     fn groups(&self, groups: &[GroupInfo]);
     /// A peer set a chat's disappearing timer.
     fn timer_changed(&self, change: &TimerChange);
+    /// The sender edited their message sent at `message.sent_at`: it now
+    /// reads `message.text`.
+    fn edited(&self, message: &Incoming);
+    /// The sender deleted their message sent at `sent_at` for everyone.
+    fn deleted(&self, sender: &str, sent_at: u64);
     /// Our message sent at `sent_at` in the chat (a peer's ACI or a group's
     /// public identifier) disappears `timer` seconds after sending.
     fn expiring(&self, chat: &str, sent_at: u64, timer: u32);
@@ -401,6 +407,13 @@ async fn receive(
     let titles = Titles::default();
     loop {
         while let Some(content) = messages.next().await {
+            match revision(&content) {
+                Some(Revision::Edited(edit)) => {
+                    tokio::task::spawn_local(deliver_edit(signal.clone(), events.clone(), edit));
+                }
+                Some(Revision::Deleted { sender, sent_at }) => events.deleted(&sender, sent_at),
+                None => {}
+            }
             let message = incoming(&content);
             if let Some(message) = &message {
                 let (attached, body) = attachments(&content);
@@ -523,6 +536,15 @@ async fn deliver_composed(
         message.text = quoted_text(&author, &quote, &message.text);
     }
     events.message_received(&message);
+}
+
+/// Tells of the edit once the message it quotes, if any, is put above it.
+async fn deliver_edit(mut signal: impl Signal, events: Rc<impl Events>, mut edit: Edit) {
+    if let Some(quote) = edit.quote {
+        let author = quote_author(&mut signal, &quote.author).await;
+        edit.message.text = quoted_text(&author, &quote, &edit.message.text);
+    }
+    events.edited(&edit.message);
 }
 
 /// The quoted author's name: ours, or their profile's.

@@ -5,11 +5,12 @@ use chrono::{TimeZone, Utc};
 use futures_util::stream::{self, LocalBoxStream, StreamExt};
 use presage::libsignal_service::Profile;
 use presage::libsignal_service::content::{
-    AttachmentPointer, Content, ContentBody, DataMessage, GroupContextV2, Metadata, ReceiptMessage,
+    AttachmentPointer, Content, ContentBody, DataMessage, EditMessage, GroupContextV2, Metadata,
+    ReceiptMessage,
 };
 use presage::libsignal_service::prelude::Uuid;
 use presage::libsignal_service::profile_name::ProfileName;
-use presage::libsignal_service::proto::data_message::Quote;
+use presage::libsignal_service::proto::data_message::{Delete, Quote};
 use presage::libsignal_service::proto::receipt_message::Type;
 use presage::libsignal_service::protocol::{Aci, DeviceId, ServiceId};
 use presage::libsignal_service::sender::AttachmentSpec;
@@ -120,6 +121,8 @@ enum Seen {
     Groups(Vec<GroupInfo>),
     Expiring(String, u64, u32),
     TimerChanged(TimerChange),
+    Edited(String, u64, String),
+    Deleted(String, u64),
 }
 
 #[derive(Clone, Default)]
@@ -175,6 +178,18 @@ impl Events for Recorder {
     }
     fn timer_changed(&self, change: &TimerChange) {
         self.0.borrow_mut().push(Seen::TimerChanged(change.clone()));
+    }
+    fn edited(&self, message: &Incoming) {
+        self.0.borrow_mut().push(Seen::Edited(
+            message.sender.clone(),
+            message.sent_at,
+            message.text.clone(),
+        ));
+    }
+    fn deleted(&self, sender: &str, sent_at: u64) {
+        self.0
+            .borrow_mut()
+            .push(Seen::Deleted(sender.into(), sent_at));
     }
     fn expiring(&self, chat: &str, sent_at: u64, timer: u32) {
         self.0
@@ -1514,4 +1529,86 @@ fn a_reply_with_media_has_the_quote_first() {
         texts(&seen),
         vec!["> You wrote:\n> Coffee?\nKatso\n[image] saved in Pictures/Signal"]
     );
+}
+
+fn edit_from_peer(target: u64, message: DataMessage) -> Content {
+    from_peer(
+        1_700_000_000_009,
+        ContentBody::EditMessage(EditMessage {
+            target_sent_timestamp: Some(target),
+            data_message: Some(message),
+        }),
+    )
+}
+
+// The history keeps the original's place: the edit names it by its
+// timestamp, and carries only the new text.
+#[test]
+fn an_edit_reaches_telepathy_signal_as_the_originals_new_text() {
+    let signal = FakeSignal {
+        arriving: vec![edit_from_peer(
+            1_700_000_000_001,
+            DataMessage {
+                body: Some("See you at seven".into()),
+                timestamp: Some(1_700_000_000_009),
+                ..Default::default()
+            },
+        )],
+        ..Default::default()
+    };
+
+    let seen = session(FakeOpener::Opens(signal), vec![Command::Start]);
+
+    assert!(seen.contains(&Seen::Edited(
+        PEER.into(),
+        1_700_000_000_001,
+        "See you at seven".into()
+    )));
+    assert!(texts(&seen).is_empty());
+}
+
+#[test]
+fn an_edited_reply_keeps_its_quote() {
+    let signal = FakeSignal {
+        arriving: vec![edit_from_peer(
+            1_700_000_000_001,
+            DataMessage {
+                body: Some("Sure, at six".into()),
+                timestamp: Some(1_700_000_000_009),
+                quote: Some(quoting(ME, "Coffee?")),
+                ..Default::default()
+            },
+        )],
+        ..Default::default()
+    };
+
+    let seen = session(FakeOpener::Opens(signal), vec![Command::Start]);
+
+    assert!(seen.contains(&Seen::Edited(
+        PEER.into(),
+        1_700_000_000_001,
+        "> You wrote:\n> Coffee?\nSure, at six".into()
+    )));
+}
+
+#[test]
+fn a_delete_for_everyone_reaches_telepathy_signal() {
+    let signal = FakeSignal {
+        arriving: vec![from_peer(
+            1_700_000_000_009,
+            ContentBody::DataMessage(DataMessage {
+                delete: Some(Delete {
+                    target_sent_timestamp: Some(1_700_000_000_001),
+                }),
+                timestamp: Some(1_700_000_000_009),
+                ..Default::default()
+            }),
+        )],
+        ..Default::default()
+    };
+
+    let seen = session(FakeOpener::Opens(signal), vec![Command::Start]);
+
+    assert!(seen.contains(&Seen::Deleted(PEER.into(), 1_700_000_000_001)));
+    assert!(texts(&seen).is_empty());
 }

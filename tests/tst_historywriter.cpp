@@ -86,6 +86,36 @@ private Q_SLOTS:
 
         QVERIFY(!HistoryWriter().storeSent(sent).has_value());
     }
+
+    // An edit keeps the message's place in the conversation: only its text
+    // changes.
+    void replacesTheTextOfTheMessageWithTheToken()
+    {
+        const QString peer = QStringLiteral("3f6c8d9e-2a1b-4c5d-8e7f-9a0b1c2d3e4f");
+        QVERIFY(addConversation(peer) > 0);
+        SentMessage sent;
+        sent.account = Account;
+        sent.chat = peer;
+        sent.text = QStringLiteral("See you at six");
+        sent.sentAt = 1700000000123;
+        sent.token = peer + QStringLiteral("/1700000000123");
+        const std::optional<int> id = HistoryWriter().storeSent(sent);
+        QVERIFY(id.has_value());
+
+        QVERIFY(HistoryWriter().replaceText(sent.token, QStringLiteral("See you at seven")));
+
+        const CommHistory::Event event = storedEvent(*id);
+        QCOMPARE(event.freeText(), QStringLiteral("See you at seven"));
+        QCOMPARE(event.messageToken(), sent.token);
+        QCOMPARE(event.startTime().toMSecsSinceEpoch(), qint64(1700000000000));
+    }
+
+    // The user may have deleted it already.
+    void aMissingMessageHasNoTextToReplace()
+    {
+        QVERIFY(!HistoryWriter().replaceText(QStringLiteral("nobody/1700000000999"),
+                                             QStringLiteral("?")));
+    }
 };
 
 QTEST_GUILESS_MAIN(TestHistoryWriter)

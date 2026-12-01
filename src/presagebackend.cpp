@@ -168,11 +168,27 @@ void onTimerChanged(void *context, const char *sender, const char *group, uint64
     Q_EMIT backendFor(context)->timerChanged(change);
 }
 
+void onMessageEdited(void *context, const char *sender, uint64_t sentAt, const char *text)
+{
+    const std::optional<QString> aci = parseAci(QString::fromUtf8(sender));
+    if (!aci)
+        return;
+    Q_EMIT backendFor(context)->messageEdited(*aci, sentAt, QString::fromUtf8(text));
+}
+
+void onMessageDeleted(void *context, const char *sender, uint64_t sentAt)
+{
+    const std::optional<QString> aci = parseAci(QString::fromUtf8(sender));
+    if (!aci)
+        return;
+    Q_EMIT backendFor(context)->messageDeleted(*aci, sentAt);
+}
+
 SignalBackendCallbacks callbacksFor(PresageBackend *backend)
 {
-    return {backend,   onConnected, onFailed, onMessageReceived, onSendFailed,
-            onReceipt, onNamed,     onListed, onTitled,          onGroups,
-            onExpiring, onTimerChanged};
+    return {backend,    onConnected,    onFailed,        onMessageReceived, onSendFailed,
+            onReceipt,  onNamed,        onListed,        onTitled,          onGroups,
+            onExpiring, onTimerChanged, onMessageEdited, onMessageDeleted};
 }
 
 } // namespace

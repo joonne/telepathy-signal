@@ -1,7 +1,7 @@
 //! Replies: the message a Signal reply quotes, shown above the reply as
 //! tdlib-purple shows a Telegram reply, since Messages has no quote view.
 
-use presage::libsignal_service::content::{Content, ContentBody};
+use presage::libsignal_service::content::{Content, ContentBody, DataMessage};
 use presage::libsignal_service::prelude::Uuid;
 use presage::libsignal_service::proto::data_message::Quote;
 
@@ -23,6 +23,11 @@ pub fn quoted(content: &Content) -> Option<Quoted> {
     let ContentBody::DataMessage(message) = &content.body else {
         return None;
     };
+    quote_in(message)
+}
+
+/// The message this one quotes, as for `quoted`.
+pub fn quote_in(message: &DataMessage) -> Option<Quoted> {
     let quote = message.quote.as_ref()?;
     Some(Quoted {
         author: author(quote)?,

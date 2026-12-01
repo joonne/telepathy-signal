@@ -123,6 +123,10 @@ Q_SIGNALS:
     // identifier) disappears timer seconds after sending.
     void sentExpiring(const QString &chat, quint64 sentAt, uint timer);
     void timerChanged(const TimerChange &change);
+    // The sender (an ACI) edited their message sent at sentAt; it now reads text.
+    void messageEdited(const QString &sender, quint64 sentAt, const QString &text);
+    // The sender deleted their message sent at sentAt for everyone.
+    void messageDeleted(const QString &sender, quint64 sentAt);
 };
 
 Q_DECLARE_METATYPE(IncomingMessage)

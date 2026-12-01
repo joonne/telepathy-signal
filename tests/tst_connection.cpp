@@ -1150,6 +1150,62 @@ private Q_SLOTS:
         QCOMPARE(event.freeText(), QStringLiteral("[file] note.txt"));
     }
 
+    // A message from Alice in the history, as commhistoryd stores it; its ID.
+    int storeFromAlice(quint64 sentAt, const QString &text)
+    {
+        const QString ours = QStringLiteral("/org/freedesktop/Telepathy/Account/signal/signal/signal_21");
+        CommHistory::GroupModel groups;
+        CommHistory::Group conversation;
+        conversation.setLocalUid(ours);
+        conversation.setRecipients(CommHistory::RecipientList() << CommHistory::Recipient(ours, Alice));
+        conversation.setChatType(CommHistory::Group::ChatTypeP2P);
+        if (!groups.addGroup(conversation))
+            return -1;
+        CommHistory::EventModel events;
+        CommHistory::Event event;
+        event.setType(CommHistory::Event::IMEvent);
+        event.setDirection(CommHistory::Event::Inbound);
+        event.setLocalUid(ours);
+        event.setRecipients(CommHistory::Recipient(ours, Alice));
+        event.setGroupId(conversation.id());
+        event.setFreeText(text);
+        event.setMessageToken(Alice + QLatin1Char('/') + QString::number(sentAt));
+        event.setStartTime(QDateTime::currentDateTime());
+        event.setEndTime(QDateTime::currentDateTime());
+        return events.addEvent(event) ? event.id() : -1;
+    }
+
+    static CommHistory::Event storedEvent(int id)
+    {
+        CommHistory::EventModel events;
+        CommHistory::Event event;
+        events.databaseIO().getEvent(id, event);
+        return event;
+    }
+
+    // Messages shows the edit in the original's place.
+    void anEditReplacesTheTextInTheHistory()
+    {
+        const int id = storeFromAlice(1700000000301, QStringLiteral("See you at six"));
+        QVERIFY(id > 0);
+
+        Q_EMIT m_backend->messageEdited(Alice, 1700000000301, QStringLiteral("See you at seven"));
+
+        QTRY_COMPARE(storedEvent(id).freeText(), QStringLiteral("See you at seven"));
+    }
+
+    void aDeleteForEveryoneErasesTheMessageFromTheHistory()
+    {
+        const int id = storeFromAlice(1700000000302, QStringLiteral("Oops"));
+        const int kept = storeFromAlice(1700000000303, QStringLiteral("Hello"));
+        QVERIFY(id > 0 && kept > 0);
+
+        Q_EMIT m_backend->messageDeleted(Alice, 1700000000302);
+
+        QTRY_VERIFY(!storedEvent(id).isValid());
+        QVERIFY(storedEvent(kept).isValid());
+    }
+
     void filesSharedToAGroupGoToItsRoom()
     {
         connectAndGoOnline();

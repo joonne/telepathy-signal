@@ -247,6 +247,29 @@ private Q_SLOTS:
         QCOMPARE(change.timer, 3600u);
     }
 
+    void reportsEditsAndDeletes()
+    {
+        PresageBackend backend(QStringLiteral("+358401234567"));
+        QSignalSpy edited(&backend, &Backend::messageEdited);
+        QSignalSpy deleted(&backend, &Backend::messageDeleted);
+        const SignalBackendCallbacks callbacks = fake::current()->callbacks;
+
+        callbacks.message_edited(callbacks.context, "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a",
+                                 1700000000123, "Nähdään seitsemältä");
+        callbacks.message_edited(callbacks.context, "+358401234567", 1700000000124, "?");
+        callbacks.message_deleted(callbacks.context, "0B2F7A4E-5D1C-4C3E-9A8B-7F6E5D4C3B2A",
+                                  1700000000125);
+        callbacks.message_deleted(callbacks.context, "not an aci", 1700000000126);
+
+        QTRY_COMPARE(edited.count(), 1);
+        QCOMPARE(edited[0][0].toString(), QStringLiteral("0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a"));
+        QCOMPARE(edited[0][1].value<quint64>(), quint64(1700000000123));
+        QCOMPARE(edited[0][2].toString(), QStringLiteral("Nähdään seitsemältä"));
+        QTRY_COMPARE(deleted.count(), 1);
+        QCOMPARE(deleted[0][0].toString(), QStringLiteral("0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a"));
+        QCOMPARE(deleted[0][1].value<quint64>(), quint64(1700000000125));
+    }
+
     void forgetsThroughTheSignalBackend()
     {
         PresageBackend backend(QStringLiteral("+358401234567"));
