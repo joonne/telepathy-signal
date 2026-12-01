@@ -183,6 +183,7 @@ SignalConnection::SignalConnection(const QDBusConnection &dbusConnection, const 
     connect(m_backend.get(), &Backend::peersListed, this, &SignalConnection::onPeersListed);
     connect(m_backend.get(), &Backend::groupTitled, this, &SignalConnection::onGroupTitled);
     connect(m_backend.get(), &Backend::timerChanged, this, &SignalConnection::onTimerChanged);
+    connect(m_backend.get(), &Backend::reacted, this, &SignalConnection::onReacted);
     // Messages has no edit or delete of its own: the history changes in place.
     connect(m_backend.get(), &Backend::messageEdited, this,
             [](const QString &sender, quint64 sentAt, const QString &text) {
@@ -605,6 +606,36 @@ void SignalConnection::onTimerChanged(const TimerChange &change)
         return;
     channel->receive(noticeParts(messageToken(change.sender, change.sentAt), sender, change.sender,
                                  change.sentAt, timerText(change.timer),
+                                 QDateTime::currentDateTimeUtc()));
+    m_delivered.insert(key);
+}
+
+// Messages has no reaction view: a silent line from the reactor tells of
+// it. It quotes the start of the message reacted to, unless the chat's
+// messages disappear: the quote would outlive them.
+void SignalConnection::onReacted(const Reaction &reaction)
+{
+    const QPair<QString, quint64> key(reaction.sender, reaction.sentAt);
+    if (m_delivered.contains(key))
+        return;
+    const uint sender = m_handles.ensure(reaction.sender);
+    TextChannel *channel = reaction.group.isEmpty()
+        ? channelWith(sender)
+        : roomWith(m_rooms.ensure(reaction.group), sender);
+    if (!channel)
+        return;
+    QString quoted;
+    if (reaction.expireTimer == 0) {
+        for (const QString &token : reactionTargets(reaction)) {
+            if (const std::optional<QString> text = HistoryWriter().text(token)) {
+                quoted = snippet(*text);
+                break;
+            }
+        }
+    }
+    channel->receive(noticeParts(messageToken(reaction.sender, reaction.sentAt), sender,
+                                 reaction.sender, reaction.sentAt,
+                                 reactionText(reaction.emoji, quoted),
                                  QDateTime::currentDateTimeUtc()));
     m_delivered.insert(key);
 }

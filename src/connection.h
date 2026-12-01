@@ -42,6 +42,7 @@ private:
     Tp::ContactAttributesMap contactListAttributes(const QStringList &interfaces, bool hold,
                                                    Tp::DBusError *error);
     void onTimerChanged(const TimerChange &change);
+    void onReacted(const Reaction &reaction);
     void onPeerNamed(const QString &peer, const PeerName &name);
     void reportInRoom(const QString &group, quint64 sentAt, uint reporter,
                       const QString &reporterId, Tp::DeliveryStatus status);

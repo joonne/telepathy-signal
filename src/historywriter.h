@@ -26,4 +26,7 @@ public:
     // Gives the message with this token new text, as its sender edited it.
     // False when the history has no such message.
     bool replaceText(const QString &token, const QString &text);
+
+    // The text of the message with this token, if the history has it.
+    std::optional<QString> text(const QString &token);
 };

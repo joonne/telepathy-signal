@@ -10,7 +10,7 @@ use presage::libsignal_service::content::{
 };
 use presage::libsignal_service::prelude::Uuid;
 use presage::libsignal_service::profile_name::ProfileName;
-use presage::libsignal_service::proto::data_message::{Delete, Quote};
+use presage::libsignal_service::proto::data_message::{Delete, Quote, Reaction as ReactionProto};
 use presage::libsignal_service::proto::receipt_message::Type;
 use presage::libsignal_service::protocol::{Aci, DeviceId, ServiceId};
 use presage::libsignal_service::sender::AttachmentSpec;
@@ -19,6 +19,7 @@ use signal_backend::contact::Name;
 use signal_backend::group::{GroupInfo, Ids, Membership, StoredGroup, group_id};
 use signal_backend::incoming::Incoming;
 use signal_backend::outgoing::SendFailure;
+use signal_backend::reaction::Reaction;
 use signal_backend::receipt::Kind;
 use signal_backend::session::{Chat, Command, Events, Failure, Opener, Signal, backoff, run};
 use signal_backend::timer::TimerChange;
@@ -123,6 +124,7 @@ enum Seen {
     TimerChanged(TimerChange),
     Edited(String, u64, String),
     Deleted(String, u64),
+    Reacted(Reaction),
 }
 
 #[derive(Clone, Default)]
@@ -185,6 +187,17 @@ impl Events for Recorder {
             message.sent_at,
             message.text.clone(),
         ));
+    }
+    fn reacted(&self, reaction: &Reaction) {
+        self.0.borrow_mut().push(Seen::Reacted(Reaction {
+            sender: reaction.sender.clone(),
+            group: reaction.group.clone(),
+            sent_at: reaction.sent_at,
+            emoji: reaction.emoji.clone(),
+            target_author: reaction.target_author.clone(),
+            target_sent_at: reaction.target_sent_at,
+            expire_timer: reaction.expire_timer,
+        }));
     }
     fn deleted(&self, sender: &str, sent_at: u64) {
         self.0
@@ -1610,5 +1623,39 @@ fn a_delete_for_everyone_reaches_telepathy_signal() {
     let seen = session(FakeOpener::Opens(signal), vec![Command::Start]);
 
     assert!(seen.contains(&Seen::Deleted(PEER.into(), 1_700_000_000_001)));
+    assert!(texts(&seen).is_empty());
+}
+
+// Messages has no reaction view: telepathy-signal tells of it in a line.
+#[test]
+fn a_reaction_reaches_telepathy_signal() {
+    let signal = FakeSignal {
+        arriving: vec![from_peer(
+            1_700_000_000_010,
+            ContentBody::DataMessage(DataMessage {
+                reaction: Some(ReactionProto {
+                    emoji: Some("👍".into()),
+                    target_author_aci: Some(ME.into()),
+                    target_sent_timestamp: Some(1_700_000_000_001),
+                    ..Default::default()
+                }),
+                timestamp: Some(1_700_000_000_010),
+                ..Default::default()
+            }),
+        )],
+        ..Default::default()
+    };
+
+    let seen = session(FakeOpener::Opens(signal), vec![Command::Start]);
+
+    assert!(seen.contains(&Seen::Reacted(Reaction {
+        sender: PEER.into(),
+        group: None,
+        sent_at: 1_700_000_000_010,
+        emoji: "👍".into(),
+        target_author: ME.into(),
+        target_sent_at: 1_700_000_000_001,
+        expire_timer: 0,
+    })));
     assert!(texts(&seen).is_empty());
 }

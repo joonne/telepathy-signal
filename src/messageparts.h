@@ -37,6 +37,18 @@ Tp::MessagePartList noticeParts(const QString &token, uint senderHandle, const Q
 // file, such as "[image] view.png".
 QString sharedText(const QString &caption, const QList<SharedFile> &files);
 
+// The start of a message's text on one line, for a reaction's line: a
+// reply's quote of another message is left out, and a long text is cut.
+QString snippet(const QString &text);
+
+// The line that tells of a reaction, quoting the start of the message
+// reacted to when known.
+QString reactionText(const QString &emoji, const QString &snippet);
+
+// The tokens the history may keep the reacted message under, to try in
+// order: a peer's message is under its author, ours under the chat.
+QStringList reactionTargets(const Reaction &reaction);
+
 // A message we sent ourselves, as MessageSent announces it. With the event
 // that already holds it in the history, commhistoryd stores no second one.
 Tp::MessagePartList sentParts(const QString &text, quint64 sentAt, std::optional<int> eventId);

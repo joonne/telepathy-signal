@@ -270,6 +270,30 @@ private Q_SLOTS:
         QCOMPARE(deleted[0][1].value<quint64>(), quint64(1700000000125));
     }
 
+    void reportsReactions()
+    {
+        PresageBackend backend(QStringLiteral("+358401234567"));
+        QSignalSpy reacted(&backend, &Backend::reacted);
+        const SignalBackendCallbacks callbacks = fake::current()->callbacks;
+        const QByteArray group = QByteArray("0123456789abcdef").repeated(4);
+
+        callbacks.reacted(callbacks.context, "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a",
+                          group.constData(), 1700000000130, "👍",
+                          "5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9", 1700000000123, 3600);
+        callbacks.reacted(callbacks.context, "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a", nullptr,
+                          1700000000131, "❤️", "not an aci", 1700000000123, 0);
+
+        QTRY_COMPARE(reacted.count(), 1);
+        const Reaction reaction = reacted[0][0].value<Reaction>();
+        QCOMPARE(reaction.sender, QStringLiteral("0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a"));
+        QCOMPARE(reaction.group, QString::fromLatin1(group));
+        QCOMPARE(reaction.sentAt, quint64(1700000000130));
+        QCOMPARE(reaction.emoji, QStringLiteral("👍"));
+        QCOMPARE(reaction.targetAuthor, QStringLiteral("5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9"));
+        QCOMPARE(reaction.targetSentAt, quint64(1700000000123));
+        QCOMPARE(reaction.expireTimer, 3600u);
+    }
+
     void forgetsThroughTheSignalBackend()
     {
         PresageBackend backend(QStringLiteral("+358401234567"));

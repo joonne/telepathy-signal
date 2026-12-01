@@ -184,11 +184,32 @@ void onMessageDeleted(void *context, const char *sender, uint64_t sentAt)
     Q_EMIT backendFor(context)->messageDeleted(*aci, sentAt);
 }
 
+void onReacted(void *context, const char *sender, const char *group, uint64_t sentAt,
+               const char *emoji, const char *targetAuthor, uint64_t targetSentAt,
+               uint32_t expireTimer)
+{
+    const std::optional<QString> aci = parseAci(QString::fromUtf8(sender));
+    const std::optional<QString> author = parseAci(QString::fromUtf8(targetAuthor));
+    const std::optional<QString> groupId =
+        group ? parseGroupId(QString::fromUtf8(group)) : std::optional<QString>(QString());
+    if (!aci || !author || !groupId)
+        return;
+    Reaction reaction;
+    reaction.sender = *aci;
+    reaction.group = *groupId;
+    reaction.sentAt = sentAt;
+    reaction.emoji = QString::fromUtf8(emoji);
+    reaction.targetAuthor = *author;
+    reaction.targetSentAt = targetSentAt;
+    reaction.expireTimer = expireTimer;
+    Q_EMIT backendFor(context)->reacted(reaction);
+}
+
 SignalBackendCallbacks callbacksFor(PresageBackend *backend)
 {
     return {backend,    onConnected,    onFailed,        onMessageReceived, onSendFailed,
             onReceipt,  onNamed,        onListed,        onTitled,          onGroups,
-            onExpiring, onTimerChanged, onMessageEdited, onMessageDeleted};
+            onExpiring, onTimerChanged, onMessageEdited, onMessageDeleted,  onReacted};
 }
 
 } // namespace
@@ -200,6 +221,7 @@ PresageBackend::PresageBackend(const QString &account)
     qRegisterMetaType<IncomingMessage>();
     qRegisterMetaType<PeerName>();
     qRegisterMetaType<TimerChange>();
+    qRegisterMetaType<Reaction>();
     qRegisterMetaType<QList<GroupEntry>>();
     qRegisterMetaType<Backend::Failure>();
     qRegisterMetaType<Backend::SendFailure>();

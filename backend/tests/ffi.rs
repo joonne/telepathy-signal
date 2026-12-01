@@ -13,6 +13,7 @@ use signal_backend::group::{GroupInfo, Membership};
 use signal_backend::incoming::Incoming;
 use signal_backend::outgoing::SendFailure;
 use signal_backend::presage_signal::PresageOpener;
+use signal_backend::reaction::Reaction;
 use signal_backend::receipt::Kind;
 use signal_backend::session::{Events, Failure};
 use signal_backend::timer::TimerChange;
@@ -32,6 +33,7 @@ enum Seen {
     TimerChanged(String, Option<String>, u64, u32),
     Edited(String, u64, String),
     Deleted(String, u64),
+    Reacted(String, Option<String>, u64, String, String, u64, u32),
 }
 
 type Log = Mutex<Vec<Seen>>;
@@ -166,6 +168,28 @@ extern "C" fn message_deleted(context: *mut c_void, sender: *const c_char, sent_
         .push(Seen::Deleted(string(sender), sent_at));
 }
 
+#[allow(clippy::too_many_arguments)]
+extern "C" fn reacted(
+    context: *mut c_void,
+    sender: *const c_char,
+    group: *const c_char,
+    sent_at: u64,
+    emoji: *const c_char,
+    target_author: *const c_char,
+    target_sent_at: u64,
+    expire_timer: u32,
+) {
+    log(context).lock().unwrap().push(Seen::Reacted(
+        string(sender),
+        (!group.is_null()).then(|| string(group)),
+        sent_at,
+        string(emoji),
+        string(target_author),
+        target_sent_at,
+        expire_timer,
+    ));
+}
+
 fn callbacks(log: &'static Log) -> SignalBackendCallbacks {
     SignalBackendCallbacks {
         context: log as *const Log as *mut c_void,
@@ -182,6 +206,7 @@ fn callbacks(log: &'static Log) -> SignalBackendCallbacks {
         timer_changed: Some(timer_changed),
         message_edited: Some(message_edited),
         message_deleted: Some(message_deleted),
+        reacted: Some(reacted),
     }
 }
 
@@ -250,6 +275,15 @@ fn events_reach_the_c_callbacks() {
         expire_timer: 0,
     });
     events.deleted("peer", 16);
+    events.reacted(&Reaction {
+        sender: "peer".into(),
+        group: Some("group".into()),
+        sent_at: 17,
+        emoji: "👍".into(),
+        target_author: "me".into(),
+        target_sent_at: 7,
+        expire_timer: 60,
+    });
 
     assert_eq!(
         *log.lock().unwrap(),
@@ -271,6 +305,15 @@ fn events_reach_the_c_callbacks() {
             Seen::TimerChanged("peer".into(), Some("group".into()), 14, 0),
             Seen::Edited("peer".into(), 15, "fixed".into()),
             Seen::Deleted("peer".into(), 16),
+            Seen::Reacted(
+                "peer".into(),
+                Some("group".into()),
+                17,
+                "👍".into(),
+                "me".into(),
+                7,
+                60
+            ),
         ]
     );
 }

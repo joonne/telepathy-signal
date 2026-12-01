@@ -30,6 +30,7 @@ use crate::group::{
 use crate::incoming::{Incoming, compose, incoming};
 use crate::outgoing::{self, SendFailure};
 use crate::quote::{Quoted, author_name, quoted, quoted_text};
+use crate::reaction::{Reaction, reaction};
 use crate::receipt::{Kind, receipt};
 use crate::revision::{Edit, Revision, revision};
 use crate::timer::{TimerChange, timer_change};
@@ -74,6 +75,8 @@ pub trait Events {
     fn edited(&self, message: &Incoming);
     /// The sender deleted their message sent at `sent_at` for everyone.
     fn deleted(&self, sender: &str, sent_at: u64);
+    /// A peer reacted to a message.
+    fn reacted(&self, reaction: &Reaction);
     /// Our message sent at `sent_at` in the chat (a peer's ACI or a group's
     /// public identifier) disappears `timer` seconds after sending.
     fn expiring(&self, chat: &str, sent_at: u64, timer: u32);
@@ -413,6 +416,9 @@ async fn receive(
                 }
                 Some(Revision::Deleted { sender, sent_at }) => events.deleted(&sender, sent_at),
                 None => {}
+            }
+            if let Some(reaction) = reaction(&content) {
+                events.reacted(&reaction);
             }
             let message = incoming(&content);
             if let Some(message) = &message {

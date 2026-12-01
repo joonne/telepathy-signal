@@ -111,6 +111,32 @@ QString sharedText(const QString &caption, const QList<SharedFile> &files)
     return lines.join(QLatin1Char('\n'));
 }
 
+QString snippet(const QString &text)
+{
+    constexpr int Longest = 30;
+    QStringList lines = text.split(QLatin1Char('\n'));
+    while (!lines.isEmpty() && lines.first().startsWith(QLatin1String("> ")))
+        lines.removeFirst();
+    const QString line = lines.join(QLatin1Char(' ')).simplified();
+    return line.size() > Longest ? line.left(Longest) + QChar(0x2026) : line;
+}
+
+QString reactionText(const QString &emoji, const QString &snippet)
+{
+    if (snippet.isEmpty())
+        return QStringLiteral("Reacted %1").arg(emoji);
+    return QStringLiteral("Reacted %1 to \u201c%2\u201d").arg(emoji, snippet);
+}
+
+QStringList reactionTargets(const Reaction &reaction)
+{
+    const QString chat = reaction.group.isEmpty() ? reaction.sender : reaction.group;
+    QStringList tokens{messageToken(reaction.targetAuthor, reaction.targetSentAt)};
+    if (chat != reaction.targetAuthor)
+        tokens << messageToken(chat, reaction.targetSentAt);
+    return tokens;
+}
+
 Tp::MessagePartList sentParts(const QString &text, quint64 sentAt, std::optional<int> eventId)
 {
     Tp::MessagePart header;

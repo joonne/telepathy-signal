@@ -84,6 +84,12 @@ typedef struct {
     void (*message_edited)(void *context, const char *sender, uint64_t sent_at, const char *text);
     // The sender deleted their message sent at sent_at for everyone.
     void (*message_deleted)(void *context, const char *sender, uint64_t sent_at);
+    // The sender reacted with emoji to target_author's message sent at
+    // target_sent_at, in the group (NULL for a 1:1 chat) whose disappearing
+    // timer is expire_timer seconds (0 for none).
+    void (*reacted)(void *context, const char *sender, const char *group, uint64_t sent_at,
+                    const char *emoji, const char *target_author, uint64_t target_sent_at,
+                    uint32_t expire_timer);
 } SignalBackendCallbacks;
 
 // account is the registered phone number in E.164 form.

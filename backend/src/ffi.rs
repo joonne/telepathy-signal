@@ -11,6 +11,7 @@ use crate::group::GroupInfo;
 use crate::incoming::Incoming;
 use crate::outgoing::SendFailure;
 use crate::presage_signal::{PresageOpener, store_path};
+use crate::reaction::Reaction;
 use crate::receipt::Kind;
 use crate::session::{self, Command, Events, Failure, Opener};
 use crate::timer::TimerChange;
@@ -34,6 +35,18 @@ pub struct SignalBackendCallbacks {
     pub timer_changed: Option<extern "C" fn(*mut c_void, *const c_char, *const c_char, u64, u32)>,
     pub message_edited: Option<extern "C" fn(*mut c_void, *const c_char, u64, *const c_char)>,
     pub message_deleted: Option<extern "C" fn(*mut c_void, *const c_char, u64)>,
+    pub reacted: Option<
+        extern "C" fn(
+            *mut c_void,
+            *const c_char,
+            *const c_char,
+            u64,
+            *const c_char,
+            *const c_char,
+            u64,
+            u32,
+        ),
+    >,
 }
 
 /// SignalFile in signal_backend.h.
@@ -182,6 +195,27 @@ impl Events for SignalBackendCallbacks {
                 sender.as_ptr(),
                 message.sent_at,
                 text.as_ptr(),
+            );
+        }
+    }
+
+    fn reacted(&self, reaction: &Reaction) {
+        if let Some(reacted) = self.reacted {
+            let sender = c_string(&reaction.sender);
+            let group = reaction.group.as_deref().map(c_string);
+            let emoji = c_string(&reaction.emoji);
+            let target_author = c_string(&reaction.target_author);
+            reacted(
+                self.context,
+                sender.as_ptr(),
+                group
+                    .as_ref()
+                    .map_or(std::ptr::null(), |group| group.as_ptr()),
+                reaction.sent_at,
+                emoji.as_ptr(),
+                target_author.as_ptr(),
+                reaction.target_sent_at,
+                reaction.expire_timer,
             );
         }
     }

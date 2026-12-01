@@ -110,6 +110,23 @@ private Q_SLOTS:
         QCOMPARE(event.startTime().toMSecsSinceEpoch(), qint64(1700000000000));
     }
 
+    // A reaction's line quotes the message reacted to, as the history has it.
+    void readsTheTextOfTheMessageWithTheToken()
+    {
+        const QString peer = QStringLiteral("4a7d9e0f-3b2c-4d6e-9f8a-0b1c2d3e4f5a");
+        QVERIFY(addConversation(peer) > 0);
+        SentMessage sent;
+        sent.account = Account;
+        sent.chat = peer;
+        sent.text = QStringLiteral("Coffee?");
+        sent.sentAt = 1700000000200;
+        sent.token = peer + QStringLiteral("/1700000000200");
+        QVERIFY(HistoryWriter().storeSent(sent).has_value());
+
+        QCOMPARE(HistoryWriter().text(sent.token), std::optional<QString>(QStringLiteral("Coffee?")));
+        QCOMPARE(HistoryWriter().text(QStringLiteral("nobody/1")), std::optional<QString>());
+    }
+
     // The user may have deleted it already.
     void aMissingMessageHasNoTextToReplace()
     {

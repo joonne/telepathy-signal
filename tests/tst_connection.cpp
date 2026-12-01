@@ -1206,6 +1206,53 @@ private Q_SLOTS:
         QVERIFY(storedEvent(kept).isValid());
     }
 
+    // Messages has no reaction view: a silent line from the reactor tells
+    // of it, quoting the start of the message as the history has it.
+    void aReactionIsToldInTheChat()
+    {
+        QVERIFY(storeFromAlice(1700000000401, QStringLiteral("See you at six")) > 0);
+        connectAndGoOnline();
+        ChannelRecorder recorder;
+        QVERIFY(recordNewChannels(&recorder));
+        Reaction reaction;
+        reaction.sender = Alice;
+        reaction.sentAt = 1700000000402;
+        reaction.emoji = QStringLiteral("👍");
+        reaction.targetAuthor = Alice;
+        reaction.targetSentAt = 1700000000401;
+
+        Q_EMIT m_backend->reacted(reaction);
+
+        QTRY_COMPARE(recorder.channels.size(), 1);
+        const Tp::MessagePartListList chat = pendingMessages(recorder.channels[0]);
+        QCOMPARE(chat.size(), 1);
+        QCOMPARE(chat[0].value(0).value(QStringLiteral("silent")).variant(), QVariant(true));
+        QCOMPARE(chat[0].value(1).value(QStringLiteral("content")).variant(),
+                 QVariant(QStringLiteral("Reacted 👍 to “See you at six”")));
+    }
+
+    // Quoting would keep a disappearing message's text past its timer.
+    void aReactionInADisappearingChatQuotesNothing()
+    {
+        QVERIFY(storeFromAlice(1700000000403, QStringLiteral("Gone soon")) > 0);
+        connectAndGoOnline();
+        ChannelRecorder recorder;
+        QVERIFY(recordNewChannels(&recorder));
+        Reaction reaction;
+        reaction.sender = Alice;
+        reaction.sentAt = 1700000000404;
+        reaction.emoji = QStringLiteral("❤️");
+        reaction.targetAuthor = Alice;
+        reaction.targetSentAt = 1700000000403;
+        reaction.expireTimer = 3600;
+
+        Q_EMIT m_backend->reacted(reaction);
+
+        QTRY_COMPARE(recorder.channels.size(), 1);
+        QCOMPARE(pendingMessages(recorder.channels[0])[0].value(1).value(QStringLiteral("content")).variant(),
+                 QVariant(QStringLiteral("Reacted ❤️")));
+    }
+
     void filesSharedToAGroupGoToItsRoom()
     {
         connectAndGoOnline();

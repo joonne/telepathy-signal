@@ -36,7 +36,15 @@ pub fn quote_in(message: &DataMessage) -> Option<Quoted> {
 }
 
 fn author(quote: &Quote) -> Option<String> {
-    match (&quote.author_aci, &quote.author_aci_binary) {
+    aci_of(
+        quote.author_aci.as_deref(),
+        quote.author_aci_binary.as_deref(),
+    )
+}
+
+/// An ACI given as text or, by newer clients, as 16 bytes.
+pub fn aci_of(text: Option<&str>, bytes: Option<&[u8]>) -> Option<String> {
+    match (text, bytes) {
         (Some(aci), _) => Uuid::parse_str(aci).ok(),
         (None, Some(bytes)) => Uuid::from_slice(bytes).ok(),
         (None, None) => None,

@@ -135,6 +135,43 @@ private Q_SLOTS:
 
         QVERIFY(!parts[0].contains(QStringLiteral("x-commhistory-event-id")));
     }
+
+    // A reaction's line quotes the start of the message, on one line, and
+    // never a reply's quote of another message.
+    void aSnippetIsTheStartOfTheMessageOnOneLine()
+    {
+        QCOMPARE(snippet(QStringLiteral("See you\nat six")), QStringLiteral("See you at six"));
+        QCOMPARE(snippet(QStringLiteral("> Ada wrote:\n> Coffee?\nSure, at six")),
+                 QStringLiteral("Sure, at six"));
+        QCOMPARE(snippet(QStringLiteral("A message long enough to be cut somewhere")),
+                 QStringLiteral("A message long enough to be cu…"));
+        QCOMPARE(snippet(QStringLiteral("  ")), QString());
+    }
+
+    void aReactionsLineNamesTheEmojiAndTheMessage()
+    {
+        QCOMPARE(reactionText(QStringLiteral("👍"), QStringLiteral("See you at six")),
+                 QStringLiteral("Reacted 👍 to “See you at six”"));
+        QCOMPARE(reactionText(QStringLiteral("👍"), QString()), QStringLiteral("Reacted 👍"));
+    }
+
+    // The history keeps a peer's message under its author, and ours under
+    // the chat we sent it to.
+    void aReactionsTargetIsLookedUpAsTheirsThenOurs()
+    {
+        Reaction toOurs;
+        toOurs.sender = QStringLiteral("peer");
+        toOurs.targetAuthor = QStringLiteral("me");
+        toOurs.targetSentAt = 7;
+        Reaction inGroup = toOurs;
+        inGroup.group = QStringLiteral("group");
+        Reaction toTheirOwn = toOurs;
+        toTheirOwn.targetAuthor = QStringLiteral("peer");
+
+        QCOMPARE(reactionTargets(toOurs), (QStringList{QStringLiteral("me/7"), QStringLiteral("peer/7")}));
+        QCOMPARE(reactionTargets(inGroup), (QStringList{QStringLiteral("me/7"), QStringLiteral("group/7")}));
+        QCOMPARE(reactionTargets(toTheirOwn), QStringList{QStringLiteral("peer/7")});
+    }
 };
 
 QTEST_GUILESS_MAIN(TestMessageParts)

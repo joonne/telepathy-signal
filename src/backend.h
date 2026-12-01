@@ -47,6 +47,18 @@ struct TimerChange
     uint timer = 0; // seconds; 0 is off
 };
 
+// A peer reacted to a message.
+struct Reaction
+{
+    QString sender; // the reactor's ACI
+    QString group; // the group's public identifier; empty for a 1:1 chat
+    quint64 sentAt = 0;
+    QString emoji;
+    QString targetAuthor; // the reacted message's author's ACI
+    quint64 targetSentAt = 0;
+    uint expireTimer = 0; // the chat's disappearing timer in seconds; 0 for none
+};
+
 // A stored Signal group, as the account page lists it.
 struct GroupEntry
 {
@@ -127,12 +139,14 @@ Q_SIGNALS:
     void messageEdited(const QString &sender, quint64 sentAt, const QString &text);
     // The sender deleted their message sent at sentAt for everyone.
     void messageDeleted(const QString &sender, quint64 sentAt);
+    void reacted(const Reaction &reaction);
 };
 
 Q_DECLARE_METATYPE(IncomingMessage)
 Q_DECLARE_METATYPE(PeerName)
 Q_DECLARE_METATYPE(GroupEntry)
 Q_DECLARE_METATYPE(TimerChange)
+Q_DECLARE_METATYPE(Reaction)
 Q_DECLARE_METATYPE(QList<GroupEntry>)
 Q_DECLARE_METATYPE(Backend::Failure)
 Q_DECLARE_METATYPE(Backend::SendFailure)
