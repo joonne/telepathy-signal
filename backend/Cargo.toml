@@ -10,8 +10,9 @@ publish = false
 crate-type = ["staticlib", "rlib"]
 
 [dependencies]
-presage = { git = "https://github.com/whisperfish/presage", rev = "c16d00bba8679aa2f1f694b6496fd5e897b44991" }
-presage-store-sqlite = { git = "https://github.com/whisperfish/presage", rev = "c16d00bba8679aa2f1f694b6496fd5e897b44991" }
+# Presage with our changes on branch sailfish (based on whisperfish/presage c16d00b).
+presage = { git = "https://github.com/joonne/presage", rev = "4ee5bfa49a9ae6a26536519a03f118d5d5535820" }
+presage-store-sqlite = { git = "https://github.com/joonne/presage", rev = "4ee5bfa49a9ae6a26536519a03f118d5d5535820" }
 futures-util = "0.3"
 tokio = { version = "1", features = ["rt", "sync", "time"] }
 
@@ -32,8 +33,3 @@ opt-level = 3
 [profile.release]
 incremental = true
 codegen-units = 16
-
-# Presage with local changes (third_party/presage/UPSTREAM).
-[patch."https://github.com/whisperfish/presage"]
-presage = { path = "third_party/presage/presage" }
-presage-store-sqlite = { path = "third_party/presage/presage-store-sqlite" }
