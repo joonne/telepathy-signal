@@ -1,0 +1,80 @@
+//! Replies: the message a Signal reply quotes, shown above the reply as
+//! tdlib-purple shows a Telegram reply, since Messages has no quote view.
+
+use presage::libsignal_service::content::{Content, ContentBody};
+use presage::libsignal_service::prelude::Uuid;
+use presage::libsignal_service::proto::data_message::Quote;
+
+use crate::attachment::{kind_of, placeholder};
+use crate::contact::Name;
+
+/// The message a reply quotes.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Quoted {
+    /// The author's ACI.
+    pub author: String,
+    /// The quoted text on one line, or its media when it had no text.
+    pub summary: String,
+}
+
+/// The message the content's reply quotes; None for no reply, or a quote
+/// without an author.
+pub fn quoted(content: &Content) -> Option<Quoted> {
+    let ContentBody::DataMessage(message) = &content.body else {
+        return None;
+    };
+    let quote = message.quote.as_ref()?;
+    Some(Quoted {
+        author: author(quote)?,
+        summary: summary(quote),
+    })
+}
+
+fn author(quote: &Quote) -> Option<String> {
+    match (&quote.author_aci, &quote.author_aci_binary) {
+        (Some(aci), _) => Uuid::parse_str(aci).ok(),
+        (None, Some(bytes)) => Uuid::from_slice(bytes).ok(),
+        (None, None) => None,
+    }
+    .map(|uuid| uuid.to_string())
+}
+
+fn summary(quote: &Quote) -> String {
+    let text = quote
+        .text
+        .as_deref()
+        .map(|text| text.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|text| !text.is_empty());
+    text.unwrap_or_else(|| {
+        quote
+            .attachments
+            .iter()
+            .map(|attachment| placeholder(kind_of(attachment.content_type())))
+            .collect::<Vec<_>>()
+            .join(" ")
+    })
+}
+
+/// Who the quote is by: "You" for our own message, else the author's profile
+/// name, or "Someone" without one.
+pub fn author_name(author: &str, own_aci: &str, name: Option<&Name>) -> String {
+    if author == own_aci {
+        return "You".to_owned();
+    }
+    match name {
+        Some(Name {
+            given,
+            family: Some(family),
+        }) => format!("{given} {family}"),
+        Some(Name {
+            given,
+            family: None,
+        }) => given.clone(),
+        None => "Someone".to_owned(),
+    }
+}
+
+/// The reply's text, below the quote.
+pub fn quoted_text(author_name: &str, quoted: &Quoted, text: &str) -> String {
+    format!("> {author_name} wrote:\n> {}\n{text}", quoted.summary)
+}

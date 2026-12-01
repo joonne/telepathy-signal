@@ -9,6 +9,7 @@ use presage::libsignal_service::content::{
 };
 use presage::libsignal_service::prelude::Uuid;
 use presage::libsignal_service::profile_name::ProfileName;
+use presage::libsignal_service::proto::data_message::Quote;
 use presage::libsignal_service::proto::receipt_message::Type;
 use presage::libsignal_service::protocol::{Aci, DeviceId, ServiceId};
 use presage::libsignal_service::sender::AttachmentSpec;
@@ -1436,4 +1437,81 @@ fn reopening_backs_off_up_to_a_minute() {
     assert_eq!(backoff(3), Duration::from_secs(4));
     assert_eq!(backoff(7), Duration::from_secs(60));
     assert_eq!(backoff(100), Duration::from_secs(60));
+}
+
+fn quoting(author: &str, text: &str) -> Quote {
+    Quote {
+        id: Some(1_699_999_999_000),
+        author_aci: Some(author.into()),
+        text: Some(text.into()),
+        ..Default::default()
+    }
+}
+
+/// PEER's reply, quoting `quote`.
+fn reply_from_peer(text: &str, quote: Quote) -> Content {
+    from_peer(
+        1_700_000_000_008,
+        ContentBody::DataMessage(DataMessage {
+            body: Some(text.into()),
+            timestamp: Some(1_700_000_000_008),
+            quote: Some(quote),
+            ..Default::default()
+        }),
+    )
+}
+
+// Messages has no quote view: the quote goes above the reply, as for Telegram.
+#[test]
+fn a_reply_shows_what_it_quotes() {
+    let signal = FakeSignal {
+        arriving: vec![reply_from_peer("Sure", quoting(PEER, "See you\nat six"))],
+        profile: Some(Rc::new(ada())),
+        ..Default::default()
+    };
+
+    let seen = session(FakeOpener::Opens(signal), vec![Command::Start]);
+
+    assert_eq!(
+        texts(&seen),
+        vec!["> Ada Lovelace wrote:\n> See you at six\nSure"]
+    );
+}
+
+#[test]
+fn a_reply_to_our_message_quotes_us() {
+    let signal = FakeSignal {
+        arriving: vec![reply_from_peer("Sure", quoting(ME, "Coffee?"))],
+        profile: Some(Rc::new(ada())),
+        ..Default::default()
+    };
+
+    let seen = session(FakeOpener::Opens(signal), vec![Command::Start]);
+
+    assert_eq!(texts(&seen), vec!["> You wrote:\n> Coffee?\nSure"]);
+}
+
+#[test]
+fn a_reply_with_media_has_the_quote_first() {
+    let home = tempfile::tempdir().unwrap();
+    let mut reply = image_from_peer(Some("Katso"), 3, None);
+    if let ContentBody::DataMessage(message) = &mut reply.body {
+        message.quote = Some(quoting(ME, "Coffee?"));
+    }
+    let signal = FakeSignal {
+        arriving: vec![reply],
+        attachment: Some(b"jpg".to_vec()),
+        ..Default::default()
+    };
+
+    let seen = session_saving_to(
+        FakeOpener::Opens(signal),
+        vec![Command::Start],
+        Some(home.path().into()),
+    );
+
+    assert_eq!(
+        texts(&seen),
+        vec!["> You wrote:\n> Coffee?\nKatso\n[image] saved in Pictures/Signal"]
+    );
 }

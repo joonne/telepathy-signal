@@ -15,7 +15,11 @@ pub fn kind(attachment: &AttachmentPointer) -> Kind {
     if attachment.flags() & Flags::VoiceMessage as u32 != 0 {
         return Kind::VoiceMessage;
     }
-    let content_type = attachment.content_type();
+    kind_of(attachment.content_type())
+}
+
+/// The kind of a content type; anything unknown is a file.
+pub fn kind_of(content_type: &str) -> Kind {
     if content_type.starts_with("image/") {
         Kind::Image
     } else if content_type.starts_with("video/") {
