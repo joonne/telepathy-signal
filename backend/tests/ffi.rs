@@ -6,8 +6,9 @@ use signal_backend::ffi::{
     SignalBackend, SignalBackendCallbacks, SignalFile, SignalGroup,
     signal_backend_accept_invitation, signal_backend_acknowledge,
     signal_backend_decline_invitation, signal_backend_forget, signal_backend_free,
-    signal_backend_list_groups, signal_backend_send, signal_backend_send_files,
-    signal_backend_send_to_group, signal_backend_set_profile_name, signal_backend_start,
+    signal_backend_list_groups, signal_backend_mark_read, signal_backend_send,
+    signal_backend_send_files, signal_backend_send_to_group, signal_backend_set_profile_name,
+    signal_backend_start,
 };
 use signal_backend::group::{GroupInfo, Membership};
 use signal_backend::incoming::Incoming;
@@ -359,6 +360,7 @@ fn a_backend_without_a_store_reports_not_registered_before_free_returns() {
         signal_backend_send_to_group(backend, c"group".as_ptr(), 11, c"hi all".as_ptr());
         // Offline: the receipt is dropped without an event.
         signal_backend_acknowledge(backend, c"peer".as_ptr(), 10);
+        signal_backend_mark_read(backend, c"peer".as_ptr(), 10);
         // Offline: kept for the next connection, without an event.
         signal_backend_set_profile_name(backend, c"Ada Lovelace".as_ptr());
         // Offline: nothing to list or answer, and no event.

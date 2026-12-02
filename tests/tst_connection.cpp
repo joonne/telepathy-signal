@@ -35,6 +35,10 @@ public:
     void start() override { ++starts; }
     void stop() override { ++stops; }
     void send(const OutgoingMessage &message) override { sent << message; }
+    void markRead(const QString &sender, quint64 sentAt) override
+    {
+        markedRead << qMakePair(sender, sentAt);
+    }
     void acknowledge(const QString &sender, quint64 sentAt) override
     {
         acknowledged << qMakePair(sender, sentAt);
@@ -57,6 +61,7 @@ public:
     int stops = 0;
     QList<OutgoingMessage> sent;
     QList<QPair<QString, quint64>> acknowledged;
+    QList<QPair<QString, quint64>> markedRead;
     QStringList profileNames;
     int groupLists = 0;
     QList<QPair<QString, quint64>> forgotten;

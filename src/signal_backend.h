@@ -109,6 +109,9 @@ void signal_backend_send_files(SignalBackend *backend, const char *chat, uint64_
 void signal_backend_send_to_group(SignalBackend *backend, const char *group, uint64_t sent_at,
                                   const char *text);
 void signal_backend_acknowledge(SignalBackend *backend, const char *sender, uint64_t sent_at);
+
+// Tells the sender that the user read its message sent at sent_at.
+void signal_backend_mark_read(SignalBackend *backend, const char *sender, uint64_t sent_at);
 // Our profile name from the account's display name; ignored when it is the
 // account's number. Uploaded once connected, if Signal has another name.
 void signal_backend_set_profile_name(SignalBackend *backend, const char *display_name);

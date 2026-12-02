@@ -52,6 +52,17 @@ private Q_SLOTS:
         QCOMPARE(QString::fromStdString(sent.text), QStringLiteral("Hyvää päivää"));
     }
 
+    void marksReadThroughTheSignalBackend()
+    {
+        PresageBackend backend(QStringLiteral("+358401234567"));
+
+        backend.markRead(QStringLiteral("0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a"), 1700000000123);
+
+        QCOMPARE(fake::current()->markedRead.size(), size_t(1));
+        QCOMPARE(fake::current()->markedRead.front().second, uint64_t(1700000000123));
+        QVERIFY(fake::current()->acknowledged.empty());
+    }
+
     void acknowledgesThroughTheSignalBackend()
     {
         PresageBackend backend(QStringLiteral("+358401234567"));

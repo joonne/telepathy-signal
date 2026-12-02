@@ -16,6 +16,7 @@ public:
     void stop() override;
     void send(const OutgoingMessage &message) override;
     void acknowledge(const QString &sender, quint64 sentAt) override;
+    void markRead(const QString &sender, quint64 sentAt) override;
     void setProfileName(const QString &displayName) override;
     void listGroups() override;
     void forget(const QString &chat, quint64 sentAt) override;

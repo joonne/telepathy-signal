@@ -233,6 +233,7 @@ struct FakeSignal {
     closed: Rc<Cell<bool>>,
     sent: Rc<RefCell<Vec<(ServiceId, DataMessage, u64)>>>,
     acknowledged: Rc<RefCell<Vec<(ServiceId, u64)>>>,
+    read: Rc<RefCell<Vec<(ServiceId, u64)>>>,
     /// Every peer's profile.
     profile: Option<Rc<Profile>>,
     /// The peers in the store.
@@ -300,6 +301,11 @@ impl Signal for FakeSignal {
             return Err(failure);
         }
         self.sent.borrow_mut().push((peer, message, sent_at));
+        Ok(())
+    }
+
+    async fn mark_read(&mut self, peer: ServiceId, sent_at: u64) -> Result<(), SendFailure> {
+        self.read.borrow_mut().push((peer, sent_at));
         Ok(())
     }
 
@@ -1450,6 +1456,26 @@ fn acknowledged_messages_get_a_delivery_receipt() {
         *signal.acknowledged.borrow(),
         vec![(aci(PEER), 1_700_000_000_001)]
     );
+}
+
+// Read in Messages: the sender sees it read.
+#[test]
+fn messages_read_get_a_read_receipt() {
+    let signal = FakeSignal::default();
+
+    session(
+        FakeOpener::Opens(signal.clone()),
+        vec![
+            Command::Start,
+            Command::MarkRead {
+                sender: PEER.into(),
+                sent_at: 1_700_000_000_001,
+            },
+        ],
+    );
+
+    assert_eq!(*signal.read.borrow(), vec![(aci(PEER), 1_700_000_000_001)]);
+    assert!(signal.acknowledged.borrow().is_empty());
 }
 
 #[test]

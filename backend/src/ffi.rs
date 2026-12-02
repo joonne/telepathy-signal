@@ -366,6 +366,23 @@ pub unsafe extern "C" fn signal_backend_acknowledge(
     });
 }
 
+/// Tells `sender` that the user read its message sent at `sent_at`.
+///
+/// # Safety
+/// `backend` comes from signal_backend_new() and is not freed; `sender` is a
+/// NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn signal_backend_mark_read(
+    backend: *mut SignalBackend,
+    sender: *const c_char,
+    sent_at: u64,
+) {
+    unsafe { &*backend }.command(Command::MarkRead {
+        sender: rust_string(sender),
+        sent_at,
+    });
+}
+
 /// Sets our profile name from the account's display name; a display name
 /// that is the account's number is ignored.
 ///

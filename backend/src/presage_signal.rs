@@ -110,6 +110,27 @@ impl Opener for PresageOpener {
     }
 }
 
+/// Sends the peer a receipt of this kind for its message sent at `sent_at`.
+async fn send_receipt(
+    manager: &mut Manager<SqliteStore, Registered>,
+    kind: Type,
+    peer: ServiceId,
+    sent_at: u64,
+) -> Result<(), SendFailure> {
+    let receipt = ReceiptMessage {
+        r#type: Some(kind.into()),
+        timestamp: vec![sent_at],
+    };
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_millis() as u64);
+    manager
+        .send_message(peer, receipt, now)
+        .await
+        .map(drop)
+        .map_err(|error| send_failure(&error))
+}
+
 impl Signal for Manager<SqliteStore, Registered> {
     async fn messages(&mut self) -> Result<LocalBoxStream<'static, Content>, Failure> {
         let received = self
@@ -147,17 +168,11 @@ impl Signal for Manager<SqliteStore, Registered> {
     }
 
     async fn acknowledge(&mut self, peer: ServiceId, sent_at: u64) -> Result<(), SendFailure> {
-        let receipt = ReceiptMessage {
-            r#type: Some(Type::Delivery.into()),
-            timestamp: vec![sent_at],
-        };
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |since| since.as_millis() as u64);
-        self.send_message(peer, receipt, now)
-            .await
-            .map(drop)
-            .map_err(|error| send_failure(&error))
+        send_receipt(self, Type::Delivery, peer, sent_at).await
+    }
+
+    async fn mark_read(&mut self, peer: ServiceId, sent_at: u64) -> Result<(), SendFailure> {
+        send_receipt(self, Type::Read, peer, sent_at).await
     }
 
     async fn profile(&mut self, peer: &ServiceId) -> Option<Profile> {

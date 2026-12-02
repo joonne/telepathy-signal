@@ -243,6 +243,11 @@ void PresageBackend::stop()
     signal_backend_stop(m_backend);
 }
 
+void PresageBackend::markRead(const QString &sender, quint64 sentAt)
+{
+    signal_backend_mark_read(m_backend, sender.toUtf8().constData(), sentAt);
+}
+
 void PresageBackend::acknowledge(const QString &sender, quint64 sentAt)
 {
     signal_backend_acknowledge(m_backend, sender.toUtf8().constData(), sentAt);

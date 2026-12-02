@@ -125,8 +125,15 @@ SignalConnection::SignalConnection(const QDBusConnection &dbusConnection, const 
         [this](const Expiry &expiry) { m_expirer->add(expiry); },
         unreadPath(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation), account),
         &QDateTime::currentMSecsSinceEpoch, this);
+    // Read receipts go when Messages marks the messages read, likewise.
+    m_readReceipts = std::make_unique<ReadReceipts>(
+        &isReadInHistory,
+        [this](const QString &sender, quint64 sentAt) { m_backend->markRead(sender, sentAt); });
     auto updates = new CommHistory::UpdatesListener(this);
-    const auto check = [this] { m_disappearing->check(); };
+    const auto check = [this] {
+        m_disappearing->check();
+        m_readReceipts->check();
+    };
     connect(updates, &CommHistory::UpdatesListener::eventsAdded, this, check);
     connect(updates, &CommHistory::UpdatesListener::eventsUpdated, this, check);
     connect(updates, &CommHistory::UpdatesListener::groupsUpdated, this, check);
@@ -347,6 +354,7 @@ void SignalConnection::onMessageReceived(const IncomingMessage &message)
     channel->receive(incomingParts(message, sender, QDateTime::currentDateTimeUtc()));
     m_delivered.insert(key);
     m_unacknowledged.insert(messageToken(message.sender, message.sentAt), key);
+    m_readReceipts->received(messageToken(message.sender, message.sentAt), message.sender, message.sentAt);
     if (message.expireTimer > 0) {
         Unread unread;
         unread.token = messageToken(message.sender, message.sentAt);

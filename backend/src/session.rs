@@ -95,6 +95,8 @@ pub trait Signal: Clone {
     ) -> Result<(), SendFailure>;
     /// Tells the peer its message sent at `sent_at` was delivered.
     async fn acknowledge(&mut self, peer: ServiceId, sent_at: u64) -> Result<(), SendFailure>;
+    /// Tells the peer we read their message sent at `sent_at`.
+    async fn mark_read(&mut self, peer: ServiceId, sent_at: u64) -> Result<(), SendFailure>;
     /// The peer's profile, if their profile key is known.
     async fn profile(&mut self, peer: &ServiceId) -> Option<Profile>;
     /// Our own profile key.
@@ -151,6 +153,11 @@ pub enum Command {
     },
     /// The peer's message sent at `sent_at` is in the history.
     Acknowledge {
+        sender: String,
+        sent_at: u64,
+    },
+    /// The user read the peer's message sent at `sent_at`.
+    MarkRead {
         sender: String,
         sent_at: u64,
     },
@@ -325,6 +332,14 @@ pub async fn run(
                     let mut signal = connection.signal.clone();
                     tokio::task::spawn_local(async move {
                         let _ = signal.acknowledge(peer, sent_at).await;
+                    });
+                }
+            }
+            Command::MarkRead { sender, sent_at } => {
+                if let (Some(connection), Ok(peer)) = (&connection, outgoing::recipient(&sender)) {
+                    let mut signal = connection.signal.clone();
+                    tokio::task::spawn_local(async move {
+                        let _ = signal.mark_read(peer, sent_at).await;
                     });
                 }
             }

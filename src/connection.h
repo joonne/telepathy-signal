@@ -8,6 +8,7 @@
 
 #include <memory>
 
+#include "readreceipts.h"
 #include "backend.h"
 #include "handles.h"
 
@@ -72,6 +73,8 @@ private:
     QObject *m_groups = nullptr;
     Expirer *m_expirer = nullptr;
     Disappearing *m_disappearing = nullptr;
+    // Received messages waiting for the user to read them.
+    std::unique_ptr<ReadReceipts> m_readReceipts;
 
     const QString m_account;
     // Our account in Mission Control, once found: the history's localUid.
