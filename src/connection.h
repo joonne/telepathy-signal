@@ -32,6 +32,7 @@ protected:
 private:
     void doConnect(Tp::DBusError *error);
     void onBackendConnected();
+    void ensureRooms();
     void onBackendFailed(Backend::Failure failure);
     void onDisconnectRequested();
     void onMessageReceived(const IncomingMessage &message);
@@ -75,6 +76,9 @@ private:
     const QString m_account;
     // Our account in Mission Control, once found: the history's localUid.
     QString m_accountPath;
+    // The groups we are a member of, as last listed: each gets a room in
+    // the history once m_accountPath is known.
+    QList<GroupEntry> m_joined;
     std::unique_ptr<Backend> m_backend;
     Handles m_handles;
     // Room handles for groups, keyed by their public identifier.

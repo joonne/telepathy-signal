@@ -1,5 +1,7 @@
 #include "connection.h"
 
+#include <algorithm>
+#include <iterator>
 #include <CommHistory/DatabaseIO>
 #include <CommHistory/Event>
 #include <CommHistory/updateslistener.h>
@@ -104,7 +106,10 @@ SignalConnection::SignalConnection(const QDBusConnection &dbusConnection, const 
     // The account's name in Settings is our Signal profile name.
     auto accountName = new AccountName(dbusConnection, account, this);
     connect(accountName, &AccountName::changed, m_backend.get(), &Backend::setProfileName);
-    connect(accountName, &AccountName::found, this, [this](const QString &path) { m_accountPath = path; });
+    connect(accountName, &AccountName::found, this, [this](const QString &path) {
+        m_accountPath = path;
+        ensureRooms();
+    });
     // Disappearing messages: erased from the history at their deadline, and
     // from Presage's store once connected.
     m_expirer = new Expirer(
@@ -182,6 +187,12 @@ SignalConnection::SignalConnection(const QDBusConnection &dbusConnection, const 
     connect(m_backend.get(), &Backend::peerNamed, this, &SignalConnection::onPeerNamed);
     connect(m_backend.get(), &Backend::peersListed, this, &SignalConnection::onPeersListed);
     connect(m_backend.get(), &Backend::groupTitled, this, &SignalConnection::onGroupTitled);
+    connect(m_backend.get(), &Backend::groupsListed, this, [this](const QList<GroupEntry> &groups) {
+        m_joined.clear();
+        std::copy_if(groups.cbegin(), groups.cend(), std::back_inserter(m_joined),
+                     [](const GroupEntry &group) { return group.membership == GroupEntry::Membership::Member; });
+        ensureRooms();
+    });
     connect(m_backend.get(), &Backend::timerChanged, this, &SignalConnection::onTimerChanged);
     connect(m_backend.get(), &Backend::reacted, this, &SignalConnection::onReacted);
     // Messages has no edit or delete of its own: the history changes in place.
@@ -230,12 +241,24 @@ void SignalConnection::doConnect(Tp::DBusError *)
     m_backend->start();
 }
 
+// Messages opens a group as one only when the history has its room, which
+// commhistoryd makes when someone first writes there: make it now.
+void SignalConnection::ensureRooms()
+{
+    if (m_accountPath.isEmpty())
+        return;
+    for (const GroupEntry &group : std::as_const(m_joined))
+        HistoryWriter().ensureRoom(m_accountPath, group.id, group.title);
+}
+
 void SignalConnection::onBackendConnected()
 {
     qCInfo(lcConnection) << "connected" << uniqueName();
     setSelfContact(Handles::Self, m_account);
     setStatus(Tp::ConnectionStatusConnected, Tp::ConnectionStatusReasonRequested);
     m_expirer->setOnline(true);
+    // Joined groups get their conversations (ensureRooms) from the list.
+    m_backend->listGroups();
     // Until the back end lists the peers in the store.
     m_contactList->setContactListState(Tp::ContactListStateWaiting);
     m_presence->setPresences(

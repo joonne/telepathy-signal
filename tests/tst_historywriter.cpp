@@ -74,6 +74,56 @@ private Q_SLOTS:
         QCOMPARE(event.startTime().toMSecsSinceEpoch(), qint64(1700000000000));
     }
 
+    // A group we joined gets its conversation before anyone writes there,
+    // made as commhistoryd makes a room's, so that Messages opens it as one.
+    void makesTheConversationOfAGroupWithNone()
+    {
+        const QString group = QStringLiteral("a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90");
+
+        QVERIFY(HistoryWriter().ensureRoom(Account, group, QStringLiteral("Choir")));
+
+        CommHistory::EventModel events;
+        QList<CommHistory::Group> groups;
+        QVERIFY(events.databaseIO().getGroups(Account, group, groups));
+        QCOMPARE(groups.count(), 1);
+        QCOMPARE(groups.first().chatType(), CommHistory::Group::ChatTypeRoom);
+        QCOMPARE(groups.first().localUid(), Account);
+        QCOMPARE(groups.first().recipients().value(0).remoteUid(), group);
+        QCOMPARE(groups.first().chatName(), QStringLiteral("Choir"));
+    }
+
+    // Groups are listed again at every connect: one conversation each.
+    void keepsTheOneConversationOfAGroup()
+    {
+        const QString group = QStringLiteral("b1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90");
+
+        QVERIFY(HistoryWriter().ensureRoom(Account, group, QStringLiteral("Choir")));
+        QVERIFY(HistoryWriter().ensureRoom(Account, group, QStringLiteral("Choir")));
+
+        CommHistory::EventModel events;
+        QList<CommHistory::Group> groups;
+        QVERIFY(events.databaseIO().getGroups(Account, group, groups));
+        QCOMPARE(groups.count(), 1);
+    }
+
+    // Messages may have opened the group's ID as a one-to-one chat; that
+    // conversation is no room, so the group still gets one.
+    void makesTheRoomBesideAOneToOneConversation()
+    {
+        const QString group = QStringLiteral("c1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90");
+        QVERIFY(addConversation(group) > 0);
+
+        QVERIFY(HistoryWriter().ensureRoom(Account, group, QStringLiteral("Choir")));
+
+        CommHistory::EventModel events;
+        QList<CommHistory::Group> groups;
+        QVERIFY(events.databaseIO().getGroups(Account, group, groups));
+        QCOMPARE(groups.count(), 2);
+        QVERIFY(std::any_of(groups.cbegin(), groups.cend(), [](const CommHistory::Group &g) {
+            return g.chatType() == CommHistory::Group::ChatTypeRoom;
+        }));
+    }
+
     // Shares go only to conversations the history already has.
     void storesNothingWithoutAConversation()
     {

@@ -64,8 +64,8 @@ struct GroupEntry
 {
     enum class Membership {
         Member,
-        Invited, // invited by our account: can be accepted
-        InvitedByNumber, // invited by our number: can only be declined
+        Invited, // invited by our account
+        InvitedByNumber, // invited by our number: accepted as our account
     };
 
     QString id; // the group's public identifier

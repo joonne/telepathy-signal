@@ -1105,6 +1105,39 @@ private Q_SLOTS:
                  Alice + QLatin1Char('/') + QString::number(m_backend->sharedAt[0]));
     }
 
+    // Messages opens a group as one only when the history has its room: a
+    // group we joined gets it before anyone writes there. Invitations wait.
+    void joinedGroupsGetTheirConversation()
+    {
+        const QString ours = QStringLiteral("/org/freedesktop/Telepathy/Account/signal/signal/signal_21");
+        FakeMissionControl missionControl(m_bus->address());
+        missionControl.add(ours, Account, QStringLiteral("Ada Lovelace"));
+        m_connection.reset();
+        Tp::DBusError error;
+        m_connection = m_protocol->createConnection({{QStringLiteral("account"), Account}}, &error);
+        QVERIFY(m_connection->registerObject(&error));
+        QTRY_COMPARE(m_backend->profileNames.size(), 1);
+        connectAndGoOnline();
+        QTRY_VERIFY(m_backend->groupLists > 0);
+        GroupEntry joined;
+        joined.id = Group;
+        joined.title = QStringLiteral("Book club");
+        GroupEntry invitation;
+        invitation.id = QStringLiteral("dd") + Group.mid(2);
+        invitation.membership = GroupEntry::Membership::Invited;
+
+        Q_EMIT m_backend->groupsListed({joined, invitation});
+
+        CommHistory::EventModel events;
+        QList<CommHistory::Group> rooms;
+        QTRY_VERIFY(events.databaseIO().getGroups(ours, Group, rooms) && rooms.size() == 1);
+        QCOMPARE(rooms.first().chatType(), CommHistory::Group::ChatTypeRoom);
+        QCOMPARE(rooms.first().chatName(), QStringLiteral("Book club"));
+        QList<CommHistory::Group> invited;
+        QVERIFY(events.databaseIO().getGroups(ours, invitation.id, invited));
+        QVERIFY(invited.isEmpty());
+    }
+
     // commhistoryd may not watch a channel opened for a share yet, and would
     // miss its MessageSent: the share goes into the history first, and the
     // announcement names that event so that nothing is stored twice.
