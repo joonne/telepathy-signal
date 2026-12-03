@@ -161,6 +161,18 @@ public Q_SLOTS:
 };
 
 // Records the Groups interface's GroupsChanged D-Bus signals.
+// Pictures announced with AvatarRetrieved(contact, token, picture, type).
+class AvatarRecorder : public QObject
+{
+    Q_OBJECT
+
+public:
+    QList<QDBusMessage> retrieved;
+
+public Q_SLOTS:
+    void avatarRetrieved(const QDBusMessage &message) { retrieved << message; }
+};
+
 class GroupsRecorder : public QObject
 {
     Q_OBJECT
@@ -846,6 +858,53 @@ private Q_SLOTS:
         const auto presence = qdbus_cast<Tp::SimplePresence>(attributes.value(alice).value(
             TP_QT_IFACE_CONNECTION_INTERFACE_SIMPLE_PRESENCE + QLatin1String("/presence")));
         QCOMPARE(presence.status, QStringLiteral("unknown"));
+    }
+
+    // People shows a peer's Signal profile picture: Telepathy names it by its
+    // token, and contactsd asks for the ones it does not have.
+    void aPicturedPeerIsKnownByItsPictureToken()
+    {
+        connectAndGoOnline();
+        Q_EMIT m_backend->avatarReceived(Alice, QStringLiteral("token"),
+                                         QByteArray("\xff\xd8\xff\xe0 picture", 12));
+        const uint alice = handleOf(Alice);
+
+        const QVariantMap attributes =
+            contactAttributes(alice, {TP_QT_IFACE_CONNECTION_INTERFACE_AVATARS});
+        const QDBusMessage known =
+            call(TP_QT_IFACE_CONNECTION_INTERFACE_AVATARS, QStringLiteral("GetKnownAvatarTokens"),
+                 {QVariant::fromValue(Tp::UIntList{alice})});
+
+        QCOMPARE(attributes.value(TP_QT_IFACE_CONNECTION_INTERFACE_AVATARS + QLatin1String("/token"))
+                     .toString(),
+                 QStringLiteral("token"));
+        QCOMPARE(qdbus_cast<Tp::AvatarTokenMap>(known.arguments().value(0)).value(alice),
+                 QStringLiteral("token"));
+    }
+
+    void aRequestedPictureIsRetrievedWithItsType()
+    {
+        connectAndGoOnline();
+        const QByteArray jpeg("\xff\xd8\xff\xe0 picture", 12);
+        Q_EMIT m_backend->avatarReceived(Alice, QStringLiteral("token"), jpeg);
+        const uint alice = handleOf(Alice);
+        AvatarRecorder recorder;
+        QVERIFY(m_bus->connection().connect(m_connection->busName(), m_connection->objectPath(),
+                                            TP_QT_IFACE_CONNECTION_INTERFACE_AVATARS,
+                                            QStringLiteral("AvatarRetrieved"), &recorder,
+                                            SLOT(avatarRetrieved(QDBusMessage))));
+
+        QCOMPARE(call(TP_QT_IFACE_CONNECTION_INTERFACE_AVATARS, QStringLiteral("RequestAvatars"),
+                      {QVariant::fromValue(Tp::UIntList{alice})})
+                     .type(),
+                 QDBusMessage::ReplyMessage);
+
+        QTRY_COMPARE(recorder.retrieved.size(), 1);
+        const QVariantList arguments = recorder.retrieved.first().arguments();
+        QCOMPARE(arguments.value(0).toUInt(), alice);
+        QCOMPARE(arguments.value(1).toString(), QStringLiteral("token"));
+        QCOMPARE(arguments.value(2).toByteArray(), jpeg);
+        QCOMPARE(arguments.value(3).toString(), QStringLiteral("image/jpeg"));
     }
 
     void namedPeerHasTheirNameAsAliasAndInfo()

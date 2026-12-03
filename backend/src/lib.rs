@@ -1,4 +1,5 @@
 pub mod attachment;
+pub mod avatar;
 pub mod contact;
 pub mod ffi;
 pub mod group;

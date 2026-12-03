@@ -150,3 +150,9 @@ Tp::MessagePartList sentParts(const QString &text, quint64 sentAt, std::optional
     body[QStringLiteral("content")] = QDBusVariant(text);
     return {header, body};
 }
+
+QString avatarType(const QByteArray &picture)
+{
+    return picture.startsWith(QByteArray("\x89PNG\r\n\x1a\n", 8)) ? QStringLiteral("image/png")
+                                                                   : QStringLiteral("image/jpeg");
+}

@@ -27,6 +27,7 @@ enum Seen {
     SendFailed(String, u64, i32),
     Receipt(String, u64, i32),
     Named(String, String, Option<String>),
+    Avatar(String, String, Vec<u8>),
     Listed(Vec<String>),
     Titled(String, String),
     Groups(Vec<(String, String, i32)>),
@@ -102,6 +103,20 @@ extern "C" fn named(
         .lock()
         .unwrap()
         .push(Seen::Named(string(peer), string(given), family));
+}
+
+extern "C" fn avatar(
+    context: *mut c_void,
+    peer: *const c_char,
+    token: *const c_char,
+    data: *const u8,
+    size: usize,
+) {
+    let picture = unsafe { std::slice::from_raw_parts(data, size) }.to_vec();
+    log(context)
+        .lock()
+        .unwrap()
+        .push(Seen::Avatar(string(peer), string(token), picture));
 }
 
 extern "C" fn listed(context: *mut c_void, peers: *const *const c_char, count: usize) {
@@ -208,6 +223,7 @@ fn callbacks(log: &'static Log) -> SignalBackendCallbacks {
         message_edited: Some(message_edited),
         message_deleted: Some(message_deleted),
         reacted: Some(reacted),
+        avatar: Some(avatar),
     }
 }
 
@@ -253,6 +269,7 @@ fn events_reach_the_c_callbacks() {
             family: None,
         },
     );
+    events.avatar("peer", "token", b"jpeg");
     events.listed(&["peer".into(), "other".into()]);
     events.listed(&[]);
     events.titled("group", "Book club");
@@ -298,6 +315,7 @@ fn events_reach_the_c_callbacks() {
             Seen::Receipt("peer".into(), 9, 1),
             Seen::Named("peer".into(), "Ada".into(), Some("Lovelace".into())),
             Seen::Named("peer".into(), "Ada".into(), None),
+            Seen::Avatar("peer".into(), "token".into(), b"jpeg".to_vec()),
             Seen::Listed(vec!["peer".into(), "other".into()]),
             Seen::Listed(vec![]),
             Seen::Titled("group".into(), "Book club".into()),

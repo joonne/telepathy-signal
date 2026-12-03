@@ -184,6 +184,18 @@ impl Signal for Manager<SqliteStore, Registered> {
         self.retrieve_profile_by_uuid(*aci, key).await.ok()
     }
 
+    async fn avatar(&mut self, peer: &ServiceId) -> Option<Vec<u8>> {
+        let ServiceId::Aci(aci) = peer else {
+            return None;
+        };
+        let key = self.store().profile_key(peer).await.ok().flatten()?;
+        // Presage keeps the picture it fetches, as it keeps the profile.
+        self.retrieve_profile_avatar_by_uuid((*aci).into(), key)
+            .await
+            .ok()
+            .flatten()
+    }
+
     fn profile_key(&self) -> [u8; 32] {
         self.registration_data().profile_key().bytes
     }

@@ -52,3 +52,6 @@ QStringList reactionTargets(const Reaction &reaction);
 // A message we sent ourselves, as MessageSent announces it. With the event
 // that already holds it in the history, commhistoryd stores no second one.
 Tp::MessagePartList sentParts(const QString &text, quint64 sentAt, std::optional<int> eventId);
+
+// The MIME type of a profile picture: PNG by its signature, JPEG otherwise.
+QString avatarType(const QByteArray &picture);

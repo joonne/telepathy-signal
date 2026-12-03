@@ -46,6 +46,7 @@ private:
     void onTimerChanged(const TimerChange &change);
     void onReacted(const Reaction &reaction);
     void onPeerNamed(const QString &peer, const PeerName &name);
+    void onAvatarReceived(const QString &peer, const QString &token, const QByteArray &picture);
     void reportInRoom(const QString &group, quint64 sentAt, uint reporter,
                       const QString &reporterId, Tp::DeliveryStatus status);
     void reportDelivery(const QString &recipient, quint64 sentAt, Tp::DeliveryStatus status);
@@ -94,6 +95,9 @@ private:
     // Received messages the client has not stored yet, by message token.
     QHash<QString, QPair<QString, quint64>> m_unacknowledged;
     QHash<uint, PeerName> m_names;
+    // Profile pictures by contact handle: token and picture.
+    QHash<uint, QPair<QString, QByteArray>> m_pictures;
+    Tp::BaseConnectionAvatarsInterfacePtr m_avatars;
     // The contact list: peers who have written to us.
     QSet<uint> m_listed;
     quint64 m_lastSentAt = 0;

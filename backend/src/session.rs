@@ -22,6 +22,7 @@ use crate::attachment::{
     LARGEST_DOWNLOAD, Outcome, OutgoingFile, attachments, file_name, folder, kind, note, spec,
     unused_path,
 };
+use crate::avatar::avatar_token;
 use crate::contact::{Name, name, own_name};
 use crate::group::{
     GroupInfo, Ids, Membership, StoredGroup, group_id, group_outgoing, master_key, membership,
@@ -62,6 +63,8 @@ pub trait Events {
     fn receipt(&self, peer: &str, sent_at: u64, kind: Kind);
     /// The peer's profile gives this name.
     fn named(&self, peer: &str, name: &Name);
+    /// The peer's profile picture, named by its token.
+    fn avatar(&self, peer: &str, token: &str, picture: &[u8]);
     /// The peers in the store: those who have written to us.
     fn listed(&self, peers: &[String]);
     /// The group, by its public identifier, has this title.
@@ -99,6 +102,8 @@ pub trait Signal: Clone {
     async fn mark_read(&mut self, peer: ServiceId, sent_at: u64) -> Result<(), SendFailure>;
     /// The peer's profile, if their profile key is known.
     async fn profile(&mut self, peer: &ServiceId) -> Option<Profile>;
+    /// The peer's profile picture, if it has one.
+    async fn avatar(&mut self, peer: &ServiceId) -> Option<Vec<u8>>;
     /// Our own profile key.
     fn profile_key(&self) -> [u8; 32];
     /// The attachment's contents, downloaded and decrypted.
@@ -526,6 +531,9 @@ async fn reopen(signal: &mut impl Signal) -> Result<LocalBoxStream<'static, Cont
 async fn name_peer(mut signal: impl Signal, events: Rc<impl Events>, peer: ServiceId) {
     if let Some(name) = signal.profile(&peer).await.as_ref().and_then(name) {
         events.named(&peer.service_id_string(), &name);
+    }
+    if let Some(picture) = signal.avatar(&peer).await {
+        events.avatar(&peer.service_id_string(), &avatar_token(&picture), &picture);
     }
 }
 

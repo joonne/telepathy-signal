@@ -47,6 +47,7 @@ pub struct SignalBackendCallbacks {
             u32,
         ),
     >,
+    pub avatar: Option<extern "C" fn(*mut c_void, *const c_char, *const c_char, *const u8, usize)>,
 }
 
 /// SignalFile in signal_backend.h.
@@ -116,6 +117,20 @@ impl Events for SignalBackendCallbacks {
         if let Some(receipt) = self.receipt {
             let peer = c_string(peer);
             receipt(self.context, peer.as_ptr(), sent_at, kind as i32);
+        }
+    }
+
+    fn avatar(&self, peer: &str, token: &str, picture: &[u8]) {
+        if let Some(avatar) = self.avatar {
+            let peer = c_string(peer);
+            let token = c_string(token);
+            avatar(
+                self.context,
+                peer.as_ptr(),
+                token.as_ptr(),
+                picture.as_ptr(),
+                picture.len(),
+            );
         }
     }
 

@@ -15,6 +15,7 @@ use presage::libsignal_service::proto::receipt_message::Type;
 use presage::libsignal_service::protocol::{Aci, DeviceId, ServiceId};
 use presage::libsignal_service::sender::AttachmentSpec;
 use signal_backend::attachment::OutgoingFile;
+use signal_backend::avatar::avatar_token;
 use signal_backend::contact::Name;
 use signal_backend::group::{GroupInfo, Ids, Membership, StoredGroup, group_id};
 use signal_backend::incoming::Incoming;
@@ -117,6 +118,8 @@ enum Seen {
     SendFailed(String, u64, SendFailure),
     Receipt(String, u64, Kind),
     Named(String, Name),
+    /// Peer, picture token, picture.
+    Avatar(String, String, Vec<u8>),
     Listed(Vec<String>),
     Titled(String, String),
     Groups(Vec<GroupInfo>),
@@ -161,6 +164,11 @@ impl Events for Recorder {
         self.0
             .borrow_mut()
             .push(Seen::Receipt(peer.into(), sent_at, kind));
+    }
+    fn avatar(&self, peer: &str, token: &str, picture: &[u8]) {
+        self.0
+            .borrow_mut()
+            .push(Seen::Avatar(peer.into(), token.into(), picture.to_vec()));
     }
     fn named(&self, peer: &str, name: &Name) {
         self.0
@@ -236,6 +244,8 @@ struct FakeSignal {
     read: Rc<RefCell<Vec<(ServiceId, u64)>>>,
     /// Every peer's profile.
     profile: Option<Rc<Profile>>,
+    /// The peers' profile picture.
+    picture: Option<Vec<u8>>,
     /// The peers in the store.
     contacts: Vec<Uuid>,
     /// What downloading any attachment gives.
@@ -316,6 +326,10 @@ impl Signal for FakeSignal {
 
     async fn profile(&mut self, _peer: &ServiceId) -> Option<Profile> {
         self.profile.as_deref().cloned()
+    }
+
+    async fn avatar(&mut self, _peer: &ServiceId) -> Option<Vec<u8>> {
+        self.picture.clone()
     }
 
     fn profile_key(&self) -> [u8; 32] {
@@ -563,6 +577,27 @@ fn peers_who_write_are_named_once() {
         .filter(|seen| matches!(seen, Seen::Named(..)))
         .collect();
     assert_eq!(named, vec![&Seen::Named(PEER.into(), ada_name())]);
+}
+
+// People shows the peer's profile picture, named by its token.
+#[test]
+fn a_named_peer_with_a_picture_gets_it() {
+    let signal = FakeSignal {
+        contacts: vec![Uuid::parse_str(PEER).unwrap()],
+        profile: Some(Rc::new(ada())),
+        picture: Some(b"jpeg".to_vec()),
+        ..Default::default()
+    };
+
+    assert_eq!(
+        session(FakeOpener::Opens(signal), vec![Command::Start]),
+        vec![
+            Seen::Connected,
+            Seen::Listed(vec![PEER.into()]),
+            Seen::Named(PEER.into(), ada_name()),
+            Seen::Avatar(PEER.into(), avatar_token(b"jpeg"), b"jpeg".to_vec()),
+        ]
+    );
 }
 
 #[test]

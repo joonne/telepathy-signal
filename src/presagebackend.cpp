@@ -205,11 +205,24 @@ void onReacted(void *context, const char *sender, const char *group, uint64_t se
     Q_EMIT backendFor(context)->reacted(reaction);
 }
 
+void onAvatar(void *context, const char *peer, const char *token, const uint8_t *data,
+              size_t size)
+{
+    const std::optional<QString> aci = parseAci(QString::fromUtf8(peer));
+    if (!aci)
+        return;
+    // The bytes are the back end's only during the call.
+    Q_EMIT backendFor(context)->avatarReceived(
+        *aci, QString::fromUtf8(token),
+        QByteArray(reinterpret_cast<const char *>(data), int(size)));
+}
+
 SignalBackendCallbacks callbacksFor(PresageBackend *backend)
 {
     return {backend,    onConnected,    onFailed,        onMessageReceived, onSendFailed,
             onReceipt,  onNamed,        onListed,        onTitled,          onGroups,
-            onExpiring, onTimerChanged, onMessageEdited, onMessageDeleted,  onReacted};
+            onExpiring, onTimerChanged, onMessageEdited, onMessageDeleted,  onReacted,
+            onAvatar};
 }
 
 } // namespace

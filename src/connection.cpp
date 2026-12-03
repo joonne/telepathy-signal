@@ -156,7 +156,8 @@ SignalConnection::SignalConnection(const QDBusConnection &dbusConnection, const 
         {TP_QT_IFACE_CONNECTION, TP_QT_IFACE_CONNECTION_INTERFACE_SIMPLE_PRESENCE,
          TP_QT_IFACE_CONNECTION_INTERFACE_ALIASING,
          TP_QT_IFACE_CONNECTION_INTERFACE_CONTACT_INFO,
-         TP_QT_IFACE_CONNECTION_INTERFACE_CONTACT_LIST});
+         TP_QT_IFACE_CONNECTION_INTERFACE_CONTACT_LIST,
+         TP_QT_IFACE_CONNECTION_INTERFACE_AVATARS});
     contacts->setGetContactAttributesCallback(
         Tp::memFun(this, &SignalConnection::contactAttributes));
     plugInterface(contacts);
@@ -172,6 +173,29 @@ SignalConnection::SignalConnection(const QDBusConnection &dbusConnection, const 
     m_contactInfo->setSupportedFields(
         {singleField(QStringLiteral("n")), singleField(QStringLiteral("fn"))});
     plugInterface(m_contactInfo);
+    // Profile pictures come from Signal profiles: announced, never set here.
+    m_avatars = Tp::BaseConnectionAvatarsInterface::create();
+    m_avatars->setAvatarDetails(Tp::AvatarSpec(
+        {QStringLiteral("image/jpeg"), QStringLiteral("image/png")}, 0, 0, 0, 0, 0, 0, 0));
+    m_avatars->setGetKnownAvatarTokensCallback(
+        [this](const Tp::UIntList &handles, Tp::DBusError *) {
+            Tp::AvatarTokenMap tokens;
+            for (const uint handle : handles) {
+                const auto picture = m_pictures.constFind(handle);
+                if (picture != m_pictures.constEnd())
+                    tokens.insert(handle, picture->first);
+            }
+            return tokens;
+        });
+    m_avatars->setRequestAvatarsCallback([this](const Tp::UIntList &handles, Tp::DBusError *) {
+        for (const uint handle : handles) {
+            const auto picture = m_pictures.constFind(handle);
+            if (picture != m_pictures.constEnd())
+                m_avatars->avatarRetrieved(handle, picture->first, picture->second,
+                                           avatarType(picture->second));
+        }
+    });
+    plugInterface(m_avatars);
     m_contactList = Tp::BaseConnectionContactListInterface::create();
     // The list is the peers in the Signal store, which Telepathy cannot change.
     m_contactList->setCanChangeContactList(false);
@@ -192,6 +216,7 @@ SignalConnection::SignalConnection(const QDBusConnection &dbusConnection, const 
     connect(m_backend.get(), &Backend::sendFailed, this, &SignalConnection::onSendFailed);
     connect(m_backend.get(), &Backend::receiptReceived, this, &SignalConnection::onReceipt);
     connect(m_backend.get(), &Backend::peerNamed, this, &SignalConnection::onPeerNamed);
+    connect(m_backend.get(), &Backend::avatarReceived, this, &SignalConnection::onAvatarReceived);
     connect(m_backend.get(), &Backend::peersListed, this, &SignalConnection::onPeersListed);
     connect(m_backend.get(), &Backend::groupTitled, this, &SignalConnection::onGroupTitled);
     connect(m_backend.get(), &Backend::groupsListed, this, [this](const QList<GroupEntry> &groups) {
@@ -327,6 +352,11 @@ Tp::ContactAttributesMap SignalConnection::contactAttributes(const Tp::UIntList 
             attributes[handle][TP_QT_IFACE_CONNECTION_INTERFACE_CONTACT_INFO
                                + QLatin1String("/info")] =
                 QVariant::fromValue(contactInfo(*name));
+        const auto picture = m_pictures.constFind(handle);
+        if (picture != m_pictures.constEnd()
+            && interfaces.contains(TP_QT_IFACE_CONNECTION_INTERFACE_AVATARS))
+            attributes[handle][TP_QT_IFACE_CONNECTION_INTERFACE_AVATARS
+                               + QLatin1String("/token")] = picture->first;
         if (interfaces.contains(TP_QT_IFACE_CONNECTION_INTERFACE_CONTACT_LIST)) {
             const uint state =
                 m_listed.contains(handle) ? Tp::SubscriptionStateYes : Tp::SubscriptionStateNo;
@@ -669,6 +699,17 @@ void SignalConnection::onReacted(const Reaction &reaction)
                                  reactionText(reaction.emoji, quoted),
                                  QDateTime::currentDateTimeUtc()));
     m_delivered.insert(key);
+}
+
+void SignalConnection::onAvatarReceived(const QString &peer, const QString &token,
+                                        const QByteArray &picture)
+{
+    const uint handle = m_handles.ensure(peer);
+    const auto known = m_pictures.constFind(handle);
+    if (known != m_pictures.constEnd() && known->first == token)
+        return;
+    m_pictures.insert(handle, qMakePair(token, picture));
+    m_avatars->avatarUpdated(handle, token);
 }
 
 void SignalConnection::onPeerNamed(const QString &peer, const PeerName &name)

@@ -29,6 +29,13 @@ class TestMessageParts : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
+    // Signal profile pictures are JPEG or PNG; the type goes with the picture.
+    void avatarTypeComesFromThePicture()
+    {
+        QCOMPARE(avatarType(QByteArray("\x89PNG\r\n\x1a\n...", 11)), QStringLiteral("image/png"));
+        QCOMPARE(avatarType(QByteArray("\xff\xd8\xff\xe0...", 7)), QStringLiteral("image/jpeg"));
+    }
+
     void timerTextNamesTheLargestWholeUnit_data()
     {
         QTest::addColumn<uint>("seconds");

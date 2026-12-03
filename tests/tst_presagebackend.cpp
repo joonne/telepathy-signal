@@ -436,6 +436,24 @@ private Q_SLOTS:
         QCOMPARE(name.family, expectedFamily);
     }
 
+    // The picture's bytes are only valid during the callback: the signal
+    // carries a copy.
+    void reportsProfilePictures()
+    {
+        PresageBackend backend(QStringLiteral("+358401234567"));
+        QSignalSpy pictured(&backend, &Backend::avatarReceived);
+        const SignalBackendCallbacks callbacks = fake::current()->callbacks;
+        const QByteArray jpeg("\xff\xd8\xff\xe0 picture", 12);
+
+        callbacks.avatar(callbacks.context, "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a", "token",
+                         reinterpret_cast<const uint8_t *>(jpeg.constData()), size_t(jpeg.size()));
+
+        QTRY_COMPARE(pictured.count(), 1);
+        QCOMPARE(pictured[0][0].toString(), QStringLiteral("0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a"));
+        QCOMPARE(pictured[0][1].toString(), QStringLiteral("token"));
+        QCOMPARE(pictured[0][2].toByteArray(), jpeg);
+    }
+
     void dropsNamesOfPeersWithoutAnAci()
     {
         PresageBackend backend(QStringLiteral("+358401234567"));

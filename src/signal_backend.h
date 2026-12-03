@@ -90,6 +90,10 @@ typedef struct {
     void (*reacted)(void *context, const char *sender, const char *group, uint64_t sent_at,
                     const char *emoji, const char *target_author, uint64_t target_sent_at,
                     uint32_t expire_timer);
+    // The peer's profile picture: size bytes at data, named by token (its
+    // SHA-256 in hex). The bytes are only valid during the call.
+    void (*avatar)(void *context, const char *peer, const char *token, const uint8_t *data,
+                   size_t size);
 } SignalBackendCallbacks;
 
 // account is the registered phone number in E.164 form.

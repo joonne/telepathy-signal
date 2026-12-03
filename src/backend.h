@@ -129,6 +129,8 @@ Q_SIGNALS:
     void sendFailed(const QString &recipient, quint64 sentAt, Backend::SendFailure failure);
     void receiptReceived(const QString &peer, quint64 sentAt, Backend::Receipt receipt);
     void peerNamed(const QString &peer, const PeerName &name);
+    // The peer's profile picture, named by token (its SHA-256 in hex).
+    void avatarReceived(const QString &peer, const QString &token, const QByteArray &picture);
     // Once connected: the peers who have written to us, by ACI.
     void peersListed(const QStringList &peers);
     void groupTitled(const QString &group, const QString &title);
