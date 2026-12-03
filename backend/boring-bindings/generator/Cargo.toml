@@ -1,0 +1,8 @@
+[package]
+name = "boring-bindgen"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+bindgen = { version = "0.72.0", default-features = false, features = ["runtime", "prettyplease"] }
+[workspace]

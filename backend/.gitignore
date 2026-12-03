@@ -3,3 +3,5 @@
 /vendor/
 /vendor-config.toml
 /.cargo-rpm/
+/boring-bindings/generator/target/
+/boring-bindings/generator/Cargo.lock

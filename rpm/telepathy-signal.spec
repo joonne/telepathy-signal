@@ -1,7 +1,7 @@
 Name:       telepathy-signal
 Summary:    Signal connection manager for Telepathy
 Version:    0.1.0
-Release:    36
+Release:    37
 License:    AGPL-3.0-or-later
 Source0:    %{name}-%{version}.tar.gz
 BuildRequires:  cmake
@@ -67,6 +67,9 @@ export CC_aarch64_unknown_linux_gnu=aarch64-meego-linux-gnu-gcc
 export CXX_aarch64_unknown_linux_gnu=aarch64-meego-linux-gnu-g++
 export AR_aarch64_unknown_linux_gnu=aarch64-meego-linux-gnu-ar
 export PKG_CONFIG_ALLOW_CROSS_aarch64_unknown_linux_gnu=1
+# No libclang for boring-sys's bindgen here: bindings made on a PC
+# (backend/boring-bindings/README.md).
+export BORING_BSSL_PREGENERATED_BINDINGS="$PWD/boring-bindings/%{cargo_triple}.rs"
 %endif
 cargo build --release --offline --locked --lib
 )
