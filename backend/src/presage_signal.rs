@@ -24,7 +24,7 @@ use presage::manager::Registered;
 use presage::model::ServiceIdType;
 use presage::model::identity::OnNewIdentity;
 use presage::model::messages::Received;
-use presage::store::{ContentsStore, Thread};
+use presage::store::{ContentsStore, MessagesQueryParams, Thread};
 use presage_store_sqlite::SqliteStore;
 
 use crate::contact::Name;
@@ -146,6 +146,17 @@ impl Signal for Manager<SqliteStore, Registered> {
                 }
             })
             .boxed_local())
+    }
+
+    async fn began(&self, peer: &ServiceId) -> Option<u64> {
+        let first = MessagesQueryParams::from(..).ascending().limit(1);
+        let mut messages = self
+            .store()
+            .messages(&Thread::Contact(*peer), first)
+            .await
+            .ok()?;
+        let first = messages.next()?.ok()?;
+        u64::try_from(first.metadata.client_timestamp.timestamp_millis()).ok()
     }
 
     async fn chat_timer(&self, peer: &ServiceId) -> Option<(u32, u32)> {

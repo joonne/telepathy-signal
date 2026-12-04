@@ -12,7 +12,7 @@ use presage::libsignal_service::protocol::{Aci, Pni, ServiceId};
 use crate::contact::Name;
 use crate::group::GroupInfo;
 use crate::incoming::Incoming;
-use crate::links::Links;
+use crate::links::{Kept, Links};
 use crate::outgoing::SendFailure;
 use crate::reaction::Reaction;
 use crate::receipt::Kind;
@@ -37,11 +37,12 @@ impl LinkBook {
         }
     }
 
-    /// Links the chat begun at `pni` to `aci`, saving the links if they changed.
-    pub fn link(&self, pni: Pni, aci: Aci) {
+    /// Links `pni` to `aci`, keeping the chat under `kept`, and saves the
+    /// links if they changed.
+    pub fn link(&self, pni: Pni, aci: Aci, kept: Kept) {
         let pni = ServiceId::from(pni).service_id_string();
         let aci = ServiceId::from(aci).service_id_string();
-        if !self.links.borrow_mut().link(&pni, &aci) {
+        if !self.links.borrow_mut().link(&pni, &aci, kept) {
             return;
         }
         if let Some(path) = &self.path {

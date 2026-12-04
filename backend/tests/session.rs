@@ -34,6 +34,10 @@ const ME: &str = "5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9";
 const OUR_NUMBER: &str = "+447700900456";
 const PEER_NUMBER: &str = "+447700900123";
 
+fn pni(id: &str) -> ServiceId {
+    ServiceId::parse_from_service_id_string(id).unwrap()
+}
+
 fn aci(uuid: &str) -> ServiceId {
     ServiceId::Aci(Aci::from(Uuid::parse_str(uuid).unwrap()))
 }
@@ -281,6 +285,8 @@ struct FakeSignal {
     on_signal: Vec<(String, ServiceId)>,
     discovering: Rc<RefCell<Vec<String>>>,
     discovery_fails: bool,
+    /// When the store's chat with each peer began.
+    began: Vec<(ServiceId, u64)>,
 }
 
 impl Signal for FakeSignal {
@@ -427,6 +433,13 @@ impl Signal for FakeSignal {
                 .cloned()
                 .collect(),
         )
+    }
+
+    async fn began(&self, peer: &ServiceId) -> Option<u64> {
+        self.began
+            .iter()
+            .find(|(id, _)| id == peer)
+            .map(|(_, at)| *at)
     }
 
     async fn forget(&mut self, chat: Chat, sent_at: u64) {
@@ -1960,4 +1973,68 @@ fn a_number_found_again_as_an_account_joins_the_chat_begun_at_its_pni() {
         PEER_PNI.into()
     )])));
     assert_eq!(signal.sent.borrow()[0].0, aci(PEER));
+}
+
+// On a fresh install the address book's people are found by their phone
+// number identities. Someone who writes first opens a chat at their account;
+// once a later lookup finds their number as that account, the chat with
+// their messages is kept, and the address book's entry joins it.
+#[test]
+fn someone_who_wrote_first_keeps_their_chat_once_found_by_number() {
+    let dir = tempfile::tempdir().unwrap();
+    let links = dir.path().join("links");
+    let first_day = session_linking(
+        FakeOpener::Opens(FakeSignal {
+            arriving: vec![text_from_peer("hi, it's me", 1_700_000_000_001)],
+            on_signal: vec![(PEER_NUMBER.into(), pni(PEER_PNI))],
+            began: vec![(aci(PEER), 1_700_000_000_001)],
+            ..Default::default()
+        }),
+        vec![
+            Command::Start,
+            Command::Discover {
+                numbers: vec!["07700 900123".into()],
+                found_before: vec![],
+            },
+        ],
+        &links,
+    );
+    assert_eq!(messages(&first_day)[0].sender, PEER);
+    let next_day = FakeSignal {
+        on_signal: vec![(PEER_NUMBER.into(), aci(PEER))],
+        began: vec![(aci(PEER), 1_700_000_000_001)],
+        ..Default::default()
+    };
+
+    let seen = session_linking(
+        FakeOpener::Opens(next_day.clone()),
+        vec![
+            Command::Start,
+            Command::Discover {
+                numbers: vec!["07700 900123".into()],
+                found_before: vec![("07700 900123".into(), PEER_PNI.into())],
+            },
+            Command::Send {
+                recipient: PEER_PNI.into(),
+                sent_at: 1_700_000_000_002,
+                text: "from the address book".into(),
+            },
+        ],
+        &links,
+    );
+
+    assert!(seen.contains(&Seen::Discovered(vec![(
+        "07700 900123".into(),
+        PEER.into()
+    )])));
+    assert_eq!(next_day.sent.borrow()[0].0, aci(PEER));
+    let later = session_linking(
+        FakeOpener::Opens(FakeSignal {
+            arriving: vec![text_from_peer("still me", 1_700_000_000_003)],
+            ..Default::default()
+        }),
+        vec![Command::Start],
+        &links,
+    );
+    assert_eq!(messages(&later)[0].sender, PEER);
 }

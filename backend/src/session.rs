@@ -14,7 +14,7 @@ use futures_util::stream::LocalBoxStream;
 use presage::libsignal_service::Profile;
 use presage::libsignal_service::content::{AttachmentPointer, Content, DataMessage};
 use presage::libsignal_service::prelude::Uuid;
-use presage::libsignal_service::protocol::{Aci, ServiceId};
+use presage::libsignal_service::protocol::{Aci, Pni, ServiceId};
 use presage::libsignal_service::sender::AttachmentSpec;
 use tokio::sync::mpsc;
 
@@ -31,6 +31,7 @@ use crate::group::{
 };
 use crate::incoming::{Incoming, compose, incoming};
 use crate::linked::{LinkBook, Linked};
+use crate::links::{Kept, kept};
 use crate::outgoing::{self, SendFailure};
 use crate::quote::{Quoted, author_name, quoted, quoted_text};
 use crate::reaction::{Reaction, reaction};
@@ -134,6 +135,8 @@ pub trait Signal: Clone {
         message: DataMessage,
         sent_at: u64,
     ) -> Result<(), SendFailure>;
+    /// When the stored chat with the peer began, if there is one.
+    async fn began(&self, peer: &ServiceId) -> Option<u64>;
     /// Deletes the stored message sent at `sent_at` in the chat.
     async fn forget(&mut self, chat: Chat, sent_at: u64);
     /// Our account's and our phone number's service IDs.
@@ -392,6 +395,14 @@ pub async fn run(
     }
 }
 
+/// Where a linked person's chat is kept: where it began.
+async fn kept_by(signal: &impl Signal, pni: Pni, aci: Aci) -> Kept {
+    kept(
+        signal.began(&pni.into()).await,
+        signal.began(&aci.into()).await,
+    )
+}
+
 /// Reports which of the address book's numbers are on Signal, as the
 /// address book writes them.
 async fn discover(
@@ -435,7 +446,7 @@ async fn discover(
             ServiceId::parse_from_service_id_string(account),
         );
         if let (Some(ServiceId::Pni(pni)), Some(ServiceId::Aci(aci))) = parsed {
-            book.link(pni, aci);
+            book.link(pni, aci, kept_by(&signal, pni, aci).await);
         }
     }
     events.discovered(&found);
@@ -526,7 +537,7 @@ async fn receive(
             if let (Some(pni), ServiceId::Aci(aci)) =
                 (content.metadata.pni_verified, content.metadata.sender)
             {
-                book.link(pni, aci);
+                book.link(pni, aci, kept_by(&signal, pni, aci).await);
             }
             match revision(&content) {
                 Some(Revision::Edited(edit)) => {
