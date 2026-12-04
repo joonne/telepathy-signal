@@ -14,9 +14,9 @@ namespace {
 Tp::SharedPtr<SignalProtocol> makeProtocol()
 {
     return Tp::SharedPtr<SignalProtocol>(new SignalProtocol(
-        QDBusConnection::sessionBus(), QStringLiteral("signal"), [](const QString &) {
-            return std::unique_ptr<Backend>();
-        }));
+        QDBusConnection::sessionBus(), QStringLiteral("signal"),
+        [](const QString &) { return std::unique_ptr<Backend>(); },
+        [] { return QList<BookEntry>(); }));
 }
 
 using KeyFile = QHash<QString, QHash<QString, QString>>;

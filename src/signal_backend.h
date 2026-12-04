@@ -94,8 +94,9 @@ typedef struct {
     // SHA-256 in hex). The bytes are only valid during the call.
     void (*avatar)(void *context, const char *peer, const char *token, const uint8_t *data,
                    size_t size);
-    // After signal_backend_discover(): these count numbers (+<country><number>)
-    // are on Signal, the accounts' ACIs at the same index.
+    // After signal_backend_discover(): these count numbers, as given, are on
+    // Signal, the accounts' ACIs at the same index. Not called when Signal
+    // could not be asked.
     void (*discovered)(void *context, const char *const *numbers, const char *const *accounts,
                        size_t count);
 } SignalBackendCallbacks;

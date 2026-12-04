@@ -10,6 +10,7 @@
 
 #include "readreceipts.h"
 #include "backend.h"
+#include "discovery.h"
 #include "handles.h"
 
 class Disappearing;
@@ -23,7 +24,8 @@ class SignalConnection : public Tp::BaseConnection
 public:
     SignalConnection(const QDBusConnection &dbusConnection, const QString &cmName,
                      const QString &protocolName, const QVariantMap &parameters,
-                     const QString &account, std::unique_ptr<Backend> backend);
+                     const QString &account, std::unique_ptr<Backend> backend,
+                     Discovery::ReadBook readBook);
     ~SignalConnection() override;
 
 protected:
@@ -41,6 +43,9 @@ private:
     void onReceipt(const QString &recipient, quint64 sentAt, Backend::Receipt receipt);
     void onPeersListed(const QStringList &peers);
     void list(uint peer, const QString &id);
+    void onFound(const QList<QPair<QString, BookEntry>> &peers);
+    Tp::ContactInfoFieldList infoOf(uint handle) const;
+    QString aliasOf(uint handle, const QString &id) const;
     Tp::ContactAttributesMap contactListAttributes(const QStringList &interfaces, bool hold,
                                                    Tp::DBusError *error);
     void onTimerChanged(const TimerChange &change);
@@ -98,6 +103,9 @@ private:
     // Profile pictures by contact handle: token and picture.
     QHash<uint, QPair<QString, QByteArray>> m_pictures;
     Tp::BaseConnectionAvatarsInterfacePtr m_avatars;
+    // Finds the address book's people on Signal; their entries by handle.
+    std::unique_ptr<Discovery> m_discovery;
+    QHash<uint, BookEntry> m_book;
     // The contact list: peers who have written to us.
     QSet<uint> m_listed;
     quint64 m_lastSentAt = 0;

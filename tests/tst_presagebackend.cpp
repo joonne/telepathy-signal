@@ -480,6 +480,37 @@ private Q_SLOTS:
                  QStringList{QStringLiteral("0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a")});
     }
 
+    void discoveryAsksTheSignalBackend()
+    {
+        PresageBackend backend(QStringLiteral("+358401234567"));
+
+        backend.discover({QStringLiteral("07700 900123"), QStringLiteral("07700 900124")});
+
+        QCOMPARE(fake::current()->discovering,
+                 (std::vector<std::string>{"07700 900123", "07700 900124"}));
+    }
+
+    void reportsTheNumbersFoundWithAnAccountOrAPhoneNumberIdentity()
+    {
+        PresageBackend backend(QStringLiteral("+358401234567"));
+        QSignalSpy discovered(&backend, &Backend::discovered);
+        const SignalBackendCallbacks callbacks = fake::current()->callbacks;
+        const char *numbers[] = {"07700 900123", "07700 900124", "07700 900125"};
+        const char *accounts[] = {"0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a",
+                                  "PNI:1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d", "not an aci"};
+
+        callbacks.discovered(callbacks.context, numbers, accounts, 3);
+
+        QTRY_COMPARE(discovered.count(), 1);
+        const auto found = discovered[0][0].value<QMap<QString, QString>>();
+        QCOMPARE(found,
+                 (QMap<QString, QString>{
+                     {QStringLiteral("07700 900123"),
+                      QStringLiteral("0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a")},
+                     {QStringLiteral("07700 900124"),
+                      QStringLiteral("PNI:1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d")}}));
+    }
+
     // Never claim a message was read when the back end did not say so.
     void dropsUnknownReceiptsAndThoseWithoutAnAciPeer()
     {

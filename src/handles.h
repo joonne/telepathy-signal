@@ -17,6 +17,19 @@ inline std::optional<QString> parseAci(const QString &id)
     return aci;
 }
 
+// A Signal peer: its ACI, or, for a peer found by number alone, its phone
+// number identity, `PNI:` and a lowercase UUID.
+inline std::optional<QString> parsePeer(const QString &id)
+{
+    static const QString pni = QStringLiteral("PNI:");
+    if (!id.startsWith(pni, Qt::CaseInsensitive))
+        return parseAci(id);
+    const std::optional<QString> uuid = parseAci(id.mid(pni.size()));
+    if (!uuid)
+        return std::nullopt;
+    return pni + *uuid;
+}
+
 // A Signal group's public identifier: 32 bytes in lowercase hex. Never the
 // group's master key, which the back end keeps.
 inline std::optional<QString> parseGroupId(const QString &id)

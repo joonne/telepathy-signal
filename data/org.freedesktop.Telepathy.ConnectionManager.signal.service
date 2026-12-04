@@ -1,3 +1,5 @@
 [D-BUS Service]
 Name=org.freedesktop.Telepathy.ConnectionManager.signal
-Exec=/usr/libexec/telepathy-signal
+# Through the booster, which grants the privileged group (privileges.d) that
+# reading the address book needs.
+Exec=/usr/bin/invoker --type=generic /usr/libexec/telepathy-signal

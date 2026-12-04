@@ -27,9 +27,10 @@ std::optional<QString> parseAccount(const QVariantMap &parameters)
 } // namespace
 
 SignalProtocol::SignalProtocol(const QDBusConnection &dbusConnection, const QString &name,
-                               BackendFactory backendFactory)
+                               BackendFactory backendFactory, Discovery::ReadBook readBook)
     : Tp::BaseProtocol(dbusConnection, name)
     , m_backendFactory(std::move(backendFactory))
+    , m_readBook(std::move(readBook))
 {
     setParameters(Tp::ProtocolParameterList()
                   << Tp::ProtocolParameter(AccountParameter, QStringLiteral("s"),
@@ -52,5 +53,5 @@ Tp::BaseConnectionPtr SignalProtocol::connectionFor(const QVariantMap &parameter
     }
     return Tp::BaseConnectionPtr(new SignalConnection(dbusConnection(), QStringLiteral("signal"),
                                                       name(), parameters, *account,
-                                                      m_backendFactory(*account)));
+                                                      m_backendFactory(*account), m_readBook));
 }

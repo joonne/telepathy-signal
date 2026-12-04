@@ -6,7 +6,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 
 include(GNUInstallDirs)
-find_package(Qt5 REQUIRED COMPONENTS Core DBus Test)
+find_package(Qt5 REQUIRED COMPONENTS Core DBus Contacts Test)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(TP REQUIRED IMPORTED_TARGET TelepathyQt5 TelepathyQt5Service)
 pkg_check_modules(COMMHISTORY REQUIRED IMPORTED_TARGET commhistory-qt5)
@@ -16,6 +16,7 @@ add_library(signal-cm STATIC
     src/connection.cpp
     src/messageparts.cpp
     src/peername.cpp
+    src/discovery.cpp
     src/privatefile.cpp
     src/accountname.cpp
     src/groupsadaptor.cpp
@@ -30,7 +31,7 @@ add_library(signal-cm STATIC
     src/textchannel.cpp
 )
 target_include_directories(signal-cm PUBLIC src)
-target_link_libraries(signal-cm PUBLIC Qt5::Core Qt5::DBus PkgConfig::TP PkgConfig::COMMHISTORY)
+target_link_libraries(signal-cm PUBLIC Qt5::Core Qt5::DBus Qt5::Contacts PkgConfig::TP PkgConfig::COMMHISTORY)
 
 # Adapts the C interface of the Presage back end; the implementation is
 # linked in separately (a fake in tests).
@@ -50,7 +51,7 @@ if(SIGNAL_BACKEND_LIBRARY)
         IMPORTED_LOCATION ${SIGNAL_BACKEND_LIBRARY}
         INTERFACE_LINK_LIBRARIES "crypto;gcc_s;util;rt;pthread;m;dl;c")
 
-    add_executable(telepathy-signal src/main.cpp)
+    add_executable(telepathy-signal src/main.cpp src/addressbook.cpp)
     target_link_libraries(telepathy-signal PRIVATE signal-presage signal-backend)
 
     install(TARGETS telepathy-signal DESTINATION ${CMAKE_INSTALL_LIBEXECDIR})
@@ -60,9 +61,11 @@ endif()
 install(FILES data/signal.manager DESTINATION ${CMAKE_INSTALL_DATADIR}/telepathy/managers)
 install(FILES data/org.freedesktop.Telepathy.ConnectionManager.signal.service
         DESTINATION ${CMAKE_INSTALL_DATADIR}/dbus-1/services)
+install(FILES data/telepathy-signal.privileges
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/mapplauncherd/privileges.d)
 
 enable_testing()
-foreach(test protocol connection handles messageparts peername accountname expiry expirer disappearing readreceipts)
+foreach(test protocol connection handles messageparts peername accountname expiry expirer disappearing readreceipts discovery)
     add_executable(tst_${test} tests/tst_${test}.cpp)
     target_link_libraries(tst_${test} PRIVATE signal-cm Qt5::Test)
     target_compile_definitions(tst_${test} PRIVATE

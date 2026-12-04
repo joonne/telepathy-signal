@@ -17,7 +17,7 @@ use presage::libsignal_service::prelude::Uuid;
 use presage::libsignal_service::prelude::phonenumber::Mode;
 use presage::libsignal_service::profile_name::ProfileName;
 use presage::libsignal_service::proto::receipt_message::Type;
-use presage::libsignal_service::protocol::ServiceId;
+use presage::libsignal_service::protocol::{Aci, ServiceId};
 use presage::libsignal_service::push_service::ServiceError;
 use presage::libsignal_service::sender::AttachmentSpec;
 use presage::manager::Registered;
@@ -306,22 +306,28 @@ impl Signal for Manager<SqliteStore, Registered> {
             .to_string()
     }
 
-    // A failed lookup finds no one; the next connection asks again.
-    async fn discover(&mut self, numbers: Vec<String>) -> Vec<(String, Uuid)> {
+    async fn discover(&mut self, numbers: Vec<String>) -> Option<Vec<(String, ServiceId)>> {
+        // Peers whose profile keys we hold come back as their accounts, so
+        // their numbers join the chats we already have with them.
+        let mut known = Vec::new();
+        for uuid in Signal::contacts(self).await {
+            let aci = Aci::from(uuid);
+            if let Ok(Some(key)) = self.store().profile_key(&aci.into()).await {
+                known.push((aci, key));
+            }
+        }
         let found = self
-            .discover_contacts_by_phone_number(numbers.iter().map(String::as_str))
+            .discover_contacts(numbers.iter().map(String::as_str), known)
             .await
-            .unwrap_or_default();
-        found
-            .into_iter()
-            .filter_map(|(number, account)| match account? {
-                ServiceId::Aci(aci) => Some((
-                    number.format().mode(Mode::E164).to_string(),
-                    Uuid::from(aci),
-                )),
-                ServiceId::Pni(_) => None,
-            })
-            .collect()
+            .ok()?;
+        Some(
+            found
+                .into_iter()
+                .filter_map(|(number, account)| {
+                    Some((number.format().mode(Mode::E164).to_string(), account?))
+                })
+                .collect(),
+        )
     }
 
     fn own_ids(&self) -> Ids {

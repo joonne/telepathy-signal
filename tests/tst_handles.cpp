@@ -73,6 +73,17 @@ private Q_SLOTS:
         QCOMPARE(parseAci(id), std::optional<QString>());
     }
 
+    // A peer found by number alone is known by its phone number identity.
+    void parsesAPeerByItsAccountOrItsPhoneNumberIdentity()
+    {
+        const QString pni = QStringLiteral("PNI:") + Bob;
+
+        QCOMPARE(parsePeer(Alice.toUpper()), std::optional<QString>(Alice));
+        QCOMPARE(parsePeer(QStringLiteral("pni:") + Bob.toUpper()), std::optional<QString>(pni));
+        QVERIFY(!parsePeer(QStringLiteral("PNI:") + Bob.left(30)));
+        QVERIFY(!parsePeer(QStringLiteral("ACI:") + Bob));
+    }
+
     void neverHandsOutTheSelfHandle()
     {
         Handles handles;

@@ -3,6 +3,7 @@
 #include <TelepathyQt/Debug>
 #include <TelepathyQt/Types>
 
+#include "addressbook.h"
 #include "protocol.h"
 #include "presagebackend.h"
 
@@ -15,9 +16,12 @@ int main(int argc, char *argv[])
 
     const QString name = QStringLiteral("signal");
     Tp::BaseProtocolPtr protocol(
-        new SignalProtocol(QDBusConnection::sessionBus(), name, [](const QString &account) {
-            return std::unique_ptr<Backend>(new PresageBackend(account));
-        }));
+        new SignalProtocol(
+            QDBusConnection::sessionBus(), name,
+            [](const QString &account) {
+                return std::unique_ptr<Backend>(new PresageBackend(account));
+            },
+            &readAddressBook));
     Tp::BaseConnectionManagerPtr manager = Tp::BaseConnectionManager::create(name);
     if (!manager->addProtocol(protocol))
         return 1;

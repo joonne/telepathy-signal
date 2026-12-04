@@ -93,6 +93,17 @@ void onNamed(void *context, const char *peer, const char *given, const char *fam
         *aci, PeerName{QString::fromUtf8(given), family ? QString::fromUtf8(family) : QString()});
 }
 
+void onDiscovered(void *context, const char *const *numbers, const char *const *accounts,
+                  size_t count)
+{
+    QMap<QString, QString> found;
+    for (size_t i = 0; i < count; ++i) {
+        if (const std::optional<QString> peer = parsePeer(QString::fromUtf8(accounts[i])))
+            found.insert(QString::fromUtf8(numbers[i]), *peer);
+    }
+    Q_EMIT backendFor(context)->discovered(found);
+}
+
 void onListed(void *context, const char *const *peers, size_t count)
 {
     QStringList acis;
@@ -222,7 +233,7 @@ SignalBackendCallbacks callbacksFor(PresageBackend *backend)
     return {backend,    onConnected,    onFailed,        onMessageReceived, onSendFailed,
             onReceipt,  onNamed,        onListed,        onTitled,          onGroups,
             onExpiring, onTimerChanged, onMessageEdited, onMessageDeleted,  onReacted,
-            onAvatar};
+            onAvatar,   onDiscovered};
 }
 
 } // namespace
@@ -236,6 +247,7 @@ PresageBackend::PresageBackend(const QString &account)
     qRegisterMetaType<TimerChange>();
     qRegisterMetaType<Reaction>();
     qRegisterMetaType<QList<GroupEntry>>();
+    qRegisterMetaType<QMap<QString, QString>>();
     qRegisterMetaType<Backend::Failure>();
     qRegisterMetaType<Backend::SendFailure>();
     qRegisterMetaType<Backend::Receipt>();
@@ -297,6 +309,17 @@ void PresageBackend::sendFiles(const QString &chat, quint64 sentAt,
 void PresageBackend::listGroups()
 {
     signal_backend_list_groups(m_backend);
+}
+
+void PresageBackend::discover(const QStringList &numbers)
+{
+    std::vector<QByteArray> utf8;
+    for (const QString &number : numbers)
+        utf8.push_back(number.toUtf8());
+    std::vector<const char *> pointers;
+    for (const QByteArray &number : utf8)
+        pointers.push_back(number.constData());
+    signal_backend_discover(m_backend, pointers.data(), pointers.size());
 }
 
 void PresageBackend::acceptInvitation(const QString &group)

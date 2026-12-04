@@ -21,6 +21,7 @@
 #include <CommHistory/Recipient>
 
 #include "backend.h"
+#include "discovery.h"
 #include "protocol.h"
 #include "fakemissioncontrol.h"
 #include "testbus.h"
@@ -45,6 +46,7 @@ public:
     }
     void setProfileName(const QString &displayName) override { profileNames << displayName; }
     void listGroups() override { ++groupLists; }
+    void discover(const QStringList &numbers) override { discovering.append(numbers); }
     void forget(const QString &chat, quint64 sentAt) override { forgotten << qMakePair(chat, sentAt); }
     void sendFiles(const QString &chat, quint64 sentAt, const QList<SharedFile> &files,
                    const QString &caption) override
@@ -64,6 +66,7 @@ public:
     QList<QPair<QString, quint64>> markedRead;
     QStringList profileNames;
     int groupLists = 0;
+    QList<QStringList> discovering;
     QList<QPair<QString, quint64>> forgotten;
     QStringList sharedChats;
     QList<quint64> sharedAt;
@@ -230,13 +233,18 @@ private Q_SLOTS:
         m_bus = std::make_unique<TestBus>();
         m_backend = nullptr;
         m_account.clear();
+        m_book.clear();
+        QFile::remove(discoveredPath(
+            QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation), Account));
         m_protocol = Tp::SharedPtr<SignalProtocol>(new SignalProtocol(
-            m_bus->connection(), QStringLiteral("signal"), [this](const QString &account) {
+            m_bus->connection(), QStringLiteral("signal"),
+            [this](const QString &account) {
                 auto backend = std::make_unique<FakeBackend>();
                 m_backend = backend.get();
                 m_account = account;
                 return std::unique_ptr<Backend>(std::move(backend));
-            }));
+            },
+            [this] { return m_book; }));
         Tp::DBusError error;
         m_connection = m_protocol->createConnection({{QStringLiteral("account"), Account}}, &error);
         QVERIFY2(!m_connection.isNull(), qPrintable(error.message()));
@@ -922,6 +930,80 @@ private Q_SLOTS:
         const auto info = qdbus_cast<Tp::ContactInfoFieldList>(attributes.value(
             TP_QT_IFACE_CONNECTION_INTERFACE_CONTACT_INFO + QLatin1String("/info")));
         QCOMPARE(info.size(), 2);
+        QCOMPARE(info[1].fieldValue, QStringList{QStringLiteral("Ada Lovelace")});
+    }
+
+    // Once the roster is listed, the address book's numbers are looked up.
+    void theAddressBookIsLookedUpOnceTheRosterIsListed()
+    {
+        m_book = {BookEntry{QStringLiteral("Ada"), QStringLiteral("Lovelace"), QStringLiteral("07700 900123")}};
+        connectAndGoOnline();
+        QVERIFY(m_backend->discovering.isEmpty());
+
+        Q_EMIT m_backend->peersListed({});
+
+        QCOMPARE(m_backend->discovering,
+                 QList<QStringList>{QStringList{QStringLiteral("07700 900123")}});
+    }
+
+    // With the address book's name and number, contactsd joins the peer to
+    // the address book's person.
+    void peopleFoundOnSignalJoinTheContactListWithTheirNameAndNumber()
+    {
+        m_book = {BookEntry{QStringLiteral("Ada"), QStringLiteral("Lovelace"), QStringLiteral("07700 900123")}};
+        connectAndGoOnline();
+        Q_EMIT m_backend->peersListed({});
+
+        Q_EMIT m_backend->discovered({{QStringLiteral("07700 900123"), Bob}});
+
+        const QDBusMessage reply =
+            call(TP_QT_IFACE_CONNECTION_INTERFACE_CONTACT_LIST,
+                 QStringLiteral("GetContactListAttributes"),
+                 {QStringList{TP_QT_IFACE_CONNECTION_INTERFACE_CONTACT_INFO}, true});
+        const auto list = qdbus_cast<Tp::ContactAttributesMap>(reply.arguments().value(0));
+        QCOMPARE(list.keys(), QList<uint>{handleOf(Bob)});
+        const auto info = qdbus_cast<Tp::ContactInfoFieldList>(list.value(handleOf(Bob)).value(
+            TP_QT_IFACE_CONNECTION_INTERFACE_CONTACT_INFO + QLatin1String("/info")));
+        QCOMPARE(info.size(), 3);
+        QCOMPARE(info[1].fieldValue, QStringList{QStringLiteral("Ada Lovelace")});
+        QCOMPARE(info[2].fieldName, QStringLiteral("tel"));
+        QCOMPARE(info[2].fieldValue, QStringList{QStringLiteral("07700 900123")});
+    }
+
+    // Not their ACI, which contactsd would keep as a nickname.
+    void peopleFoundWithoutAProfileNameAreAliasedByTheAddressBook()
+    {
+        m_book = {BookEntry{QStringLiteral("Ada"), QStringLiteral("Lovelace"),
+                            QStringLiteral("07700 900123")}};
+        connectAndGoOnline();
+        Q_EMIT m_backend->peersListed({});
+
+        Q_EMIT m_backend->discovered({{QStringLiteral("07700 900123"), Bob}});
+
+        const auto attributes =
+            contactAttributes(handleOf(Bob), {TP_QT_IFACE_CONNECTION_INTERFACE_ALIASING});
+        QCOMPARE(attributes.value(TP_QT_IFACE_CONNECTION_INTERFACE_ALIASING + QLatin1String("/alias")),
+                 QVariant(QStringLiteral("Ada Lovelace")));
+    }
+
+    // The address book's name stays: it is what joins the two.
+    void aProfileNameDoesNotReplaceTheAddressBooksInfo()
+    {
+        m_book = {BookEntry{QStringLiteral("Ada"), QStringLiteral("Lovelace"), QStringLiteral("07700 900123")}};
+        connectAndGoOnline();
+        Q_EMIT m_backend->peersListed({});
+        Q_EMIT m_backend->discovered({{QStringLiteral("07700 900123"), Bob}});
+
+        Q_EMIT m_backend->peerNamed(Bob, PeerName{QStringLiteral("Countess"), QString()});
+
+        const auto attributes = contactAttributes(
+            handleOf(Bob), {TP_QT_IFACE_CONNECTION_INTERFACE_ALIASING,
+                            TP_QT_IFACE_CONNECTION_INTERFACE_CONTACT_INFO});
+        QCOMPARE(attributes.value(TP_QT_IFACE_CONNECTION_INTERFACE_ALIASING + QLatin1String("/alias")),
+                 QVariant(QStringLiteral("Countess")));
+        const auto info = qdbus_cast<Tp::ContactInfoFieldList>(attributes.value(
+            TP_QT_IFACE_CONNECTION_INTERFACE_CONTACT_INFO + QLatin1String("/info")));
+        QCOMPARE(info.size(), 3);
         QCOMPARE(info[1].fieldValue, QStringList{QStringLiteral("Ada Lovelace")});
     }
 
@@ -1733,6 +1815,7 @@ private:
     Tp::BaseConnectionPtr m_connection;
     FakeBackend *m_backend = nullptr;
     QString m_account;
+    QList<BookEntry> m_book;
 };
 
 QTEST_GUILESS_MAIN(TestConnection)

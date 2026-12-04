@@ -19,6 +19,7 @@ public:
     void markRead(const QString &sender, quint64 sentAt) override;
     void setProfileName(const QString &displayName) override;
     void listGroups() override;
+    void discover(const QStringList &numbers) override;
     void forget(const QString &chat, quint64 sentAt) override;
     void sendFiles(const QString &chat, quint64 sentAt, const QList<SharedFile> &files,
                    const QString &caption) override;

@@ -98,7 +98,8 @@ Tp::ConnectionStatusReason reasonFor(Backend::Failure failure)
 
 SignalConnection::SignalConnection(const QDBusConnection &dbusConnection, const QString &cmName,
                                    const QString &protocolName, const QVariantMap &parameters,
-                                   const QString &account, std::unique_ptr<Backend> backend)
+                                   const QString &account, std::unique_ptr<Backend> backend,
+                                   Discovery::ReadBook readBook)
     : Tp::BaseConnection(dbusConnection, cmName, protocolName, parameters)
     , m_account(account)
     , m_backend(std::move(backend))
@@ -110,6 +111,12 @@ SignalConnection::SignalConnection(const QDBusConnection &dbusConnection, const 
         m_accountPath = path;
         ensureRooms();
     });
+    // The address book's people on Signal join the contact list.
+    m_discovery = std::make_unique<Discovery>(
+        std::move(readBook), [this](const QStringList &numbers) { m_backend->discover(numbers); },
+        [this](const QList<QPair<QString, BookEntry>> &peers) { onFound(peers); },
+        discoveredPath(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation),
+                       account));
     // Disappearing messages: erased from the history at their deadline, and
     // from Presage's store once connected.
     m_expirer = new Expirer(
@@ -218,6 +225,8 @@ SignalConnection::SignalConnection(const QDBusConnection &dbusConnection, const 
     connect(m_backend.get(), &Backend::peerNamed, this, &SignalConnection::onPeerNamed);
     connect(m_backend.get(), &Backend::avatarReceived, this, &SignalConnection::onAvatarReceived);
     connect(m_backend.get(), &Backend::peersListed, this, &SignalConnection::onPeersListed);
+    connect(m_backend.get(), &Backend::discovered, this,
+            [this](const QMap<QString, QString> &found) { m_discovery->discovered(found); });
     connect(m_backend.get(), &Backend::groupTitled, this, &SignalConnection::onGroupTitled);
     connect(m_backend.get(), &Backend::groupsListed, this, [this](const QList<GroupEntry> &groups) {
         m_joined.clear();
@@ -345,13 +354,11 @@ Tp::ContactAttributesMap SignalConnection::contactAttributes(const Tp::UIntList 
         // Aliasing always gives an alias: the contact's ID until they are named.
         if (interfaces.contains(TP_QT_IFACE_CONNECTION_INTERFACE_ALIASING))
             attributes[handle][TP_QT_IFACE_CONNECTION_INTERFACE_ALIASING
-                               + QLatin1String("/alias")] =
-                name == m_names.constEnd() ? id : alias(*name);
-        if (name != m_names.constEnd()
+                               + QLatin1String("/alias")] = aliasOf(handle, id);
+        if ((name != m_names.constEnd() || m_book.contains(handle))
             && interfaces.contains(TP_QT_IFACE_CONNECTION_INTERFACE_CONTACT_INFO))
             attributes[handle][TP_QT_IFACE_CONNECTION_INTERFACE_CONTACT_INFO
-                               + QLatin1String("/info")] =
-                QVariant::fromValue(contactInfo(*name));
+                               + QLatin1String("/info")] = QVariant::fromValue(infoOf(handle));
         const auto picture = m_pictures.constFind(handle);
         if (picture != m_pictures.constEnd()
             && interfaces.contains(TP_QT_IFACE_CONNECTION_INTERFACE_AVATARS))
@@ -640,6 +647,47 @@ void SignalConnection::onPeersListed(const QStringList &peers)
     for (const QString &peer : peers)
         m_listed.insert(m_handles.ensure(peer));
     m_contactList->setContactListState(Tp::ContactListStateSuccess);
+    m_discovery->connected();
+}
+
+void SignalConnection::onFound(const QList<QPair<QString, BookEntry>> &peers)
+{
+    for (const auto &peer : peers) {
+        const uint handle = m_handles.ensure(peer.first);
+        m_book.insert(handle, peer.second);
+        if (!m_listed.contains(handle)) {
+            list(handle, peer.first);
+            continue;
+        }
+        m_contactInfo->contactInfoChanged(handle, infoOf(handle));
+        Tp::AliasPair changed;
+        changed.handle = handle;
+        changed.alias = aliasOf(handle, peer.first);
+        m_aliasing->aliasesChanged({changed});
+    }
+}
+
+// The Signal profile's name, else the address book's, else the ID.
+QString SignalConnection::aliasOf(uint handle, const QString &id) const
+{
+    const auto name = m_names.constFind(handle);
+    if (name != m_names.constEnd())
+        return alias(*name);
+    const auto entry = m_book.constFind(handle);
+    if (entry != m_book.constEnd())
+        return alias(PeerName{entry->given, entry->family});
+    return id;
+}
+
+// The address book's name and number join the peer to its person there,
+// so they win over the Signal profile's name.
+Tp::ContactInfoFieldList SignalConnection::infoOf(uint handle) const
+{
+    const auto entry = m_book.constFind(handle);
+    if (entry != m_book.constEnd())
+        return contactInfo(*entry);
+    const auto name = m_names.constFind(handle);
+    return name == m_names.constEnd() ? Tp::ContactInfoFieldList() : contactInfo(*name);
 }
 
 void SignalConnection::list(uint peer, const QString &id)
@@ -720,7 +768,7 @@ void SignalConnection::onPeerNamed(const QString &peer, const PeerName &name)
     changed.handle = handle;
     changed.alias = alias(name);
     m_aliasing->aliasesChanged({changed});
-    m_contactInfo->contactInfoChanged(handle, contactInfo(name));
+    m_contactInfo->contactInfoChanged(handle, infoOf(handle));
 }
 
 void SignalConnection::reportDelivery(const QString &recipient, quint64 sentAt,

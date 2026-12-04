@@ -12,7 +12,7 @@ use presage::libsignal_service::prelude::Uuid;
 use presage::libsignal_service::profile_name::ProfileName;
 use presage::libsignal_service::proto::data_message::{Delete, Quote, Reaction as ReactionProto};
 use presage::libsignal_service::proto::receipt_message::Type;
-use presage::libsignal_service::protocol::{Aci, DeviceId, ServiceId};
+use presage::libsignal_service::protocol::{Aci, DeviceId, Pni, ServiceId};
 use presage::libsignal_service::sender::AttachmentSpec;
 use signal_backend::attachment::OutgoingFile;
 use signal_backend::avatar::avatar_token;
@@ -278,8 +278,9 @@ struct FakeSignal {
     /// Messages deleted from the store, by chat and timestamp.
     forgotten: Rc<RefCell<Vec<(Chat, u64)>>>,
     /// The numbers on Signal with their accounts, and the numbers asked for.
-    on_signal: Vec<(String, Uuid)>,
+    on_signal: Vec<(String, ServiceId)>,
     discovering: Rc<RefCell<Vec<String>>>,
+    discovery_fails: bool,
 }
 
 impl Signal for FakeSignal {
@@ -412,15 +413,20 @@ impl Signal for FakeSignal {
         OUR_NUMBER.into()
     }
 
-    async fn discover(&mut self, numbers: Vec<String>) -> Vec<(String, Uuid)> {
+    async fn discover(&mut self, numbers: Vec<String>) -> Option<Vec<(String, ServiceId)>> {
         self.discovering
             .borrow_mut()
             .extend(numbers.iter().cloned());
-        self.on_signal
-            .iter()
-            .filter(|(number, _)| numbers.contains(number))
-            .cloned()
-            .collect()
+        if self.discovery_fails {
+            return None;
+        }
+        Some(
+            self.on_signal
+                .iter()
+                .filter(|(number, _)| numbers.contains(number))
+                .cloned()
+                .collect(),
+        )
     }
 
     async fn forget(&mut self, chat: Chat, sent_at: u64) {
@@ -1757,9 +1763,12 @@ fn a_reaction_reaches_telepathy_signal() {
 }
 
 #[test]
-fn address_book_numbers_found_on_signal_are_reported_with_their_accounts() {
+fn address_book_numbers_found_on_signal_are_reported_as_written_with_their_accounts() {
     let signal = FakeSignal {
-        on_signal: vec![(PEER_NUMBER.into(), Uuid::parse_str(PEER).unwrap())],
+        on_signal: vec![(
+            PEER_NUMBER.into(),
+            Aci::from(Uuid::parse_str(PEER).unwrap()).into(),
+        )],
         ..Default::default()
     };
 
@@ -1774,5 +1783,56 @@ fn address_book_numbers_found_on_signal_are_reported_with_their_accounts() {
     );
 
     assert_eq!(*signal.discovering.borrow(), vec![PEER_NUMBER.to_string()]);
-    assert!(seen.contains(&Seen::Discovered(vec![(PEER_NUMBER.into(), PEER.into())])));
+    // As the address book writes it, for telepathy-signal to find the entry.
+    assert!(seen.contains(&Seen::Discovered(vec![(
+        "07700 900123".into(),
+        PEER.into()
+    )])));
+}
+
+// A number looked up alone gives its phone number identity: the account
+// stays hidden until its owner writes back.
+#[test]
+fn a_number_found_without_its_account_is_reported_with_its_phone_number_identity() {
+    let pni = Uuid::parse_str(&OUR_PNI[4..]).unwrap();
+    let signal = FakeSignal {
+        on_signal: vec![(PEER_NUMBER.into(), Pni::from(pni).into())],
+        ..Default::default()
+    };
+
+    let seen = session(
+        FakeOpener::Opens(signal),
+        vec![
+            Command::Start,
+            Command::Discover {
+                numbers: vec!["07700 900123".into()],
+            },
+        ],
+    );
+
+    assert!(seen.contains(&Seen::Discovered(vec![(
+        "07700 900123".into(),
+        format!("PNI:{pni}")
+    )])));
+}
+
+// telepathy-signal keeps what it found before, rather than finding no one.
+#[test]
+fn a_failed_lookup_reports_nothing() {
+    let signal = FakeSignal {
+        discovery_fails: true,
+        ..Default::default()
+    };
+
+    let seen = session(
+        FakeOpener::Opens(signal),
+        vec![
+            Command::Start,
+            Command::Discover {
+                numbers: vec!["07700 900123".into()],
+            },
+        ],
+    );
+
+    assert!(!seen.iter().any(|seen| matches!(seen, Seen::Discovered(_))));
 }

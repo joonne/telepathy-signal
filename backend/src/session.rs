@@ -81,7 +81,8 @@ pub trait Events {
     fn deleted(&self, sender: &str, sent_at: u64);
     /// A peer reacted to a message.
     fn reacted(&self, reaction: &Reaction);
-    /// These numbers (`+<country><number>`) are on Signal, with their ACIs.
+    /// These address book numbers, as written there, are on Signal, with
+    /// their ACIs.
     fn discovered(&self, found: &[(String, String)]);
     /// Our message sent at `sent_at` in the chat (a peer's ACI or a group's
     /// public identifier) disappears `timer` seconds after sending.
@@ -139,8 +140,9 @@ pub trait Signal: Clone {
     /// Our phone number, `+<country><number>`.
     fn own_number(&self) -> String;
     /// Which of the numbers (`+<country><number>`) are on Signal, with their
-    /// accounts' UUIDs.
-    async fn discover(&mut self, numbers: Vec<String>) -> Vec<(String, Uuid)>;
+    /// accounts, or their phone number identities where the account stays
+    /// hidden; `None` when Signal could not be asked.
+    async fn discover(&mut self, numbers: Vec<String>) -> Option<Vec<(String, ServiceId)>>;
     /// Accepts the invitation sent to `invitee`, one of our own service IDs.
     async fn accept_invitation(&mut self, master_key: &[u8], invitee: &str) -> Result<(), Failure>;
     /// Declines the invitation sent to `invitee`, one of our own service IDs.
@@ -374,22 +376,35 @@ pub async fn run(
     }
 }
 
-/// Reports which of the address book's numbers are on Signal.
+/// Reports which of the address book's numbers are on Signal, as the
+/// address book writes them.
 async fn discover(
     mut signal: impl Signal + 'static,
     events: Rc<impl Events + 'static>,
     numbers: Vec<String>,
 ) {
     let own = signal.own_number();
-    let numbers = numbers
-        .iter()
-        .filter_map(|number| e164(number, &own))
-        .collect();
-    let found: Vec<(String, String)> = signal
-        .discover(numbers)
-        .await
+    let written: Vec<(String, String)> = numbers
         .into_iter()
-        .map(|(number, uuid)| (number, Aci::from(uuid).service_id_string()))
+        .filter_map(|number| Some((e164(&number, &own)?, number)))
+        .collect();
+    let lookup: Vec<String> = written
+        .iter()
+        .map(|(e164, _)| e164.clone())
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect();
+    // A failed lookup reports nothing: what was found before still holds.
+    let Some(accounts) = signal.discover(lookup).await else {
+        return;
+    };
+    let accounts: HashMap<String, ServiceId> = accounts.into_iter().collect();
+    let found: Vec<(String, String)> = written
+        .into_iter()
+        .filter_map(|(e164, number)| {
+            let account = accounts.get(&e164)?;
+            Some((number, account.service_id_string()))
+        })
         .collect();
     events.discovered(&found);
 }

@@ -2,6 +2,7 @@
 
 #include <QByteArray>
 #include <QList>
+#include <QMap>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -119,6 +120,9 @@ public:
     // peer's ACI or a group's public identifier. Failures name the chat.
     virtual void sendFiles(const QString &chat, quint64 sentAt, const QList<SharedFile> &files,
                            const QString &caption) = 0;
+    // Find which address book numbers are on Signal, once connected; the
+    // answer comes through discovered().
+    virtual void discover(const QStringList &numbers) = 0;
     virtual void acceptInvitation(const QString &group) = 0;
     virtual void declineInvitation(const QString &group) = 0;
 
@@ -144,6 +148,9 @@ Q_SIGNALS:
     // The sender deleted their message sent at sentAt for everyone.
     void messageDeleted(const QString &sender, quint64 sentAt);
     void reacted(const Reaction &reaction);
+    // These address book numbers, as given to discover(), are on Signal:
+    // number to ACI. Not emitted when Signal could not be asked.
+    void discovered(const QMap<QString, QString> &found);
 };
 
 Q_DECLARE_METATYPE(IncomingMessage)
