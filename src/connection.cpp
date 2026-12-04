@@ -498,19 +498,19 @@ Tp::UIntList SignalConnection::requestHandles(uint handleType, const QStringList
             handles << m_rooms.ensure(*group);
             continue;
         }
-        const std::optional<QString> aci =
-            handleType == Tp::HandleTypeContact ? parseAci(id) : std::nullopt;
-        if (!aci) {
+        const std::optional<QString> peer =
+            handleType == Tp::HandleTypeContact ? parsePeer(id) : std::nullopt;
+        if (!peer) {
             error->set(TP_QT_ERROR_INVALID_HANDLE, QStringLiteral("Not a Signal contact ID"));
             return Tp::UIntList();
         }
-        handles << m_handles.ensure(*aci);
+        handles << m_handles.ensure(*peer);
     }
     return handles;
 }
 
 // tp-qt compares a requested TargetID as given; peers are matched by their
-// canonical ACI.
+// canonical ACI or PNI.
 bool SignalConnection::matchChannel(const Tp::BaseChannelPtr &channel,
                                     const QVariantMap &request, Tp::DBusError *error)
 {
@@ -520,7 +520,7 @@ bool SignalConnection::matchChannel(const Tp::BaseChannelPtr &channel,
     const std::optional<QString> canonicalID =
         request.value(channelKey("TargetHandleType")).toUInt() == Tp::HandleTypeRoom
         ? parseGroupId(targetID)
-        : parseAci(targetID);
+        : parsePeer(targetID);
     if (!canonicalID)
         return false;
     QVariantMap canonical = request;
@@ -541,7 +541,7 @@ QString SignalConnection::send(const QString &recipient, const QString &text)
 bool SignalConnection::shareFiles(const QString &chat, const QVariantMap &configuration,
                                   const QString &caption)
 {
-    const std::optional<QString> peer = parseAci(chat);
+    const std::optional<QString> peer = parsePeer(chat);
     const std::optional<QString> group = peer ? std::nullopt : parseGroupId(chat);
     if (!peer && !group)
         return false;

@@ -1520,6 +1520,22 @@ private Q_SLOTS:
                  recorder.channels.first().channel);
     }
 
+    // Someone found in the address book has only a phone number identity.
+    void sendingToAPeerFoundByNumberGoesToItsPhoneNumberIdentity()
+    {
+        const QString pni = QStringLiteral("PNI:1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d");
+        connectAndGoOnline();
+        const QDBusMessage opened = ensureTextChannel(pni.toLower().toUpper());
+        QCOMPARE(opened.errorName(), QString());
+        const QVariantMap properties = qdbus_cast<QVariantMap>(opened.arguments().value(2));
+        QCOMPARE(properties.value(channelKey("TargetID")).toString(), pni);
+
+        sendText(opened.arguments().value(1).value<QDBusObjectPath>(), QStringLiteral("hello"));
+
+        QCOMPARE(m_backend->sent.size(), 1);
+        QCOMPARE(m_backend->sent.first().recipient, pni);
+    }
+
     void ensureChannelRefusesWhatIsNotAnAci()
     {
         connectAndGoOnline();

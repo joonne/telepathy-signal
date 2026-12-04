@@ -1,6 +1,6 @@
 use presage::libsignal_service::content::DataMessage;
-use presage::libsignal_service::prelude::{ServiceError, Uuid};
-use presage::libsignal_service::protocol::{Aci, ServiceId};
+use presage::libsignal_service::prelude::ServiceError;
+use presage::libsignal_service::protocol::ServiceId;
 use presage::libsignal_service::sender::MessageSenderError;
 
 /// Why a message was not sent; the values of SIGNAL_SEND_* in signal_backend.h.
@@ -24,11 +24,10 @@ pub fn outgoing(text: &str, sent_at: u64, profile_key: [u8; 32]) -> DataMessage 
     }
 }
 
-/// The peer to send to, from its ACI.
-pub fn recipient(aci: &str) -> Result<ServiceId, SendFailure> {
-    Uuid::parse_str(aci)
-        .map(|uuid| ServiceId::Aci(Aci::from(uuid)))
-        .map_err(|_| SendFailure::Permanent)
+/// The peer to send to, from its ACI, or `PNI:<uuid>` for someone found by
+/// number alone.
+pub fn recipient(id: &str) -> Result<ServiceId, SendFailure> {
+    ServiceId::parse_from_service_id_string(id).ok_or(SendFailure::Permanent)
 }
 
 /// Whether a failed send is worth retrying.

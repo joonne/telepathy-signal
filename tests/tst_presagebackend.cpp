@@ -385,6 +385,20 @@ private Q_SLOTS:
         QCOMPARE(failed[0][2].value<Backend::SendFailure>(), failure);
     }
 
+    void reportsSendFailuresToAPeerFoundByNumber()
+    {
+        PresageBackend backend(QStringLiteral("+358401234567"));
+        QSignalSpy failed(&backend, &Backend::sendFailed);
+        const SignalBackendCallbacks callbacks = fake::current()->callbacks;
+
+        callbacks.send_failed(callbacks.context, "PNI:1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+                              1700000000123, SIGNAL_SEND_PERMANENT);
+
+        QTRY_COMPARE(failed.count(), 1);
+        QCOMPARE(failed[0][0].toString(),
+                 QStringLiteral("PNI:1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"));
+    }
+
     void reportsReceipts_data()
     {
         QTest::addColumn<int>("kind");

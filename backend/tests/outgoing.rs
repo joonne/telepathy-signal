@@ -1,6 +1,6 @@
 use presage::libsignal_service::content::DataMessage;
 use presage::libsignal_service::prelude::Uuid;
-use presage::libsignal_service::protocol::{Aci, ServiceId};
+use presage::libsignal_service::protocol::{Aci, Pni, ServiceId};
 use signal_backend::outgoing::{SendFailure, outgoing, recipient};
 
 const KEY: [u8; 32] = [9; 32];
@@ -39,11 +39,22 @@ fn addresses_a_peer_by_aci() {
     );
 }
 
+// Someone found by number alone is written to at their phone number identity.
 #[test]
-fn refuses_recipients_that_are_not_acis() {
-    assert_eq!(recipient("+358401234567"), Err(SendFailure::Permanent));
+fn addresses_a_peer_found_by_number_by_pni() {
+    let expected = Pni::from(Uuid::parse_str("0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a").unwrap());
+
     assert_eq!(
         recipient("PNI:0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a"),
+        Ok(ServiceId::Pni(expected))
+    );
+}
+
+#[test]
+fn refuses_recipients_that_are_not_service_ids() {
+    assert_eq!(recipient("+358401234567"), Err(SendFailure::Permanent));
+    assert_eq!(
+        recipient("PNI:0b2f7a4e-5d1c-4c3e"),
         Err(SendFailure::Permanent)
     );
 }

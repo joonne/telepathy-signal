@@ -52,11 +52,11 @@ Backend::SendFailure sendFailureFrom(int32_t code)
                                          : Backend::SendFailure::Permanent;
 }
 
-// The recipient is a peer's ACI, or a group's public identifier.
+// The recipient is a peer's ACI or PNI, or a group's public identifier.
 void onSendFailed(void *context, const char *recipient, uint64_t sentAt, int32_t code)
 {
     const QString id = QString::fromUtf8(recipient);
-    std::optional<QString> target = parseAci(id);
+    std::optional<QString> target = parsePeer(id);
     if (!target)
         target = parseGroupId(id);
     if (!target)
@@ -155,7 +155,7 @@ void onGroups(void *context, const SignalGroup *groups, size_t count)
 void onExpiring(void *context, const char *chat, uint64_t sentAt, uint32_t timer)
 {
     const QString id = QString::fromUtf8(chat);
-    std::optional<QString> target = parseAci(id);
+    std::optional<QString> target = parsePeer(id);
     if (!target)
         target = parseGroupId(id);
     if (!target)

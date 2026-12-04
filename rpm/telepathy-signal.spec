@@ -1,7 +1,7 @@
 Name:       telepathy-signal
 Summary:    Signal connection manager for Telepathy
 Version:    0.1.0
-Release:    39
+Release:    40
 License:    AGPL-3.0-or-later
 Source0:    %{name}-%{version}.tar.gz
 BuildRequires:  cmake
