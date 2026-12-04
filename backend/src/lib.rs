@@ -5,6 +5,8 @@ pub mod discovery;
 pub mod ffi;
 pub mod group;
 pub mod incoming;
+pub mod linked;
+pub mod links;
 pub mod outgoing;
 pub mod presage_signal;
 pub mod quote;

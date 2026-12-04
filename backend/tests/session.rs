@@ -510,6 +510,24 @@ fn session_saving_to(
     commands: Vec<Command>,
     home: Option<std::path::PathBuf>,
 ) -> Vec<Seen> {
+    session_with(opener, commands, home, None)
+}
+
+/// As session(), keeping the chats linked to accounts in `links`.
+fn session_linking(
+    opener: FakeOpener,
+    commands: Vec<Command>,
+    links: &std::path::Path,
+) -> Vec<Seen> {
+    session_with(opener, commands, None, Some(links.to_path_buf()))
+}
+
+fn session_with(
+    opener: FakeOpener,
+    commands: Vec<Command>,
+    home: Option<std::path::PathBuf>,
+    links: Option<std::path::PathBuf>,
+) -> Vec<Seen> {
     let events = Recorder::default();
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -517,7 +535,7 @@ fn session_saving_to(
         .unwrap();
     let local = tokio::task::LocalSet::new();
     let (sender, receiver) = mpsc::unbounded_channel();
-    let session = local.spawn_local(run(opener, events.clone(), receiver, home));
+    let session = local.spawn_local(run(opener, events.clone(), receiver, home, links));
     local.block_on(&runtime, async {
         for command in commands {
             sender.send(command).unwrap();
@@ -1835,4 +1853,73 @@ fn a_failed_lookup_reports_nothing() {
     );
 
     assert!(!seen.iter().any(|seen| matches!(seen, Seen::Discovered(_))));
+}
+
+/// A reply from PEER answering our message to their phone number identity.
+fn reply_to_our_pni_message(text: &str, sent_at: u64) -> Content {
+    let mut content = text_from_peer(text, sent_at);
+    content.metadata.pni_verified = Some(Pni::from(Uuid::parse_str(&PEER_PNI[4..]).unwrap()));
+    content
+}
+
+const PEER_PNI: &str = "PNI:7c8d9e0f-1a2b-4c3d-8e4f-5a6b7c8d9e0f";
+
+fn messages(seen: &[Seen]) -> Vec<&Incoming> {
+    seen.iter()
+        .filter_map(|seen| match seen {
+            Seen::Message(message) => Some(message),
+            _ => None,
+        })
+        .collect()
+}
+
+// The reply joins the chat we began at their phone number identity, and we
+// write to their account from then on.
+#[test]
+fn a_reply_signed_by_the_phone_number_identity_joins_the_chat_begun_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let signal = FakeSignal {
+        arriving: vec![reply_to_our_pni_message("hi", 1_700_000_000_001)],
+        ..Default::default()
+    };
+
+    let seen = session_linking(
+        FakeOpener::Opens(signal.clone()),
+        vec![
+            Command::Start,
+            Command::Send {
+                recipient: PEER_PNI.into(),
+                sent_at: 1_700_000_000_002,
+                text: "hello again".into(),
+            },
+        ],
+        &dir.path().join("links"),
+    );
+
+    assert_eq!(messages(&seen)[0].sender, PEER_PNI);
+    assert_eq!(signal.sent.borrow()[0].0, aci(PEER));
+}
+
+#[test]
+fn linked_chats_are_remembered_across_sessions() {
+    let dir = tempfile::tempdir().unwrap();
+    let links = dir.path().join("links");
+    session_linking(
+        FakeOpener::Opens(FakeSignal {
+            arriving: vec![reply_to_our_pni_message("hi", 1_700_000_000_001)],
+            ..Default::default()
+        }),
+        vec![Command::Start],
+        &links,
+    );
+    let later = FakeSignal {
+        arriving: vec![text_from_peer("still there?", 1_700_000_000_003)],
+        contacts: vec![Uuid::parse_str(PEER).unwrap()],
+        ..Default::default()
+    };
+
+    let seen = session_linking(FakeOpener::Opens(later), vec![Command::Start], &links);
+
+    assert!(seen.contains(&Seen::Listed(vec![PEER_PNI.into()])));
+    assert_eq!(messages(&seen)[0].sender, PEER_PNI);
 }

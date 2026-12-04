@@ -391,6 +391,7 @@ fn a_backend_without_a_store_reports_not_registered_before_free_returns() {
         callbacks(log),
         "+358401234567".into(),
         None,
+        None,
     );
 
     unsafe {

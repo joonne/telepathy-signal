@@ -30,6 +30,7 @@ use crate::group::{
     title,
 };
 use crate::incoming::{Incoming, compose, incoming};
+use crate::linked::{LinkBook, Linked};
 use crate::outgoing::{self, SendFailure};
 use crate::quote::{Quoted, author_name, quoted, quoted_text};
 use crate::reaction::{Reaction, reaction};
@@ -226,12 +227,19 @@ pub async fn run(
     // Attachments are saved under this folder's Pictures, Videos, Music and
     // Documents; without one they are not downloaded.
     home: Option<PathBuf>,
+    // Chats begun at a phone number identity, linked to the accounts that
+    // answered them; without a file the links last only this session.
+    links: Option<PathBuf>,
 ) {
-    let events = Rc::new(events);
+    let book = Rc::new(LinkBook::open(links));
+    let events = Rc::new(Linked {
+        events,
+        book: book.clone(),
+    });
     let mut connection: Option<Connection<_>> = None;
     let mut profile_name = None;
     while let Some(command) = commands.recv().await {
-        match command {
+        match book.command(command) {
             Command::Start if connection.is_some() => {}
             Command::Start => match opener.open().await {
                 Ok(signal) => {
@@ -242,6 +250,7 @@ pub async fn run(
                         profile_name.clone(),
                         groups.clone(),
                         home.clone(),
+                        book.clone(),
                     ));
                     connection = Some(Connection {
                         signal,
@@ -452,6 +461,7 @@ async fn receive(
     profile_name: Option<Name>,
     groups: GroupKeys,
     home: Option<PathBuf>,
+    book: Rc<LinkBook>,
 ) {
     let mut messages = match signal.messages().await {
         Ok(messages) => messages,
@@ -488,6 +498,13 @@ async fn receive(
     let titles = Titles::default();
     loop {
         while let Some(content) = messages.next().await {
+            // A reply to our message at their phone number identity proves
+            // the account is theirs: it joins the chat begun there.
+            if let (Some(pni), ServiceId::Aci(aci)) =
+                (content.metadata.pni_verified, content.metadata.sender)
+            {
+                book.link(pni, aci);
+            }
             match revision(&content) {
                 Some(Revision::Edited(edit)) => {
                     tokio::task::spawn_local(deliver_edit(signal.clone(), events.clone(), edit));

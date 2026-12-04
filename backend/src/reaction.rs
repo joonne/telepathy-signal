@@ -8,7 +8,7 @@ use crate::group::group_id;
 use crate::quote::aci_of;
 
 /// A peer reacted to a message.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reaction {
     /// The reactor's ACI.
     pub sender: String,

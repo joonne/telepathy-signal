@@ -283,6 +283,7 @@ impl SignalBackend {
         callbacks: SignalBackendCallbacks,
         account: String,
         home: Option<std::path::PathBuf>,
+        links: Option<std::path::PathBuf>,
     ) -> *mut SignalBackend {
         let (commands, receiver) = mpsc::unbounded_channel();
         let thread = std::thread::spawn(move || {
@@ -294,7 +295,10 @@ impl SignalBackend {
             };
             let local = tokio::task::LocalSet::new();
             // Dropping the LocalSet cancels any send still in flight.
-            local.block_on(&runtime, session::run(opener, callbacks, receiver, home));
+            local.block_on(
+                &runtime,
+                session::run(opener, callbacks, receiver, home, links),
+            );
         });
         Box::into_raw(Box::new(SignalBackend {
             commands,
@@ -332,7 +336,9 @@ pub unsafe extern "C" fn signal_backend_new(
     .unwrap_or_default();
     // Attachments go where the phone's own apps look, under the home folder.
     let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
-    SignalBackend::spawn(PresageOpener::new(store), callbacks, account, home)
+    // Linked chats are kept beside the store, in the account's folder.
+    let links = store.parent().map(|folder| folder.join("links"));
+    SignalBackend::spawn(PresageOpener::new(store), callbacks, account, home, links)
 }
 
 /// # Safety

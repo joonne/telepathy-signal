@@ -1,0 +1,187 @@
+//! Keeps a chat begun at a phone number identity one chat once its owner's
+//! account answers: telepathy-signal hears of the account by the chat's PNI,
+//! and what it sends to the PNI goes to the account.
+
+use std::cell::RefCell;
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+
+use presage::libsignal_service::protocol::{Aci, Pni, ServiceId};
+
+use crate::contact::Name;
+use crate::group::GroupInfo;
+use crate::incoming::Incoming;
+use crate::links::Links;
+use crate::outgoing::SendFailure;
+use crate::reaction::Reaction;
+use crate::receipt::Kind;
+use crate::session::{Command, Events, Failure};
+use crate::timer::TimerChange;
+
+/// The account's links, read from and saved to `path` when there is one.
+pub struct LinkBook {
+    links: RefCell<Links>,
+    path: Option<PathBuf>,
+}
+
+impl LinkBook {
+    pub fn open(path: Option<PathBuf>) -> Self {
+        let text = path
+            .as_ref()
+            .and_then(|path| fs::read_to_string(path).ok())
+            .unwrap_or_default();
+        LinkBook {
+            links: RefCell::new(Links::parse(&text)),
+            path,
+        }
+    }
+
+    /// Links the chat begun at `pni` to `aci`, saving the links if they changed.
+    pub fn link(&self, pni: Pni, aci: Aci) {
+        let pni = ServiceId::from(pni).service_id_string();
+        let aci = ServiceId::from(aci).service_id_string();
+        if !self.links.borrow_mut().link(&pni, &aci) {
+            return;
+        }
+        if let Some(path) = &self.path {
+            // Only the account's owner reads who answered whom.
+            let saved = fs::write(path, self.links.borrow().serialize())
+                .and_then(|()| fs::set_permissions(path, fs::Permissions::from_mode(0o600)));
+            drop(saved);
+        }
+    }
+
+    pub fn chat(&self, id: &str) -> String {
+        self.links.borrow().chat(id)
+    }
+
+    fn account(&self, id: &str) -> String {
+        self.links.borrow().account(id)
+    }
+
+    /// The command with its chats named by the accounts to write to.
+    pub fn command(&self, command: Command) -> Command {
+        match command {
+            Command::Send {
+                recipient,
+                sent_at,
+                text,
+            } => Command::Send {
+                recipient: self.account(&recipient),
+                sent_at,
+                text,
+            },
+            Command::Acknowledge { sender, sent_at } => Command::Acknowledge {
+                sender: self.account(&sender),
+                sent_at,
+            },
+            Command::MarkRead { sender, sent_at } => Command::MarkRead {
+                sender: self.account(&sender),
+                sent_at,
+            },
+            Command::Forget { chat, sent_at } => Command::Forget {
+                chat: self.account(&chat),
+                sent_at,
+            },
+            Command::SendFiles {
+                chat,
+                sent_at,
+                files,
+                caption,
+            } => Command::SendFiles {
+                chat: self.account(&chat),
+                sent_at,
+                files,
+                caption,
+            },
+            command => command,
+        }
+    }
+}
+
+/// Events with linked accounts named by the chats they answered.
+pub struct Linked<E> {
+    pub events: E,
+    pub book: std::rc::Rc<LinkBook>,
+}
+
+impl<E: Events> Linked<E> {
+    fn chat(&self, id: &str) -> String {
+        self.book.chat(id)
+    }
+
+    fn incoming(&self, message: &Incoming) -> Incoming {
+        Incoming {
+            sender: self.chat(&message.sender),
+            group: message.group.clone(),
+            sent_at: message.sent_at,
+            text: message.text.clone(),
+            expire_timer: message.expire_timer,
+        }
+    }
+}
+
+impl<E: Events> Events for Linked<E> {
+    fn connected(&self) {
+        self.events.connected();
+    }
+    fn failed(&self, failure: Failure) {
+        self.events.failed(failure);
+    }
+    fn message_received(&self, message: &Incoming) {
+        self.events.message_received(&self.incoming(message));
+    }
+    fn send_failed(&self, recipient: &str, sent_at: u64, failure: SendFailure) {
+        self.events
+            .send_failed(&self.chat(recipient), sent_at, failure);
+    }
+    fn receipt(&self, peer: &str, sent_at: u64, kind: Kind) {
+        self.events.receipt(&self.chat(peer), sent_at, kind);
+    }
+    fn named(&self, peer: &str, name: &Name) {
+        self.events.named(&self.chat(peer), name);
+    }
+    fn avatar(&self, peer: &str, token: &str, picture: &[u8]) {
+        self.events.avatar(&self.chat(peer), token, picture);
+    }
+    fn listed(&self, peers: &[String]) {
+        let peers: Vec<String> = peers.iter().map(|peer| self.chat(peer)).collect();
+        self.events.listed(&peers);
+    }
+    fn titled(&self, group: &str, title: &str) {
+        self.events.titled(group, title);
+    }
+    fn groups(&self, groups: &[GroupInfo]) {
+        self.events.groups(groups);
+    }
+    fn timer_changed(&self, change: &TimerChange) {
+        self.events.timer_changed(&TimerChange {
+            sender: self.chat(&change.sender),
+            ..change.clone()
+        });
+    }
+    fn edited(&self, message: &Incoming) {
+        self.events.edited(&self.incoming(message));
+    }
+    fn deleted(&self, sender: &str, sent_at: u64) {
+        self.events.deleted(&self.chat(sender), sent_at);
+    }
+    fn reacted(&self, reaction: &Reaction) {
+        self.events.reacted(&Reaction {
+            sender: self.chat(&reaction.sender),
+            target_author: self.chat(&reaction.target_author),
+            ..reaction.clone()
+        });
+    }
+    fn discovered(&self, found: &[(String, String)]) {
+        let found: Vec<(String, String)> = found
+            .iter()
+            .map(|(number, account)| (number.clone(), self.chat(account)))
+            .collect();
+        self.events.discovered(&found);
+    }
+    fn expiring(&self, chat: &str, sent_at: u64, timer: u32) {
+        self.events.expiring(&self.chat(chat), sent_at, timer);
+    }
+}
