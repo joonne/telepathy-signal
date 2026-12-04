@@ -69,10 +69,13 @@ void signal_backend_forget(SignalBackend *backend, const char *chat, uint64_t se
     backend->forgotten.emplace_back(chat, sent_at);
 }
 
-void signal_backend_discover(SignalBackend *backend, const char *const *numbers, size_t count)
+void signal_backend_discover(SignalBackend *backend, const char *const *numbers,
+                             const char *const *found_before, size_t count)
 {
-    for (size_t i = 0; i < count; ++i)
+    for (size_t i = 0; i < count; ++i) {
         backend->discovering.emplace_back(numbers[i]);
+        backend->foundBefore.emplace_back(found_before[i]);
+    }
 }
 
 void signal_backend_list_groups(SignalBackend *backend)

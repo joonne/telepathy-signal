@@ -101,7 +101,7 @@ void Discovery::connected()
     QStringList numbers;
     for (const BookEntry &entry : book)
         numbers.append(entry.number);
-    m_lookup(numbers);
+    m_lookup(numbers, cached.found);
 }
 
 void Discovery::discovered(const QMap<QString, QString> &found)

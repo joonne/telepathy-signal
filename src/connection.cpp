@@ -113,7 +113,9 @@ SignalConnection::SignalConnection(const QDBusConnection &dbusConnection, const 
     });
     // The address book's people on Signal join the contact list.
     m_discovery = std::make_unique<Discovery>(
-        std::move(readBook), [this](const QStringList &numbers) { m_backend->discover(numbers); },
+        std::move(readBook), [this](const QStringList &numbers, const QMap<QString, QString> &foundBefore) {
+            m_backend->discover(numbers, foundBefore);
+        },
         [this](const QList<QPair<QString, BookEntry>> &peers) { onFound(peers); },
         discoveredPath(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation),
                        account));

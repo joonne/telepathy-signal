@@ -54,8 +54,10 @@ class Discovery
 {
 public:
     using ReadBook = std::function<QList<BookEntry>()>;
-    // Asks Signal which numbers it knows; the answer comes to discovered().
-    using Lookup = std::function<void(const QStringList &numbers)>;
+    // Asks Signal which numbers it knows, telling what the last lookup found
+    // for them; the answer comes to discovered().
+    using Lookup =
+        std::function<void(const QStringList &numbers, const QMap<QString, QString> &foundBefore)>;
     // The found peers' ACIs, each with its address book entry.
     using Found = std::function<void(const QList<QPair<QString, BookEntry>> &peers)>;
     using Clock = std::function<QDateTime()>;

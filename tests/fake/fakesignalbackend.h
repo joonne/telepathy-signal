@@ -31,6 +31,7 @@ struct SignalBackend
     std::vector<std::pair<std::string, uint64_t>> forgotten;
     std::vector<std::string> filesSentTo;
     std::vector<std::string> discovering;
+    std::vector<std::string> foundBefore;
 };
 
 namespace fake {

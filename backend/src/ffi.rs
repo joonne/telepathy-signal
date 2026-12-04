@@ -510,23 +510,36 @@ pub unsafe extern "C" fn signal_backend_list_groups(backend: *mut SignalBackend)
 }
 
 /// # Safety
-/// `backend` comes from signal_backend_new() and is not freed; `numbers`
-/// points to `count` NUL-terminated strings.
+/// `backend` comes from signal_backend_new() and is not freed; `numbers` and
+/// `found_before` each point to `count` NUL-terminated strings.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn signal_backend_discover(
     backend: *mut SignalBackend,
     numbers: *const *const c_char,
+    found_before: *const *const c_char,
     count: usize,
 ) {
-    let numbers = if count == 0 {
-        Vec::new()
-    } else {
-        unsafe { std::slice::from_raw_parts(numbers, count) }
+    let strings = |strings: *const *const c_char| -> Vec<String> {
+        if count == 0 || strings.is_null() {
+            return Vec::new();
+        }
+        unsafe { std::slice::from_raw_parts(strings, count) }
             .iter()
-            .map(|number| rust_string(*number))
+            .map(|string| rust_string(*string))
             .collect()
     };
-    unsafe { &*backend }.command(Command::Discover { numbers });
+    let numbers = strings(numbers);
+    // An empty string: the number was not found before.
+    let found_before = numbers
+        .iter()
+        .cloned()
+        .zip(strings(found_before))
+        .filter(|(_, account)| !account.is_empty())
+        .collect();
+    unsafe { &*backend }.command(Command::Discover {
+        numbers,
+        found_before,
+    });
 }
 
 /// # Safety

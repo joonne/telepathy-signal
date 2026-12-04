@@ -129,8 +129,11 @@ void signal_backend_set_profile_name(SignalBackend *backend, const char *display
 void signal_backend_forget(SignalBackend *backend, const char *chat, uint64_t sent_at);
 // Once connected: find which of the count address book numbers are on Signal
 // and report them through the discovered callback. Numbers without a country
-// code take ours. Ignored while not connected.
-void signal_backend_discover(SignalBackend *backend, const char *const *numbers, size_t count);
+// code take ours. found_before gives, for each number, what the last lookup
+// found ("" if nothing): a number found by its PNI and now as an account
+// links the two. Ignored while not connected.
+void signal_backend_discover(SignalBackend *backend, const char *const *numbers,
+                             const char *const *found_before, size_t count);
 // Once connected: report the groups through the groups callback.
 void signal_backend_list_groups(SignalBackend *backend);
 // Answer the invitation of the group with this public identifier; the groups

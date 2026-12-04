@@ -1796,6 +1796,7 @@ fn address_book_numbers_found_on_signal_are_reported_as_written_with_their_accou
             Command::Start,
             Command::Discover {
                 numbers: vec!["07700 900123".into(), "call me".into()],
+                found_before: vec![],
             },
         ],
     );
@@ -1824,6 +1825,7 @@ fn a_number_found_without_its_account_is_reported_with_its_phone_number_identity
             Command::Start,
             Command::Discover {
                 numbers: vec!["07700 900123".into()],
+                found_before: vec![],
             },
         ],
     );
@@ -1848,6 +1850,7 @@ fn a_failed_lookup_reports_nothing() {
             Command::Start,
             Command::Discover {
                 numbers: vec!["07700 900123".into()],
+                found_before: vec![],
             },
         ],
     );
@@ -1922,4 +1925,39 @@ fn linked_chats_are_remembered_across_sessions() {
 
     assert!(seen.contains(&Seen::Listed(vec![PEER_PNI.into()])));
     assert_eq!(messages(&seen)[0].sender, PEER_PNI);
+}
+
+// A number found first by its phone number identity and later as an account
+// (once we hold the profile key) is one person: Signal says so.
+#[test]
+fn a_number_found_again_as_an_account_joins_the_chat_begun_at_its_pni() {
+    let dir = tempfile::tempdir().unwrap();
+    let signal = FakeSignal {
+        on_signal: vec![(PEER_NUMBER.into(), aci(PEER))],
+        arriving: vec![],
+        ..Default::default()
+    };
+
+    let seen = session_linking(
+        FakeOpener::Opens(signal.clone()),
+        vec![
+            Command::Start,
+            Command::Discover {
+                numbers: vec!["07700 900123".into()],
+                found_before: vec![("07700 900123".into(), PEER_PNI.into())],
+            },
+            Command::Send {
+                recipient: PEER_PNI.into(),
+                sent_at: 1_700_000_000_002,
+                text: "hello again".into(),
+            },
+        ],
+        &dir.path().join("links"),
+    );
+
+    assert!(seen.contains(&Seen::Discovered(vec![(
+        "07700 900123".into(),
+        PEER_PNI.into()
+    )])));
+    assert_eq!(signal.sent.borrow()[0].0, aci(PEER));
 }

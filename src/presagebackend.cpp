@@ -31,13 +31,13 @@ void onFailed(void *context, int32_t code)
 void onMessageReceived(void *context, const char *sender, const char *group, uint64_t sentAt,
                        const char *text, uint32_t expireTimer)
 {
-    const std::optional<QString> aci = parseAci(QString::fromUtf8(sender));
+    const std::optional<QString> id = parsePeer(QString::fromUtf8(sender));
     const std::optional<QString> groupId =
         group ? parseGroupId(QString::fromUtf8(group)) : std::optional<QString>(QString());
-    if (!aci || !groupId)
+    if (!id || !groupId)
         return;
     IncomingMessage message;
-    message.sender = *aci;
+    message.sender = *id;
     message.group = *groupId;
     message.sentAt = sentAt;
     message.text = QString::fromUtf8(text);
@@ -77,20 +77,20 @@ std::optional<Backend::Receipt> receiptFrom(int32_t kind)
 
 void onReceipt(void *context, const char *peer, uint64_t sentAt, int32_t kind)
 {
-    const std::optional<QString> aci = parseAci(QString::fromUtf8(peer));
+    const std::optional<QString> id = parsePeer(QString::fromUtf8(peer));
     const std::optional<Backend::Receipt> receipt = receiptFrom(kind);
-    if (!aci || !receipt)
+    if (!id || !receipt)
         return;
-    Q_EMIT backendFor(context)->receiptReceived(*aci, sentAt, *receipt);
+    Q_EMIT backendFor(context)->receiptReceived(*id, sentAt, *receipt);
 }
 
 void onNamed(void *context, const char *peer, const char *given, const char *family)
 {
-    const std::optional<QString> aci = parseAci(QString::fromUtf8(peer));
-    if (!aci)
+    const std::optional<QString> id = parsePeer(QString::fromUtf8(peer));
+    if (!id)
         return;
     Q_EMIT backendFor(context)->peerNamed(
-        *aci, PeerName{QString::fromUtf8(given), family ? QString::fromUtf8(family) : QString()});
+        *id, PeerName{QString::fromUtf8(given), family ? QString::fromUtf8(family) : QString()});
 }
 
 void onDiscovered(void *context, const char *const *numbers, const char *const *accounts,
@@ -106,12 +106,12 @@ void onDiscovered(void *context, const char *const *numbers, const char *const *
 
 void onListed(void *context, const char *const *peers, size_t count)
 {
-    QStringList acis;
+    QStringList listedPeers;
     for (size_t i = 0; i < count; ++i) {
-        if (const std::optional<QString> aci = parseAci(QString::fromUtf8(peers[i])))
-            acis << *aci;
+        if (const std::optional<QString> id = parsePeer(QString::fromUtf8(peers[i])))
+            listedPeers << *id;
     }
-    Q_EMIT backendFor(context)->peersListed(acis);
+    Q_EMIT backendFor(context)->peersListed(listedPeers);
 }
 
 void onTitled(void *context, const char *group, const char *title)
@@ -166,13 +166,13 @@ void onExpiring(void *context, const char *chat, uint64_t sentAt, uint32_t timer
 void onTimerChanged(void *context, const char *sender, const char *group, uint64_t sentAt,
                     uint32_t timer)
 {
-    const std::optional<QString> aci = parseAci(QString::fromUtf8(sender));
+    const std::optional<QString> id = parsePeer(QString::fromUtf8(sender));
     const std::optional<QString> groupId =
         group ? parseGroupId(QString::fromUtf8(group)) : std::optional<QString>(QString());
-    if (!aci || !groupId)
+    if (!id || !groupId)
         return;
     TimerChange change;
-    change.sender = *aci;
+    change.sender = *id;
     change.group = *groupId;
     change.sentAt = sentAt;
     change.timer = timer;
@@ -181,32 +181,32 @@ void onTimerChanged(void *context, const char *sender, const char *group, uint64
 
 void onMessageEdited(void *context, const char *sender, uint64_t sentAt, const char *text)
 {
-    const std::optional<QString> aci = parseAci(QString::fromUtf8(sender));
-    if (!aci)
+    const std::optional<QString> id = parsePeer(QString::fromUtf8(sender));
+    if (!id)
         return;
-    Q_EMIT backendFor(context)->messageEdited(*aci, sentAt, QString::fromUtf8(text));
+    Q_EMIT backendFor(context)->messageEdited(*id, sentAt, QString::fromUtf8(text));
 }
 
 void onMessageDeleted(void *context, const char *sender, uint64_t sentAt)
 {
-    const std::optional<QString> aci = parseAci(QString::fromUtf8(sender));
-    if (!aci)
+    const std::optional<QString> id = parsePeer(QString::fromUtf8(sender));
+    if (!id)
         return;
-    Q_EMIT backendFor(context)->messageDeleted(*aci, sentAt);
+    Q_EMIT backendFor(context)->messageDeleted(*id, sentAt);
 }
 
 void onReacted(void *context, const char *sender, const char *group, uint64_t sentAt,
                const char *emoji, const char *targetAuthor, uint64_t targetSentAt,
                uint32_t expireTimer)
 {
-    const std::optional<QString> aci = parseAci(QString::fromUtf8(sender));
-    const std::optional<QString> author = parseAci(QString::fromUtf8(targetAuthor));
+    const std::optional<QString> id = parsePeer(QString::fromUtf8(sender));
+    const std::optional<QString> author = parsePeer(QString::fromUtf8(targetAuthor));
     const std::optional<QString> groupId =
         group ? parseGroupId(QString::fromUtf8(group)) : std::optional<QString>(QString());
-    if (!aci || !author || !groupId)
+    if (!id || !author || !groupId)
         return;
     Reaction reaction;
-    reaction.sender = *aci;
+    reaction.sender = *id;
     reaction.group = *groupId;
     reaction.sentAt = sentAt;
     reaction.emoji = QString::fromUtf8(emoji);
@@ -219,12 +219,12 @@ void onReacted(void *context, const char *sender, const char *group, uint64_t se
 void onAvatar(void *context, const char *peer, const char *token, const uint8_t *data,
               size_t size)
 {
-    const std::optional<QString> aci = parseAci(QString::fromUtf8(peer));
-    if (!aci)
+    const std::optional<QString> id = parsePeer(QString::fromUtf8(peer));
+    if (!id)
         return;
     // The bytes are the back end's only during the call.
     Q_EMIT backendFor(context)->avatarReceived(
-        *aci, QString::fromUtf8(token),
+        *id, QString::fromUtf8(token),
         QByteArray(reinterpret_cast<const char *>(data), int(size)));
 }
 
@@ -311,15 +311,22 @@ void PresageBackend::listGroups()
     signal_backend_list_groups(m_backend);
 }
 
-void PresageBackend::discover(const QStringList &numbers)
+void PresageBackend::discover(const QStringList &numbers,
+                              const QMap<QString, QString> &foundBefore)
 {
     std::vector<QByteArray> utf8;
-    for (const QString &number : numbers)
+    std::vector<QByteArray> before;
+    for (const QString &number : numbers) {
         utf8.push_back(number.toUtf8());
+        before.push_back(foundBefore.value(number).toUtf8());
+    }
     std::vector<const char *> pointers;
-    for (const QByteArray &number : utf8)
-        pointers.push_back(number.constData());
-    signal_backend_discover(m_backend, pointers.data(), pointers.size());
+    std::vector<const char *> beforePointers;
+    for (size_t i = 0; i < utf8.size(); ++i) {
+        pointers.push_back(utf8[i].constData());
+        beforePointers.push_back(before[i].constData());
+    }
+    signal_backend_discover(m_backend, pointers.data(), beforePointers.data(), pointers.size());
 }
 
 void PresageBackend::acceptInvitation(const QString &group)

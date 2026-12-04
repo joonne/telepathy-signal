@@ -22,7 +22,10 @@ struct Harness
 {
     explicit Harness(const QString &path)
         : discovery([this] { return book; },
-                    [this](const QStringList &numbers) { lookups.append(numbers); },
+                    [this](const QStringList &numbers, const QMap<QString, QString> &foundBefore) {
+                        lookups.append(numbers);
+                        before.append(foundBefore);
+                    },
                     [this](const Peers &peers) { found.append(peers); }, path,
                     [this] { return now; })
     {
@@ -31,6 +34,7 @@ struct Harness
     QList<BookEntry> book{Ada, Charles};
     QDateTime now = Checked;
     QList<QStringList> lookups;
+    QList<QMap<QString, QString>> before;
     Peers found;
     Discovery discovery;
 };
@@ -167,6 +171,24 @@ private Q_SLOTS:
         QVERIFY(again.lookups.isEmpty());
         QCOMPARE(again.found.size(), 1);
         QCOMPARE(again.found[0].first, Peer);
+    }
+
+    // A number found by its phone number identity may come back as an
+    // account: the back end links the two when it knows what was found before.
+    void aLookupCarriesWhatWasFoundBefore()
+    {
+        const QString pni = QStringLiteral("PNI:1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d");
+        {
+            Harness first(cachePath());
+            first.discovery.connected();
+            first.discovery.discovered({{Number, pni}});
+        }
+        Harness again(cachePath());
+        again.now = Checked.addDays(1);
+
+        again.discovery.connected();
+
+        QCOMPARE(again.before, (QList<QMap<QString, QString>>{{{Number, pni}}}));
     }
 
     void aReconnectionADayLaterLooksUpAgain()

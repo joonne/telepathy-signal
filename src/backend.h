@@ -15,7 +15,7 @@
 // A text message from a Signal peer, to us or to a group.
 struct IncomingMessage
 {
-    QString sender; // the peer's ACI
+    QString sender; // the peer's ACI, or the PNI of the chat it answered
     QString group; // the group's public identifier; empty for a message to us alone
     quint64 sentAt = 0; // Signal timestamp: milliseconds since the epoch
     QString text;
@@ -42,7 +42,7 @@ struct SharedFile
 // A peer set a chat's disappearing timer.
 struct TimerChange
 {
-    QString sender; // the peer's ACI
+    QString sender; // the peer's ACI, or the PNI of the chat it answered
     QString group; // the group's public identifier; empty for a 1:1 chat
     quint64 sentAt = 0;
     uint timer = 0; // seconds; 0 is off
@@ -122,7 +122,8 @@ public:
                            const QString &caption) = 0;
     // Find which address book numbers are on Signal, once connected; the
     // answer comes through discovered().
-    virtual void discover(const QStringList &numbers) = 0;
+    // foundBefore: what the last lookup found, by number.
+    virtual void discover(const QStringList &numbers, const QMap<QString, QString> &foundBefore) = 0;
     virtual void acceptInvitation(const QString &group) = 0;
     virtual void declineInvitation(const QString &group) = 0;
 

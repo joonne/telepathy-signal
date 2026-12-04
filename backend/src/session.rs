@@ -202,6 +202,8 @@ pub enum Command {
     /// Find which of these address book numbers are on Signal.
     Discover {
         numbers: Vec<String>,
+        /// What the last lookup found for these numbers, by number.
+        found_before: Vec<(String, String)>,
     },
     /// Join the group with this public identifier, which invited our account.
     AcceptInvitation {
@@ -349,12 +351,17 @@ pub async fn run(
                 }
             }
             // Offline, nothing is found: telepathy-signal asks on connecting.
-            Command::Discover { numbers } => {
+            Command::Discover {
+                numbers,
+                found_before,
+            } => {
                 if let Some(connection) = &connection {
                     tokio::task::spawn_local(discover(
                         connection.signal.clone(),
                         events.clone(),
+                        book.clone(),
                         numbers,
+                        found_before,
                     ));
                 }
             }
@@ -390,7 +397,9 @@ pub async fn run(
 async fn discover(
     mut signal: impl Signal + 'static,
     events: Rc<impl Events + 'static>,
+    book: Rc<LinkBook>,
     numbers: Vec<String>,
+    found_before: Vec<(String, String)>,
 ) {
     let own = signal.own_number();
     let written: Vec<(String, String)> = numbers
@@ -415,6 +424,20 @@ async fn discover(
             Some((number, account.service_id_string()))
         })
         .collect();
+    // A number that gave its phone number identity before and its account
+    // now is one person: the account joins the chat begun at the PNI.
+    let before: HashMap<String, String> = found_before.into_iter().collect();
+    for (number, account) in &found {
+        let parsed = (
+            before
+                .get(number)
+                .and_then(|id| ServiceId::parse_from_service_id_string(id)),
+            ServiceId::parse_from_service_id_string(account),
+        );
+        if let (Some(ServiceId::Pni(pni)), Some(ServiceId::Aci(aci))) = parsed {
+            book.link(pni, aci);
+        }
+    }
     events.discovered(&found);
 }
 

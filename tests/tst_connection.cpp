@@ -46,7 +46,10 @@ public:
     }
     void setProfileName(const QString &displayName) override { profileNames << displayName; }
     void listGroups() override { ++groupLists; }
-    void discover(const QStringList &numbers) override { discovering.append(numbers); }
+    void discover(const QStringList &numbers, const QMap<QString, QString> &) override
+    {
+        discovering.append(numbers);
+    }
     void forget(const QString &chat, quint64 sentAt) override { forgotten << qMakePair(chat, sentAt); }
     void sendFiles(const QString &chat, quint64 sentAt, const QList<SharedFile> &files,
                    const QString &caption) override

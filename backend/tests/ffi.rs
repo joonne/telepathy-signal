@@ -410,7 +410,13 @@ fn a_backend_without_a_store_reports_not_registered_before_free_returns() {
         signal_backend_forget(backend, c"peer".as_ptr(), 12);
         // Offline: nothing is found, and no event.
         let numbers = [c"07700 900123".as_ptr()];
-        signal_backend_discover(backend, numbers.as_ptr(), numbers.len());
+        let found_before = [c"".as_ptr()];
+        signal_backend_discover(
+            backend,
+            numbers.as_ptr(),
+            found_before.as_ptr(),
+            numbers.len(),
+        );
         let file = SignalFile {
             data: b"jpeg".as_ptr(),
             size: 4,

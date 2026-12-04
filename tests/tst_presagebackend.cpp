@@ -171,6 +171,30 @@ private Q_SLOTS:
         QVERIFY(received[0][0].value<IncomingMessage>().group.isEmpty());
     }
 
+    // A person who answered our message to their phone number identity is
+    // known by it: the back end names them so in everything it reports.
+    void reportsAPersonLinkedToTheirPhoneNumberIdentity()
+    {
+        const char *pni = "PNI:1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
+        PresageBackend backend(QStringLiteral("+358401234567"));
+        QSignalSpy received(&backend, &Backend::messageReceived);
+        QSignalSpy listed(&backend, &Backend::peersListed);
+        QSignalSpy receipts(&backend, &Backend::receiptReceived);
+        const SignalBackendCallbacks callbacks = fake::current()->callbacks;
+        const char *peers[] = {pni};
+
+        callbacks.message_received(callbacks.context, pni, nullptr, 1700000000123, "hei", 0);
+        callbacks.listed(callbacks.context, peers, 1);
+        callbacks.receipt(callbacks.context, pni, 1700000000124, SIGNAL_RECEIPT_DELIVERED);
+
+        QTRY_COMPARE(received.count(), 1);
+        QCOMPARE(received[0][0].value<IncomingMessage>().sender, QString::fromUtf8(pni));
+        QTRY_COMPARE(listed.count(), 1);
+        QCOMPARE(listed[0][0].toStringList(), QStringList{QString::fromUtf8(pni)});
+        QTRY_COMPARE(receipts.count(), 1);
+        QCOMPARE(receipts[0][0].toString(), QString::fromUtf8(pni));
+    }
+
     void reportsGroupTitles()
     {
         PresageBackend backend(QStringLiteral("+358401234567"));
@@ -498,10 +522,22 @@ private Q_SLOTS:
     {
         PresageBackend backend(QStringLiteral("+358401234567"));
 
-        backend.discover({QStringLiteral("07700 900123"), QStringLiteral("07700 900124")});
+        backend.discover({QStringLiteral("07700 900123"), QStringLiteral("07700 900124")}, {});
 
         QCOMPARE(fake::current()->discovering,
                  (std::vector<std::string>{"07700 900123", "07700 900124"}));
+    }
+
+    void discoveryTellsWhatEachNumberWasFoundAsBefore()
+    {
+        PresageBackend backend(QStringLiteral("+358401234567"));
+
+        backend.discover({QStringLiteral("07700 900123"), QStringLiteral("07700 900124")},
+                         {{QStringLiteral("07700 900124"),
+                           QStringLiteral("PNI:1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d")}});
+
+        QCOMPARE(fake::current()->foundBefore,
+                 (std::vector<std::string>{"", "PNI:1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"}));
     }
 
     void reportsTheNumbersFoundWithAnAccountOrAPhoneNumberIdentity()
