@@ -14,6 +14,7 @@ use presage::libsignal_service::content::{
     AttachmentPointer, Content, DataMessage, ReceiptMessage,
 };
 use presage::libsignal_service::prelude::Uuid;
+use presage::libsignal_service::prelude::phonenumber::Mode;
 use presage::libsignal_service::profile_name::ProfileName;
 use presage::libsignal_service::proto::receipt_message::Type;
 use presage::libsignal_service::protocol::ServiceId;
@@ -295,6 +296,32 @@ impl Signal for Manager<SqliteStore, Registered> {
         // The store is a handle on its database. Gone already is as good as deleted.
         let mut store = self.store().clone();
         let _ = store.delete_message(&thread, sent_at).await;
+    }
+
+    fn own_number(&self) -> String {
+        self.registration_data()
+            .phone_number
+            .format()
+            .mode(Mode::E164)
+            .to_string()
+    }
+
+    // A failed lookup finds no one; the next connection asks again.
+    async fn discover(&mut self, numbers: Vec<String>) -> Vec<(String, Uuid)> {
+        let found = self
+            .discover_contacts_by_phone_number(numbers.iter().map(String::as_str))
+            .await
+            .unwrap_or_default();
+        found
+            .into_iter()
+            .filter_map(|(number, account)| match account? {
+                ServiceId::Aci(aci) => Some((
+                    number.format().mode(Mode::E164).to_string(),
+                    Uuid::from(aci),
+                )),
+                ServiceId::Pni(_) => None,
+            })
+            .collect()
     }
 
     fn own_ids(&self) -> Ids {

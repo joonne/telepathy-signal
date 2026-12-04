@@ -24,6 +24,7 @@ use crate::attachment::{
 };
 use crate::avatar::avatar_token;
 use crate::contact::{Name, name, own_name};
+use crate::discovery::e164;
 use crate::group::{
     GroupInfo, Ids, Membership, StoredGroup, group_id, group_outgoing, master_key, membership,
     title,
@@ -80,6 +81,8 @@ pub trait Events {
     fn deleted(&self, sender: &str, sent_at: u64);
     /// A peer reacted to a message.
     fn reacted(&self, reaction: &Reaction);
+    /// These numbers (`+<country><number>`) are on Signal, with their ACIs.
+    fn discovered(&self, found: &[(String, String)]);
     /// Our message sent at `sent_at` in the chat (a peer's ACI or a group's
     /// public identifier) disappears `timer` seconds after sending.
     fn expiring(&self, chat: &str, sent_at: u64, timer: u32);
@@ -133,6 +136,11 @@ pub trait Signal: Clone {
     async fn forget(&mut self, chat: Chat, sent_at: u64);
     /// Our account's and our phone number's service IDs.
     fn own_ids(&self) -> Ids;
+    /// Our phone number, `+<country><number>`.
+    fn own_number(&self) -> String;
+    /// Which of the numbers (`+<country><number>`) are on Signal, with their
+    /// accounts' UUIDs.
+    async fn discover(&mut self, numbers: Vec<String>) -> Vec<(String, Uuid)>;
     /// Accepts the invitation sent to `invitee`, one of our own service IDs.
     async fn accept_invitation(&mut self, master_key: &[u8], invitee: &str) -> Result<(), Failure>;
     /// Declines the invitation sent to `invitee`, one of our own service IDs.
@@ -188,6 +196,10 @@ pub enum Command {
     },
     /// Report the stored groups we are in or invited to.
     ListGroups,
+    /// Find which of these address book numbers are on Signal.
+    Discover {
+        numbers: Vec<String>,
+    },
     /// Join the group with this public identifier, which invited our account.
     AcceptInvitation {
         group: String,
@@ -325,6 +337,16 @@ pub async fn run(
                     ));
                 }
             }
+            // Offline, nothing is found: telepathy-signal asks on connecting.
+            Command::Discover { numbers } => {
+                if let Some(connection) = &connection {
+                    tokio::task::spawn_local(discover(
+                        connection.signal.clone(),
+                        events.clone(),
+                        numbers,
+                    ));
+                }
+            }
             Command::AcceptInvitation { group } => {
                 answer(&connection, &events, &group, true);
             }
@@ -350,6 +372,26 @@ pub async fn run(
             }
         }
     }
+}
+
+/// Reports which of the address book's numbers are on Signal.
+async fn discover(
+    mut signal: impl Signal + 'static,
+    events: Rc<impl Events + 'static>,
+    numbers: Vec<String>,
+) {
+    let own = signal.own_number();
+    let numbers = numbers
+        .iter()
+        .filter_map(|number| e164(number, &own))
+        .collect();
+    let found: Vec<(String, String)> = signal
+        .discover(numbers)
+        .await
+        .into_iter()
+        .map(|(number, uuid)| (number, Aci::from(uuid).service_id_string()))
+        .collect();
+    events.discovered(&found);
 }
 
 /// Group titles announced on a connection, by public identifier.

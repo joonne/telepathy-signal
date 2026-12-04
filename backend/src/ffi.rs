@@ -48,6 +48,8 @@ pub struct SignalBackendCallbacks {
         ),
     >,
     pub avatar: Option<extern "C" fn(*mut c_void, *const c_char, *const c_char, *const u8, usize)>,
+    pub discovered:
+        Option<extern "C" fn(*mut c_void, *const *const c_char, *const *const c_char, usize)>,
 }
 
 /// SignalFile in signal_backend.h.
@@ -210,6 +212,21 @@ impl Events for SignalBackendCallbacks {
                 sender.as_ptr(),
                 message.sent_at,
                 text.as_ptr(),
+            );
+        }
+    }
+
+    fn discovered(&self, found: &[(String, String)]) {
+        if let Some(discovered) = self.discovered {
+            let numbers: Vec<CString> = found.iter().map(|(number, _)| c_string(number)).collect();
+            let accounts: Vec<CString> = found.iter().map(|(_, aci)| c_string(aci)).collect();
+            let numbers: Vec<*const c_char> = numbers.iter().map(|n| n.as_ptr()).collect();
+            let accounts: Vec<*const c_char> = accounts.iter().map(|a| a.as_ptr()).collect();
+            discovered(
+                self.context,
+                numbers.as_ptr(),
+                accounts.as_ptr(),
+                found.len(),
             );
         }
     }
@@ -484,6 +501,26 @@ pub unsafe extern "C" fn signal_backend_forget(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn signal_backend_list_groups(backend: *mut SignalBackend) {
     unsafe { &*backend }.command(Command::ListGroups);
+}
+
+/// # Safety
+/// `backend` comes from signal_backend_new() and is not freed; `numbers`
+/// points to `count` NUL-terminated strings.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn signal_backend_discover(
+    backend: *mut SignalBackend,
+    numbers: *const *const c_char,
+    count: usize,
+) {
+    let numbers = if count == 0 {
+        Vec::new()
+    } else {
+        unsafe { std::slice::from_raw_parts(numbers, count) }
+            .iter()
+            .map(|number| rust_string(*number))
+            .collect()
+    };
+    unsafe { &*backend }.command(Command::Discover { numbers });
 }
 
 /// # Safety

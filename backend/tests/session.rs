@@ -30,6 +30,9 @@ const OUR_KEY: [u8; 32] = [9; 32];
 const OUR_PNI: &str = "PNI:1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
 const PEER: &str = "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a";
 const ME: &str = "5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9";
+// Our number and a peer's, in Ofcom's range for drama.
+const OUR_NUMBER: &str = "+447700900456";
+const PEER_NUMBER: &str = "+447700900123";
 
 fn aci(uuid: &str) -> ServiceId {
     ServiceId::Aci(Aci::from(Uuid::parse_str(uuid).unwrap()))
@@ -128,6 +131,8 @@ enum Seen {
     Edited(String, u64, String),
     Deleted(String, u64),
     Reacted(Reaction),
+    /// Numbers found on Signal, with their ACIs.
+    Discovered(Vec<(String, String)>),
 }
 
 #[derive(Clone, Default)]
@@ -212,6 +217,9 @@ impl Events for Recorder {
             .borrow_mut()
             .push(Seen::Deleted(sender.into(), sent_at));
     }
+    fn discovered(&self, found: &[(String, String)]) {
+        self.0.borrow_mut().push(Seen::Discovered(found.to_vec()));
+    }
     fn expiring(&self, chat: &str, sent_at: u64, timer: u32) {
         self.0
             .borrow_mut()
@@ -269,6 +277,9 @@ struct FakeSignal {
     declined: Rc<RefCell<Vec<Answer>>>,
     /// Messages deleted from the store, by chat and timestamp.
     forgotten: Rc<RefCell<Vec<(Chat, u64)>>>,
+    /// The numbers on Signal with their accounts, and the numbers asked for.
+    on_signal: Vec<(String, Uuid)>,
+    discovering: Rc<RefCell<Vec<String>>>,
 }
 
 impl Signal for FakeSignal {
@@ -395,6 +406,21 @@ impl Signal for FakeSignal {
             aci: ME.into(),
             pni: OUR_PNI.into(),
         }
+    }
+
+    fn own_number(&self) -> String {
+        OUR_NUMBER.into()
+    }
+
+    async fn discover(&mut self, numbers: Vec<String>) -> Vec<(String, Uuid)> {
+        self.discovering
+            .borrow_mut()
+            .extend(numbers.iter().cloned());
+        self.on_signal
+            .iter()
+            .filter(|(number, _)| numbers.contains(number))
+            .cloned()
+            .collect()
     }
 
     async fn forget(&mut self, chat: Chat, sent_at: u64) {
@@ -1728,4 +1754,25 @@ fn a_reaction_reaches_telepathy_signal() {
         expire_timer: 0,
     })));
     assert!(texts(&seen).is_empty());
+}
+
+#[test]
+fn address_book_numbers_found_on_signal_are_reported_with_their_accounts() {
+    let signal = FakeSignal {
+        on_signal: vec![(PEER_NUMBER.into(), Uuid::parse_str(PEER).unwrap())],
+        ..Default::default()
+    };
+
+    let seen = session(
+        FakeOpener::Opens(signal.clone()),
+        vec![
+            Command::Start,
+            Command::Discover {
+                numbers: vec!["07700 900123".into(), "call me".into()],
+            },
+        ],
+    );
+
+    assert_eq!(*signal.discovering.borrow(), vec![PEER_NUMBER.to_string()]);
+    assert!(seen.contains(&Seen::Discovered(vec![(PEER_NUMBER.into(), PEER.into())])));
 }

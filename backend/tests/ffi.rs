@@ -5,8 +5,8 @@ use signal_backend::contact::Name;
 use signal_backend::ffi::{
     SignalBackend, SignalBackendCallbacks, SignalFile, SignalGroup,
     signal_backend_accept_invitation, signal_backend_acknowledge,
-    signal_backend_decline_invitation, signal_backend_forget, signal_backend_free,
-    signal_backend_list_groups, signal_backend_mark_read, signal_backend_send,
+    signal_backend_decline_invitation, signal_backend_discover, signal_backend_forget,
+    signal_backend_free, signal_backend_list_groups, signal_backend_mark_read, signal_backend_send,
     signal_backend_send_files, signal_backend_send_to_group, signal_backend_set_profile_name,
     signal_backend_start,
 };
@@ -36,6 +36,7 @@ enum Seen {
     Edited(String, u64, String),
     Deleted(String, u64),
     Reacted(String, Option<String>, u64, String, String, u64, u32),
+    Discovered(Vec<(String, String)>),
 }
 
 type Log = Mutex<Vec<Seen>>;
@@ -206,6 +207,23 @@ extern "C" fn reacted(
     ));
 }
 
+extern "C" fn discovered(
+    context: *mut c_void,
+    numbers: *const *const c_char,
+    accounts: *const *const c_char,
+    count: usize,
+) {
+    let numbers = unsafe { std::slice::from_raw_parts(numbers, count) };
+    let accounts = unsafe { std::slice::from_raw_parts(accounts, count) };
+    log(context).lock().unwrap().push(Seen::Discovered(
+        numbers
+            .iter()
+            .zip(accounts)
+            .map(|(number, account)| (string(*number), string(*account)))
+            .collect(),
+    ));
+}
+
 fn callbacks(log: &'static Log) -> SignalBackendCallbacks {
     SignalBackendCallbacks {
         context: log as *const Log as *mut c_void,
@@ -224,6 +242,7 @@ fn callbacks(log: &'static Log) -> SignalBackendCallbacks {
         message_deleted: Some(message_deleted),
         reacted: Some(reacted),
         avatar: Some(avatar),
+        discovered: Some(discovered),
     }
 }
 
@@ -302,6 +321,7 @@ fn events_reach_the_c_callbacks() {
         target_sent_at: 7,
         expire_timer: 60,
     });
+    events.discovered(&[("+447700900123".into(), "peer".into())]);
 
     assert_eq!(
         *log.lock().unwrap(),
@@ -333,6 +353,7 @@ fn events_reach_the_c_callbacks() {
                 7,
                 60
             ),
+            Seen::Discovered(vec![("+447700900123".into(), "peer".into())]),
         ]
     );
 }
@@ -386,6 +407,9 @@ fn a_backend_without_a_store_reports_not_registered_before_free_returns() {
         signal_backend_accept_invitation(backend, c"group".as_ptr());
         signal_backend_decline_invitation(backend, c"group".as_ptr());
         signal_backend_forget(backend, c"peer".as_ptr(), 12);
+        // Offline: nothing is found, and no event.
+        let numbers = [c"07700 900123".as_ptr()];
+        signal_backend_discover(backend, numbers.as_ptr(), numbers.len());
         let file = SignalFile {
             data: b"jpeg".as_ptr(),
             size: 4,
