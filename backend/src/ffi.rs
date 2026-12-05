@@ -519,27 +519,51 @@ pub unsafe extern "C" fn signal_backend_discover(
     found_before: *const *const c_char,
     count: usize,
 ) {
-    let strings = |strings: *const *const c_char| -> Vec<String> {
-        if count == 0 || strings.is_null() {
-            return Vec::new();
-        }
-        unsafe { std::slice::from_raw_parts(strings, count) }
-            .iter()
-            .map(|string| rust_string(*string))
-            .collect()
-    };
-    let numbers = strings(numbers);
+    let numbers = unsafe { strings(numbers, count) };
     // An empty string: the number was not found before.
     let found_before = numbers
         .iter()
         .cloned()
-        .zip(strings(found_before))
+        .zip(unsafe { strings(found_before, count) })
         .filter(|(_, account)| !account.is_empty())
         .collect();
     unsafe { &*backend }.command(Command::Discover {
         numbers,
         found_before,
     });
+}
+
+/// The `count` strings at `strings`; none if it is null.
+///
+/// # Safety
+/// `strings` is null or holds `count` NUL-terminated strings.
+unsafe fn strings(strings: *const *const c_char, count: usize) -> Vec<String> {
+    if count == 0 || strings.is_null() {
+        return Vec::new();
+    }
+    unsafe { std::slice::from_raw_parts(strings, count) }
+        .iter()
+        .map(|string| rust_string(*string))
+        .collect()
+}
+
+/// # Safety
+/// `backend` comes from signal_backend_new() and is not freed; `numbers` and
+/// `accounts` hold `count` NUL-terminated strings each.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn signal_backend_found(
+    backend: *mut SignalBackend,
+    numbers: *const *const c_char,
+    accounts: *const *const c_char,
+    count: usize,
+) {
+    let found = unsafe {
+        strings(numbers, count)
+            .into_iter()
+            .zip(strings(accounts, count))
+    }
+    .collect();
+    unsafe { &*backend }.command(Command::Found { found });
 }
 
 /// # Safety

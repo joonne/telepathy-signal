@@ -134,6 +134,11 @@ void signal_backend_forget(SignalBackend *backend, const char *chat, uint64_t se
 // links the two. Ignored while not connected.
 void signal_backend_discover(SignalBackend *backend, const char *const *numbers,
                              const char *const *found_before, size_t count);
+// What the last lookup found: count address book numbers, as written, and
+// the accounts or PNIs they gave. Given before connecting, so a message from
+// someone not found among them, bringing a profile key, repeats the lookup.
+void signal_backend_found(SignalBackend *backend, const char *const *numbers,
+                          const char *const *accounts, size_t count);
 // Once connected: report the groups through the groups callback.
 void signal_backend_list_groups(SignalBackend *backend);
 // Answer the invitation of the group with this public identifier; the groups

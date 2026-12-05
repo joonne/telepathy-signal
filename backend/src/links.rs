@@ -101,6 +101,13 @@ impl Links {
             .unwrap_or_else(|| id.to_owned())
     }
 
+    /// Whether `id` is either side of a link.
+    pub fn linked(&self, id: &str) -> bool {
+        self.links
+            .iter()
+            .any(|(pni, (aci, _))| pni == id || aci == id)
+    }
+
     /// The account to write to for a chat: a PNI's linked account, else the
     /// chat's ID.
     pub fn account(&self, id: &str) -> String {

@@ -66,6 +66,8 @@ public:
               Clock now = &QDateTime::currentDateTimeUtc);
 
     void connected();
+    // What the last lookup found, by number.
+    QMap<QString, QString> foundBefore() const;
     // Signal's answer: address book numbers, as written there, and ACIs.
     void discovered(const QMap<QString, QString> &found);
 

@@ -287,6 +287,12 @@ struct FakeSignal {
     discovery_fails: bool,
     /// When the store's chat with each peer began.
     began: Vec<(ServiceId, u64)>,
+    /// A number Signal gives as its account to a lookup holding the
+    /// account's profile key.
+    revealed: Option<(String, ServiceId, [u8; 32])>,
+    /// Messages arriving once the first lookup is done.
+    after_lookup: Vec<Content>,
+    lookup_done: Rc<tokio::sync::Notify>,
 }
 
 impl Signal for FakeSignal {
@@ -301,10 +307,14 @@ impl Signal for FakeSignal {
         }
         // An open connection: nothing arrives until the test says so.
         let arriving = stream::iter(self.arriving.clone());
+        let lookup_done = self.lookup_done.clone();
+        let after_lookup = self.after_lookup.clone();
+        let later = stream::once(async move { lookup_done.notified().await })
+            .flat_map(move |()| stream::iter(after_lookup.clone()));
         let messages = if self.drops {
             arriving.boxed_local()
         } else {
-            arriving.chain(stream::pending()).boxed_local()
+            arriving.chain(later).chain(stream::pending()).boxed_local()
         };
         let closed = Closed(self.closed.clone());
         Ok(messages
@@ -419,18 +429,30 @@ impl Signal for FakeSignal {
         OUR_NUMBER.into()
     }
 
-    async fn discover(&mut self, numbers: Vec<String>) -> Option<Vec<(String, ServiceId)>> {
+    async fn discover(
+        &mut self,
+        numbers: Vec<String>,
+        known: Vec<(Aci, [u8; 32])>,
+    ) -> Option<Vec<(String, ServiceId)>> {
         self.discovering
             .borrow_mut()
             .extend(numbers.iter().cloned());
+        self.lookup_done.notify_one();
         if self.discovery_fails {
             return None;
         }
+        let revealed = |number: &String| {
+            let (at, account, key) = self.revealed.as_ref()?;
+            let ServiceId::Aci(aci) = account else {
+                return None;
+            };
+            (at == number && known.contains(&(*aci, *key))).then_some(*account)
+        };
         Some(
             self.on_signal
                 .iter()
                 .filter(|(number, _)| numbers.contains(number))
-                .cloned()
+                .map(|(number, id)| (number.clone(), revealed(number).unwrap_or(*id)))
                 .collect(),
         )
     }
@@ -2037,4 +2059,110 @@ fn someone_who_wrote_first_keeps_their_chat_once_found_by_number() {
         &links,
     );
     assert_eq!(messages(&later)[0].sender, PEER);
+}
+
+const PEER_KEY: [u8; 32] = [5; 32];
+
+/// A text message from PEER carrying their profile key.
+fn hello_with_key(text: &str, sent_at: u64) -> Content {
+    from_peer(
+        sent_at,
+        ContentBody::DataMessage(DataMessage {
+            body: Some(text.into()),
+            timestamp: Some(sent_at),
+            profile_key: Some(PEER_KEY.to_vec()),
+            ..Default::default()
+        }),
+    )
+}
+
+/// On a fresh install, as someone in the address book, found by their
+/// phone number identity, writes first.
+fn written_to_first(after_lookup: Vec<Content>) -> FakeSignal {
+    FakeSignal {
+        on_signal: vec![(PEER_NUMBER.into(), pni(PEER_PNI))],
+        revealed: Some((PEER_NUMBER.into(), aci(PEER), PEER_KEY)),
+        after_lookup,
+        began: vec![(aci(PEER), 1_700_000_000_001)],
+        ..Default::default()
+    }
+}
+
+fn discover_the_address_book() -> Command {
+    Command::Discover {
+        numbers: vec!["07700 900123".into()],
+        found_before: vec![],
+    }
+}
+
+// Their message brings their profile key: looking the numbers up again with
+// it finds their number as their account, so their address book entry joins
+// their chat at once, not a day later.
+#[test]
+fn someone_who_writes_first_joins_their_address_book_entry_at_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let signal = written_to_first(vec![hello_with_key("hi, it's me", 1_700_000_000_001)]);
+
+    let seen = session_linking(
+        FakeOpener::Opens(signal.clone()),
+        vec![Command::Start, discover_the_address_book()],
+        &dir.path().join("links"),
+    );
+
+    assert_eq!(messages(&seen)[0].sender, PEER);
+    assert_eq!(
+        seen.iter()
+            .rfind(|seen| matches!(seen, Seen::Discovered(_))),
+        Some(&Seen::Discovered(vec![(
+            "07700 900123".into(),
+            PEER.into()
+        )]))
+    );
+}
+
+#[test]
+fn someone_writing_again_is_not_looked_up_for_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let signal = written_to_first(vec![
+        hello_with_key("hi, it's me", 1_700_000_000_001),
+        hello_with_key("me again", 1_700_000_000_002),
+    ]);
+
+    session_linking(
+        FakeOpener::Opens(signal.clone()),
+        vec![Command::Start, discover_the_address_book()],
+        &dir.path().join("links"),
+    );
+
+    assert_eq!(signal.discovering.borrow().len(), 2);
+}
+
+// A reconnection within the day looks nothing up: what was found that day
+// is handed over before connecting, so the lookup can still be repeated for
+// a message waiting there.
+#[test]
+fn what_was_found_that_day_can_be_looked_up_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut signal = written_to_first(vec![]);
+    signal.arriving = vec![hello_with_key("hi, it's me", 1_700_000_000_001)];
+
+    let seen = session_linking(
+        FakeOpener::Opens(signal.clone()),
+        vec![
+            Command::Found {
+                found: vec![("07700 900123".into(), PEER_PNI.into())],
+            },
+            Command::Start,
+        ],
+        &dir.path().join("links"),
+    );
+
+    assert_eq!(
+        seen.iter()
+            .rfind(|seen| matches!(seen, Seen::Discovered(_))),
+        Some(&Seen::Discovered(vec![(
+            "07700 900123".into(),
+            PEER.into()
+        )]))
+    );
 }

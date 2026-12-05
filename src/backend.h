@@ -124,6 +124,9 @@ public:
     // answer comes through discovered().
     // foundBefore: what the last lookup found, by number.
     virtual void discover(const QStringList &numbers, const QMap<QString, QString> &foundBefore) = 0;
+    // What the last lookup found, by number, given before start(): a message
+    // from someone not found there, bringing their profile key, repeats it.
+    virtual void found(const QMap<QString, QString> &found) = 0;
     virtual void acceptInvitation(const QString &group) = 0;
     virtual void declineInvitation(const QString &group) = 0;
 

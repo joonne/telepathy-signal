@@ -32,6 +32,8 @@ struct SignalBackend
     std::vector<std::string> filesSentTo;
     std::vector<std::string> discovering;
     std::vector<std::string> foundBefore;
+    std::vector<std::string> foundNumbers;
+    std::vector<std::string> foundAccounts;
 };
 
 namespace fake {

@@ -12,7 +12,7 @@ use std::rc::Rc;
 use futures_util::StreamExt;
 use futures_util::stream::LocalBoxStream;
 use presage::libsignal_service::Profile;
-use presage::libsignal_service::content::{AttachmentPointer, Content, DataMessage};
+use presage::libsignal_service::content::{AttachmentPointer, Content, ContentBody, DataMessage};
 use presage::libsignal_service::prelude::Uuid;
 use presage::libsignal_service::protocol::{Aci, Pni, ServiceId};
 use presage::libsignal_service::sender::AttachmentSpec;
@@ -32,6 +32,7 @@ use crate::group::{
 use crate::incoming::{Incoming, compose, incoming};
 use crate::linked::{LinkBook, Linked};
 use crate::links::{Kept, kept};
+use crate::lookups::{Lookup, Lookups};
 use crate::outgoing::{self, SendFailure};
 use crate::quote::{Quoted, author_name, quoted, quoted_text};
 use crate::reaction::{Reaction, reaction};
@@ -146,7 +147,12 @@ pub trait Signal: Clone {
     /// Which of the numbers (`+<country><number>`) are on Signal, with their
     /// accounts, or their phone number identities where the account stays
     /// hidden; `None` when Signal could not be asked.
-    async fn discover(&mut self, numbers: Vec<String>) -> Option<Vec<(String, ServiceId)>>;
+    /// `known` are profile keys to look up with beyond the store's.
+    async fn discover(
+        &mut self,
+        numbers: Vec<String>,
+        known: Vec<(Aci, [u8; 32])>,
+    ) -> Option<Vec<(String, ServiceId)>>;
     /// Accepts the invitation sent to `invitee`, one of our own service IDs.
     async fn accept_invitation(&mut self, master_key: &[u8], invitee: &str) -> Result<(), Failure>;
     /// Declines the invitation sent to `invitee`, one of our own service IDs.
@@ -208,6 +214,10 @@ pub enum Command {
         /// What the last lookup found for these numbers, by number.
         found_before: Vec<(String, String)>,
     },
+    /// What the last lookup found, by number, for repeating it.
+    Found {
+        found: Vec<(String, String)>,
+    },
     /// Join the group with this public identifier, which invited our account.
     AcceptInvitation {
         group: String,
@@ -241,6 +251,7 @@ pub async fn run(
         events,
         book: book.clone(),
     });
+    let lookups = Rc::new(Lookups::default());
     let mut connection: Option<Connection<_>> = None;
     let mut profile_name = None;
     while let Some(command) = commands.recv().await {
@@ -256,6 +267,7 @@ pub async fn run(
                         groups.clone(),
                         home.clone(),
                         book.clone(),
+                        lookups.clone(),
                     ));
                     connection = Some(Connection {
                         signal,
@@ -353,6 +365,10 @@ pub async fn run(
                     ));
                 }
             }
+            Command::Found { found } => lookups.done(Lookup {
+                numbers: found.iter().map(|(number, _)| number.clone()).collect(),
+                found,
+            }),
             // Offline, nothing is found: telepathy-signal asks on connecting.
             Command::Discover {
                 numbers,
@@ -363,8 +379,10 @@ pub async fn run(
                         connection.signal.clone(),
                         events.clone(),
                         book.clone(),
+                        lookups.clone(),
                         numbers,
                         found_before,
+                        Vec::new(),
                     ));
                 }
             }
@@ -395,6 +413,14 @@ pub async fn run(
     }
 }
 
+/// The profile key a message carries.
+fn profile_key_of(content: &Content) -> Option<[u8; 32]> {
+    match &content.body {
+        ContentBody::DataMessage(message) => message.profile_key.as_deref()?.try_into().ok(),
+        _ => None,
+    }
+}
+
 /// Where a linked person's chat is kept: where it began.
 async fn kept_by(signal: &impl Signal, pni: Pni, aci: Aci) -> Kept {
     kept(
@@ -409,12 +435,15 @@ async fn discover(
     mut signal: impl Signal + 'static,
     events: Rc<impl Events + 'static>,
     book: Rc<LinkBook>,
+    lookups: Rc<Lookups>,
     numbers: Vec<String>,
     found_before: Vec<(String, String)>,
+    known: Vec<(Aci, [u8; 32])>,
 ) {
     let own = signal.own_number();
     let written: Vec<(String, String)> = numbers
-        .into_iter()
+        .iter()
+        .cloned()
         .filter_map(|number| Some((e164(&number, &own)?, number)))
         .collect();
     let lookup: Vec<String> = written
@@ -424,7 +453,7 @@ async fn discover(
         .into_iter()
         .collect();
     // A failed lookup reports nothing: what was found before still holds.
-    let Some(accounts) = signal.discover(lookup).await else {
+    let Some(accounts) = signal.discover(lookup, known).await else {
         return;
     };
     let accounts: HashMap<String, ServiceId> = accounts.into_iter().collect();
@@ -449,6 +478,10 @@ async fn discover(
             book.link(pni, aci, kept_by(&signal, pni, aci).await);
         }
     }
+    lookups.done(Lookup {
+        numbers,
+        found: found.clone(),
+    });
     events.discovered(&found);
 }
 
@@ -496,6 +529,7 @@ async fn receive(
     groups: GroupKeys,
     home: Option<PathBuf>,
     book: Rc<LinkBook>,
+    lookups: Rc<Lookups>,
 ) {
     let mut messages = match signal.messages().await {
         Ok(messages) => messages,
@@ -538,6 +572,24 @@ async fn receive(
                 (content.metadata.pni_verified, content.metadata.sender)
             {
                 book.link(pni, aci, kept_by(&signal, pni, aci).await);
+            }
+            // Someone not yet linked brings their profile key: looked up
+            // with it, their number gives their account and links at once.
+            if let (ServiceId::Aci(aci), Some(key)) =
+                (content.metadata.sender, profile_key_of(&content))
+            {
+                let sender = content.metadata.sender.service_id_string();
+                if let Some(again) = lookups.again_for(&sender).filter(|_| !book.linked(&sender)) {
+                    tokio::task::spawn_local(discover(
+                        signal.clone(),
+                        events.clone(),
+                        book.clone(),
+                        lookups.clone(),
+                        again.numbers,
+                        again.found,
+                        vec![(aci, key)],
+                    ));
+                }
             }
             match revision(&content) {
                 Some(Revision::Edited(edit)) => {

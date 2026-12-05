@@ -50,6 +50,11 @@ public:
     {
         discovering.append(numbers);
     }
+    void found(const QMap<QString, QString> &found) override
+    {
+        handedOver << found;
+        startsWhenHandedOver << starts;
+    }
     void forget(const QString &chat, quint64 sentAt) override { forgotten << qMakePair(chat, sentAt); }
     void sendFiles(const QString &chat, quint64 sentAt, const QList<SharedFile> &files,
                    const QString &caption) override
@@ -70,6 +75,8 @@ public:
     QStringList profileNames;
     int groupLists = 0;
     QList<QStringList> discovering;
+    QList<QMap<QString, QString>> handedOver;
+    QList<int> startsWhenHandedOver;
     QList<QPair<QString, quint64>> forgotten;
     QStringList sharedChats;
     QList<quint64> sharedAt;
@@ -947,6 +954,24 @@ private Q_SLOTS:
 
         QCOMPARE(m_backend->discovering,
                  QList<QStringList>{QStringList{QStringLiteral("07700 900123")}});
+    }
+
+    // Before connecting, so a message waiting there from someone who wrote
+    // first can repeat the lookup.
+    void connectingHandsOverWhatWasFoundBefore()
+    {
+        const QMap<QString, QString> found{{QStringLiteral("07700 900123"), Bob}};
+        QFile cache(discoveredPath(
+            QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation), Account));
+        QVERIFY(cache.open(QIODevice::WriteOnly));
+        cache.write(serializeDiscovered(
+            Discovered{QDateTime::currentDateTimeUtc(), found}));
+        cache.close();
+
+        callConnection(QStringLiteral("Connect"));
+
+        QCOMPARE(m_backend->handedOver, (QList<QMap<QString, QString>>{found}));
+        QCOMPARE(m_backend->startsWhenHandedOver, QList<int>{0});
     }
 
     // With the address book's name and number, contactsd joins the peer to

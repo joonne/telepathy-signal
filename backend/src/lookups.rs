@@ -1,0 +1,45 @@
+//! The last lookup of the address book's numbers, kept to look them up
+//! again when someone not yet linked writes with their profile key: Signal
+//! then gives their number as their account, linking the two at once.
+
+use std::cell::RefCell;
+use std::collections::HashSet;
+
+use presage::libsignal_service::protocol::ServiceId;
+
+/// Numbers looked up, and what each was found as.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Lookup {
+    pub numbers: Vec<String>,
+    pub found: Vec<(String, String)>,
+}
+
+#[derive(Default)]
+pub struct Lookups {
+    last: RefCell<Option<Lookup>>,
+    repeated_for: RefCell<HashSet<String>>,
+}
+
+impl Lookups {
+    pub fn done(&self, lookup: Lookup) {
+        *self.last.borrow_mut() = Some(lookup);
+    }
+
+    /// The last lookup, to repeat with `sender`'s profile key: when it
+    /// found some number only by its phone number identity, and not the
+    /// sender's account. Once per sender.
+    pub fn again_for(&self, sender: &str) -> Option<Lookup> {
+        let last = self.last.borrow().clone()?;
+        let pni_only = last.found.iter().any(|(_, id)| {
+            matches!(
+                ServiceId::parse_from_service_id_string(id),
+                Some(ServiceId::Pni(_))
+            )
+        });
+        let found = last.found.iter().any(|(_, id)| id == sender);
+        if !pni_only || found || !self.repeated_for.borrow_mut().insert(sender.to_owned()) {
+            return None;
+        }
+        Some(last)
+    }
+}

@@ -78,6 +78,15 @@ void signal_backend_discover(SignalBackend *backend, const char *const *numbers,
     }
 }
 
+void signal_backend_found(SignalBackend *backend, const char *const *numbers,
+                          const char *const *accounts, size_t count)
+{
+    for (size_t i = 0; i < count; ++i) {
+        backend->foundNumbers.emplace_back(numbers[i]);
+        backend->foundAccounts.emplace_back(accounts[i]);
+    }
+}
+
 void signal_backend_list_groups(SignalBackend *backend)
 {
     ++backend->groupLists;

@@ -57,6 +57,10 @@ impl LinkBook {
         self.links.borrow().chat(id)
     }
 
+    pub fn linked(&self, id: &str) -> bool {
+        self.links.borrow().linked(id)
+    }
+
     fn account(&self, id: &str) -> String {
         self.links.borrow().account(id)
     }

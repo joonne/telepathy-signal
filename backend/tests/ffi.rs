@@ -6,9 +6,9 @@ use signal_backend::ffi::{
     SignalBackend, SignalBackendCallbacks, SignalFile, SignalGroup,
     signal_backend_accept_invitation, signal_backend_acknowledge,
     signal_backend_decline_invitation, signal_backend_discover, signal_backend_forget,
-    signal_backend_free, signal_backend_list_groups, signal_backend_mark_read, signal_backend_send,
-    signal_backend_send_files, signal_backend_send_to_group, signal_backend_set_profile_name,
-    signal_backend_start,
+    signal_backend_found, signal_backend_free, signal_backend_list_groups,
+    signal_backend_mark_read, signal_backend_send, signal_backend_send_files,
+    signal_backend_send_to_group, signal_backend_set_profile_name, signal_backend_start,
 };
 use signal_backend::group::{GroupInfo, Membership};
 use signal_backend::incoming::Incoming;
@@ -417,6 +417,8 @@ fn a_backend_without_a_store_reports_not_registered_before_free_returns() {
             found_before.as_ptr(),
             numbers.len(),
         );
+        let accounts = [c"PNI:7c8d9e0f-1a2b-4c3d-8e4f-5a6b7c8d9e0f".as_ptr()];
+        signal_backend_found(backend, numbers.as_ptr(), accounts.as_ptr(), numbers.len());
         let file = SignalFile {
             data: b"jpeg".as_ptr(),
             size: 4,

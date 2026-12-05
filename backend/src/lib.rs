@@ -7,6 +7,7 @@ pub mod group;
 pub mod incoming;
 pub mod linked;
 pub mod links;
+pub mod lookups;
 pub mod outgoing;
 pub mod presage_signal;
 pub mod quote;

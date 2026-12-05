@@ -540,6 +540,18 @@ private Q_SLOTS:
                  (std::vector<std::string>{"", "PNI:1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"}));
     }
 
+    void handsOverWhatTheLastLookupFound()
+    {
+        PresageBackend backend(QStringLiteral("+358401234567"));
+
+        backend.found({{QStringLiteral("07700 900124"),
+                        QStringLiteral("PNI:1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d")}});
+
+        QCOMPARE(fake::current()->foundNumbers, std::vector<std::string>{"07700 900124"});
+        QCOMPARE(fake::current()->foundAccounts,
+                 std::vector<std::string>{"PNI:1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"});
+    }
+
     void reportsTheNumbersFoundWithAnAccountOrAPhoneNumberIdentity()
     {
         PresageBackend backend(QStringLiteral("+358401234567"));

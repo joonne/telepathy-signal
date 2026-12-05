@@ -281,6 +281,7 @@ void SignalConnection::doConnect(Tp::DBusError *)
 {
     qCInfo(lcConnection) << "connecting" << uniqueName();
     setStatus(Tp::ConnectionStatusConnecting, Tp::ConnectionStatusReasonRequested);
+    m_backend->found(m_discovery->foundBefore());
     m_backend->start();
 }
 

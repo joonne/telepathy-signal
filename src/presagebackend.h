@@ -20,6 +20,7 @@ public:
     void setProfileName(const QString &displayName) override;
     void listGroups() override;
     void discover(const QStringList &numbers, const QMap<QString, QString> &foundBefore) override;
+    void found(const QMap<QString, QString> &found) override;
     void forget(const QString &chat, quint64 sentAt) override;
     void sendFiles(const QString &chat, quint64 sentAt, const QList<SharedFile> &files,
                    const QString &caption) override;

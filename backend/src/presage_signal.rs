@@ -13,8 +13,8 @@ use presage::libsignal_service::Profile;
 use presage::libsignal_service::content::{
     AttachmentPointer, Content, DataMessage, ReceiptMessage,
 };
-use presage::libsignal_service::prelude::Uuid;
 use presage::libsignal_service::prelude::phonenumber::Mode;
+use presage::libsignal_service::prelude::{ProfileKey, Uuid};
 use presage::libsignal_service::profile_name::ProfileName;
 use presage::libsignal_service::proto::receipt_message::Type;
 use presage::libsignal_service::protocol::{Aci, ServiceId};
@@ -317,12 +317,23 @@ impl Signal for Manager<SqliteStore, Registered> {
             .to_string()
     }
 
-    async fn discover(&mut self, numbers: Vec<String>) -> Option<Vec<(String, ServiceId)>> {
+    async fn discover(
+        &mut self,
+        numbers: Vec<String>,
+        also: Vec<(Aci, [u8; 32])>,
+    ) -> Option<Vec<(String, ServiceId)>> {
         // Peers whose profile keys we hold come back as their accounts, so
-        // their numbers join the chats we already have with them.
-        let mut known = Vec::new();
+        // their numbers join the chats we already have with them. A key given
+        // may be newer than the store's.
+        let mut known: Vec<(Aci, ProfileKey)> = also
+            .into_iter()
+            .map(|(aci, key)| (aci, ProfileKey::create(key)))
+            .collect();
         for uuid in Signal::contacts(self).await {
             let aci = Aci::from(uuid);
+            if known.iter().any(|(given, _)| *given == aci) {
+                continue;
+            }
             if let Ok(Some(key)) = self.store().profile_key(&aci.into()).await {
                 known.push((aci, key));
             }

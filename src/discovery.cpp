@@ -104,6 +104,11 @@ void Discovery::connected()
     m_lookup(numbers, cached.found);
 }
 
+QMap<QString, QString> Discovery::foundBefore() const
+{
+    return parseDiscovered(readFile(m_path)).found;
+}
+
 void Discovery::discovered(const QMap<QString, QString> &found)
 {
     writePrivately(m_path, serializeDiscovered(Discovered{m_now(), found}));

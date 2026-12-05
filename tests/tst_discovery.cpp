@@ -191,6 +191,20 @@ private Q_SLOTS:
         QCOMPARE(again.before, (QList<QMap<QString, QString>>{{{Number, pni}}}));
     }
 
+    // Given to the back end before connecting, to look up again for someone
+    // who writes first.
+    void whatWasFoundBeforeIsAtHand()
+    {
+        {
+            Harness first(cachePath());
+            first.discovery.connected();
+            first.discovery.discovered({{Number, Peer}});
+        }
+        Harness again(cachePath());
+
+        QCOMPARE(again.discovery.foundBefore(), (QMap<QString, QString>{{Number, Peer}}));
+    }
+
     void aReconnectionADayLaterLooksUpAgain()
     {
         {

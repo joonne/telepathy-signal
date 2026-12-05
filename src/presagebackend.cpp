@@ -311,22 +311,44 @@ void PresageBackend::listGroups()
     signal_backend_list_groups(m_backend);
 }
 
+
+namespace {
+// Strings as UTF-8 C strings, alive as long as this is.
+class CStrings
+{
+public:
+    explicit CStrings(const QStringList &strings)
+    {
+        for (const QString &string : strings)
+            m_utf8.push_back(string.toUtf8());
+        for (const QByteArray &utf8 : m_utf8)
+            m_pointers.push_back(utf8.constData());
+    }
+    const char *const *data() const { return m_pointers.data(); }
+    size_t size() const { return m_pointers.size(); }
+
+private:
+    std::vector<QByteArray> m_utf8;
+    std::vector<const char *> m_pointers;
+};
+} // namespace
+
 void PresageBackend::discover(const QStringList &numbers,
                               const QMap<QString, QString> &foundBefore)
 {
-    std::vector<QByteArray> utf8;
-    std::vector<QByteArray> before;
-    for (const QString &number : numbers) {
-        utf8.push_back(number.toUtf8());
-        before.push_back(foundBefore.value(number).toUtf8());
-    }
-    std::vector<const char *> pointers;
-    std::vector<const char *> beforePointers;
-    for (size_t i = 0; i < utf8.size(); ++i) {
-        pointers.push_back(utf8[i].constData());
-        beforePointers.push_back(before[i].constData());
-    }
-    signal_backend_discover(m_backend, pointers.data(), beforePointers.data(), pointers.size());
+    QStringList before;
+    for (const QString &number : numbers)
+        before.append(foundBefore.value(number));
+    const CStrings cNumbers(numbers);
+    const CStrings cBefore(before);
+    signal_backend_discover(m_backend, cNumbers.data(), cBefore.data(), cNumbers.size());
+}
+
+void PresageBackend::found(const QMap<QString, QString> &found)
+{
+    const CStrings numbers(found.keys());
+    const CStrings accounts(found.values());
+    signal_backend_found(m_backend, numbers.data(), accounts.data(), numbers.size());
 }
 
 void PresageBackend::acceptInvitation(const QString &group)
