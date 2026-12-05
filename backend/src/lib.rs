@@ -14,5 +14,7 @@ pub mod quote;
 pub mod reaction;
 pub mod receipt;
 pub mod revision;
+#[cfg(feature = "scripted")]
+pub mod scripted;
 pub mod session;
 pub mod timer;

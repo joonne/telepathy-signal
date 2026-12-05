@@ -1,7 +1,7 @@
 Name:       telepathy-signal
 Summary:    Signal connection manager for Telepathy
 Version:    0.1.0
-Release:    46
+Release:    47
 License:    AGPL-3.0-or-later
 Source0:    %{name}-%{version}.tar.gz
 BuildRequires:  cmake
@@ -75,9 +75,14 @@ export PKG_CONFIG_ALLOW_CROSS_aarch64_unknown_linux_gnu=1
 # (backend/boring-bindings/README.md).
 export BORING_BSSL_PREGENERATED_BINDINGS="$PWD/boring-bindings/%{cargo_triple}.rs"
 %endif
+# First with a scripted Signal for the end-to-end test; the dependencies
+# are shared, so only the back end itself is built twice.
+cargo build --release --offline --locked --lib --features scripted
+cp "$CARGO_TARGET_DIR/${CARGO_BUILD_TARGET:-}/release/libsignal_backend.a" libsignal_backend_scripted.a
 cargo build --release --offline --locked --lib
 )
-%cmake -B build -DSIGNAL_BACKEND_LIBRARY="$PWD/%{cargo_out}/libsignal_backend.a"
+%cmake -B build -DSIGNAL_BACKEND_LIBRARY="$PWD/%{cargo_out}/libsignal_backend.a" \
+    -DSIGNAL_BACKEND_SCRIPTED_LIBRARY="$PWD/backend/libsignal_backend_scripted.a"
 %make_build -C build
 
 %check

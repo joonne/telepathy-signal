@@ -94,3 +94,17 @@ set_tests_properties(historywriter PROPERTIES
 add_executable(tst_presagebackend tests/tst_presagebackend.cpp tests/fake/fakesignalbackend.cpp)
 target_link_libraries(tst_presagebackend PRIVATE signal-presage Qt5::Test)
 add_test(NAME presagebackend COMMAND tst_presagebackend)
+
+# The back end built with its "scripted" feature, for the end-to-end test:
+# telepathy-signal's C++ with the real back end and a scripted Signal.
+set(SIGNAL_BACKEND_SCRIPTED_LIBRARY "" CACHE FILEPATH
+    "libsignal_backend.a from backend/, built with --features scripted")
+if(SIGNAL_BACKEND_SCRIPTED_LIBRARY)
+    add_library(signal-backend-scripted STATIC IMPORTED)
+    set_target_properties(signal-backend-scripted PROPERTIES
+        IMPORTED_LOCATION ${SIGNAL_BACKEND_SCRIPTED_LIBRARY}
+        INTERFACE_LINK_LIBRARIES "crypto;gcc_s;util;rt;pthread;m;dl;c")
+    add_executable(tst_endtoend tests/tst_endtoend.cpp)
+    target_link_libraries(tst_endtoend PRIVATE signal-presage signal-backend-scripted Qt5::Test)
+    add_test(NAME endtoend COMMAND tst_endtoend)
+endif()

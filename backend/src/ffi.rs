@@ -10,7 +10,7 @@ use crate::contact::Name;
 use crate::group::GroupInfo;
 use crate::incoming::Incoming;
 use crate::outgoing::SendFailure;
-use crate::presage_signal::{PresageOpener, store_path};
+use crate::presage_signal::store_path;
 use crate::reaction::Reaction;
 use crate::receipt::Kind;
 use crate::session::{self, Command, Events, Failure, Opener};
@@ -338,7 +338,18 @@ pub unsafe extern "C" fn signal_backend_new(
     let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
     // Linked chats are kept beside the store, in the account's folder.
     let links = store.parent().map(|folder| folder.join("links"));
-    SignalBackend::spawn(PresageOpener::new(store), callbacks, account, home, links)
+    // Built for the end-to-end tests: the script beside the store stands in
+    // for Signal.
+    #[cfg(feature = "scripted")]
+    let opener = crate::scripted::ScriptedOpener {
+        path: store
+            .parent()
+            .map(|folder| folder.join("script"))
+            .unwrap_or_default(),
+    };
+    #[cfg(not(feature = "scripted"))]
+    let opener = crate::presage_signal::PresageOpener::new(store);
+    SignalBackend::spawn(opener, callbacks, account, home, links)
 }
 
 /// # Safety

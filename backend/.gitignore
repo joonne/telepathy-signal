@@ -5,3 +5,4 @@
 /.cargo-rpm/
 /boring-bindings/generator/target/
 /boring-bindings/generator/Cargo.lock
+/libsignal_backend_scripted.a
