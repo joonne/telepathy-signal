@@ -18,11 +18,11 @@ scripted = ["dep:chrono"]
 # For the scripted Signal only.
 chrono = { version = "0.4", optional = true }
 # Presage with our changes on branch sailfish (based on whisperfish/presage c16d00b).
-presage = { git = "https://github.com/joonne/presage", rev = "75a31dc31792a737c670bf6e5e1f94846dbad057", features = ["cdsi"] }
+presage = { git = "https://github.com/joonne/presage", rev = "785e1a958ff4ff54d54c65cc87fab898e8f88739", features = ["cdsi"] }
 # Contact discovery (cdsi) brings BoringSSL, whose symbols clash with the
 # OpenSSL that SQLCipher uses by default: the cdsi store uses SQLCipher with
 # its Rust crypto provider instead (Presage README, "Enable CDSI").
-presage-store-sqlite = { git = "https://github.com/joonne/presage", rev = "75a31dc31792a737c670bf6e5e1f94846dbad057", default-features = false, features = ["cdsi"] }
+presage-store-sqlite = { git = "https://github.com/joonne/presage", rev = "785e1a958ff4ff54d54c65cc87fab898e8f88739", default-features = false, features = ["cdsi"] }
 futures-util = "0.3"
 sha2 = "0.11"
 tokio = { version = "1", features = ["rt", "sync", "time"] }

@@ -2942,7 +2942,7 @@ checksum = "925383efa346730478fb4838dbe9137d2a47675ad789c546d150a6e1dd4ab31c"
 [[package]]
 name = "presage"
 version = "0.8.0-dev"
-source = "git+https://github.com/joonne/presage?rev=75a31dc31792a737c670bf6e5e1f94846dbad057#75a31dc31792a737c670bf6e5e1f94846dbad057"
+source = "git+https://github.com/joonne/presage?rev=785e1a958ff4ff54d54c65cc87fab898e8f88739#785e1a958ff4ff54d54c65cc87fab898e8f88739"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -2970,7 +2970,7 @@ dependencies = [
 [[package]]
 name = "presage-store-sqlite"
 version = "0.8.0-dev"
-source = "git+https://github.com/joonne/presage?rev=75a31dc31792a737c670bf6e5e1f94846dbad057#75a31dc31792a737c670bf6e5e1f94846dbad057"
+source = "git+https://github.com/joonne/presage?rev=785e1a958ff4ff54d54c65cc87fab898e8f88739#785e1a958ff4ff54d54c65cc87fab898e8f88739"
 dependencies = [
  "async-trait",
  "bytes",
@@ -4271,7 +4271,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix 1.1.6",
  "windows-sys 0.61.2",
