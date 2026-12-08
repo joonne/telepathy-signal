@@ -57,3 +57,30 @@ fn nothing_is_looked_up_again_when_every_number_gave_its_account() {
 fn nothing_is_looked_up_again_before_a_first_lookup() {
     assert_eq!(Lookups::default().again_for(SENDER), None);
 }
+
+#[test]
+fn waiting_for_a_lookup_ends_once_one_is_done() {
+    let lookups = Lookups::default();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+
+    runtime.block_on(async {
+        let waiting = lookups.looked_up();
+        lookups.done(Lookup {
+            numbers: vec![],
+            found: vec![],
+        });
+        waiting.await;
+    });
+}
+
+#[test]
+fn a_lookup_done_before_is_not_waited_for() {
+    let lookups = after(PNI);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+
+    runtime.block_on(lookups.looked_up());
+}

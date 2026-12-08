@@ -522,6 +522,9 @@ impl<S> Drop for Connection<S> {
     }
 }
 
+/// How long a message waits for the lookup it set off.
+const RELOOKUP_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
+
 async fn receive(
     mut signal: impl Signal + 'static,
     events: Rc<impl Events + 'static>,
@@ -536,6 +539,9 @@ async fn receive(
         Err(failure) => return events.failed(failure),
     };
     events.connected();
+    // Messages waiting on the server arrive at once, before the address book
+    // is looked up: until then, or this long, they wait for its links.
+    let first_lookup_by = tokio::time::Instant::now() + RELOOKUP_WAIT;
     if let Some(profile_name) = profile_name {
         tokio::task::spawn_local(publish_name(signal.clone(), profile_name));
     }
@@ -579,8 +585,11 @@ async fn receive(
                 (content.metadata.sender, profile_key_of(&content))
             {
                 let sender = content.metadata.sender.service_id_string();
+                if !book.linked(&sender) {
+                    let _ = tokio::time::timeout_at(first_lookup_by, lookups.looked_up()).await;
+                }
                 if let Some(again) = lookups.again_for(&sender).filter(|_| !book.linked(&sender)) {
-                    tokio::task::spawn_local(discover(
+                    let lookup = tokio::task::spawn_local(discover(
                         signal.clone(),
                         events.clone(),
                         book.clone(),
@@ -589,6 +598,9 @@ async fn receive(
                         again.found,
                         vec![(aci, key)],
                     ));
+                    // The message waits for the link, to land in the chat it
+                    // belongs to; a slow lookup still links, later.
+                    let _ = tokio::time::timeout(RELOOKUP_WAIT, lookup).await;
                 }
             }
             match revision(&content) {

@@ -285,6 +285,8 @@ struct FakeSignal {
     on_signal: Vec<(String, ServiceId)>,
     discovering: Rc<RefCell<Vec<String>>>,
     discovery_fails: bool,
+    /// A lookup with known profile keys never answers.
+    relookup_hangs: bool,
     /// When the store's chat with each peer began.
     began: Vec<(ServiceId, u64)>,
     /// A number Signal gives as its account to a lookup holding the
@@ -438,6 +440,9 @@ impl Signal for FakeSignal {
             .borrow_mut()
             .extend(numbers.iter().cloned());
         self.lookup_done.notify_one();
+        if self.relookup_hangs && !known.is_empty() {
+            std::future::pending::<()>().await;
+        }
         if self.discovery_fails {
             return None;
         }
@@ -563,18 +568,38 @@ fn session_with(
     home: Option<std::path::PathBuf>,
     links: Option<std::path::PathBuf>,
 ) -> Vec<Seen> {
-    let events = Recorder::default();
-    let runtime = tokio::runtime::Builder::new_current_thread()
+    session_on(false, opener, commands, home, links)
+}
+
+/// A runtime whose clock, when `paused`, jumps ahead whenever all is waiting.
+fn runtime(paused: bool) -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_current_thread()
         .enable_all()
+        .start_paused(paused)
         .build()
-        .unwrap();
+        .unwrap()
+}
+
+/// With a `paused` clock, a minute passes before the session ends.
+fn session_on(
+    paused: bool,
+    opener: FakeOpener,
+    commands: Vec<Command>,
+    home: Option<std::path::PathBuf>,
+    links: Option<std::path::PathBuf>,
+) -> Vec<Seen> {
+    let events = Recorder::default();
     let local = tokio::task::LocalSet::new();
     let (sender, receiver) = mpsc::unbounded_channel();
     let session = local.spawn_local(run(opener, events.clone(), receiver, home, links));
+    let runtime = runtime(paused);
     local.block_on(&runtime, async {
         for command in commands {
             sender.send(command).unwrap();
             settle().await;
+        }
+        if paused {
+            tokio::time::sleep(std::time::Duration::from_secs(60)).await;
         }
         drop(sender);
         session.await.unwrap();
@@ -2118,6 +2143,101 @@ fn someone_who_writes_first_joins_their_address_book_entry_at_once() {
             PEER.into()
         )]))
     );
+}
+
+// We wrote first, to their phone number identity, before their account was
+// linked (as after registering again, which starts without links). Their
+// reply brings their profile key: it waits for the lookup that links them,
+// and lands in the chat we began.
+#[test]
+fn a_reply_to_our_first_message_lands_in_the_chat_we_began() {
+    let dir = tempfile::tempdir().unwrap();
+    let signal = FakeSignal {
+        began: vec![
+            (pni(PEER_PNI), 1_700_000_000_001),
+            (aci(PEER), 1_700_000_000_002),
+        ],
+        ..written_to_first(vec![hello_with_key("hi, got it", 1_700_000_000_002)])
+    };
+
+    let seen = session_linking(
+        FakeOpener::Opens(signal.clone()),
+        vec![Command::Start, discover_the_address_book()],
+        &dir.path().join("links"),
+    );
+
+    assert_eq!(messages(&seen)[0].sender, PEER_PNI);
+}
+
+// A lookup that never answers holds the message only so long: it arrives,
+// at their account, as it would have unlinked.
+#[test]
+fn a_reply_waits_for_its_lookup_only_so_long() {
+    let dir = tempfile::tempdir().unwrap();
+    let signal = FakeSignal {
+        began: vec![
+            (pni(PEER_PNI), 1_700_000_000_001),
+            (aci(PEER), 1_700_000_000_002),
+        ],
+        relookup_hangs: true,
+        ..written_to_first(vec![hello_with_key("hi, got it", 1_700_000_000_002)])
+    };
+
+    let seen = session_on(
+        true,
+        FakeOpener::Opens(signal.clone()),
+        vec![Command::Start, discover_the_address_book()],
+        None,
+        Some(dir.path().join("links")),
+    );
+
+    assert_eq!(messages(&seen)[0].sender, PEER);
+}
+
+// A reply already waiting when we connect arrives before the address book
+// is looked up: it waits for that lookup, and lands in the chat we began.
+#[test]
+fn a_reply_waiting_on_connecting_lands_in_the_chat_we_began() {
+    let dir = tempfile::tempdir().unwrap();
+    let signal = FakeSignal {
+        began: vec![
+            (pni(PEER_PNI), 1_700_000_000_001),
+            (aci(PEER), 1_700_000_000_002),
+        ],
+        arriving: vec![hello_with_key("hi, got it", 1_700_000_000_002)],
+        ..written_to_first(vec![])
+    };
+
+    let seen = session_on(
+        true,
+        FakeOpener::Opens(signal.clone()),
+        vec![Command::Start, discover_the_address_book()],
+        None,
+        Some(dir.path().join("links")),
+    );
+
+    assert_eq!(messages(&seen)[0].sender, PEER_PNI);
+}
+
+// Without a lookup of the address book, a waiting reply is held only so
+// long: it arrives, at their account.
+#[test]
+fn a_reply_waits_for_the_first_lookup_only_so_long() {
+    let dir = tempfile::tempdir().unwrap();
+    let signal = FakeSignal {
+        arriving: vec![hello_with_key("hi, got it", 1_700_000_000_002)],
+        ..written_to_first(vec![])
+    };
+
+    let seen = session_on(
+        true,
+        FakeOpener::Opens(signal.clone()),
+        vec![Command::Start],
+        None,
+        Some(dir.path().join("links")),
+    );
+
+    assert_eq!(messages(&seen)[0].sender, PEER);
 }
 
 #[test]

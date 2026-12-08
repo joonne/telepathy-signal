@@ -6,6 +6,7 @@ use std::cell::RefCell;
 use std::collections::HashSet;
 
 use presage::libsignal_service::protocol::ServiceId;
+use tokio::sync::Notify;
 
 /// Numbers looked up, and what each was found as.
 #[derive(Debug, Clone, PartialEq)]
@@ -18,11 +19,21 @@ pub struct Lookup {
 pub struct Lookups {
     last: RefCell<Option<Lookup>>,
     repeated_for: RefCell<HashSet<String>>,
+    looked_up: Notify,
 }
 
 impl Lookups {
     pub fn done(&self, lookup: Lookup) {
         *self.last.borrow_mut() = Some(lookup);
+        self.looked_up.notify_waiters();
+    }
+
+    /// Ends once some lookup is done.
+    pub async fn looked_up(&self) {
+        let done = self.looked_up.notified();
+        if self.last.borrow().is_none() {
+            done.await;
+        }
     }
 
     /// The last lookup, to repeat with `sender`'s profile key: when it
