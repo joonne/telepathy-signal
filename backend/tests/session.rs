@@ -295,6 +295,10 @@ struct FakeSignal {
     /// Messages arriving once the first lookup is done.
     after_lookup: Vec<Content>,
     lookup_done: Rc<tokio::sync::Notify>,
+    /// How long after connecting the arriving messages come.
+    arrive_after: Option<std::time::Duration>,
+    /// How often the Storage Service was synced.
+    storage_synced: Rc<Cell<usize>>,
 }
 
 impl Signal for FakeSignal {
@@ -309,6 +313,12 @@ impl Signal for FakeSignal {
         }
         // An open connection: nothing arrives until the test says so.
         let arriving = stream::iter(self.arriving.clone());
+        let arriving = match self.arrive_after {
+            Some(wait) => stream::once(tokio::time::sleep(wait))
+                .flat_map(move |()| arriving.clone())
+                .boxed_local(),
+            None => arriving.boxed_local(),
+        };
         let lookup_done = self.lookup_done.clone();
         let after_lookup = self.after_lookup.clone();
         let later = stream::once(async move { lookup_done.notified().await })
@@ -397,6 +407,11 @@ impl Signal for FakeSignal {
 
     async fn upload_profile(&mut self, name: &Name) -> Result<(), Failure> {
         self.uploaded.borrow_mut().push(name.clone());
+        Ok(())
+    }
+
+    async fn sync_storage(&mut self) -> Result<(), Failure> {
+        self.storage_synced.set(self.storage_synced.get() + 1);
         Ok(())
     }
 
@@ -2285,4 +2300,78 @@ fn what_was_found_that_day_can_be_looked_up_again() {
             PEER.into()
         )]))
     );
+}
+
+/// How often a session of a minute for `signal` synced the Storage Service.
+fn storage_syncs(signal: FakeSignal, commands: Vec<Command>) -> usize {
+    let synced = signal.storage_synced.clone();
+    session_on(true, FakeOpener::Opens(signal), commands, None, None);
+    synced.get()
+}
+
+/// After the first sync of the connection has been made.
+const LATER: Option<std::time::Duration> = Some(std::time::Duration::from_secs(25));
+
+#[test]
+fn connecting_keeps_the_storage_once_settled() {
+    assert_eq!(
+        storage_syncs(FakeSignal::default(), vec![Command::Start]),
+        1
+    );
+}
+
+#[test]
+fn a_connection_stopped_before_settling_keeps_nothing() {
+    assert_eq!(
+        storage_syncs(FakeSignal::default(), vec![Command::Start, Command::Stop]),
+        0
+    );
+}
+
+#[test]
+fn a_group_new_to_the_connection_is_kept() {
+    let signal = FakeSignal {
+        arriving: vec![text_in_group("hello", 1_700_000_000_001)],
+        arrive_after: LATER,
+        contacts: vec![Uuid::parse_str(PEER).unwrap()],
+        ..Default::default()
+    };
+
+    assert_eq!(storage_syncs(signal, vec![Command::Start]), 2);
+}
+
+#[test]
+fn a_group_known_to_the_connection_is_not_kept_again() {
+    let signal = FakeSignal {
+        arriving: vec![text_in_group("hello", 1_700_000_000_001)],
+        arrive_after: LATER,
+        contacts: vec![Uuid::parse_str(PEER).unwrap()],
+        group_keys: vec![GROUP_KEY.to_vec()],
+        ..Default::default()
+    };
+
+    assert_eq!(storage_syncs(signal, vec![Command::Start]), 1);
+}
+
+#[test]
+fn a_peer_new_to_the_connection_is_kept() {
+    let signal = FakeSignal {
+        arriving: vec![text_from_peer("hello", 1_700_000_000_001)],
+        arrive_after: LATER,
+        ..Default::default()
+    };
+
+    assert_eq!(storage_syncs(signal, vec![Command::Start]), 2);
+}
+
+#[test]
+fn a_peer_known_to_the_connection_is_not_kept_again() {
+    let signal = FakeSignal {
+        arriving: vec![text_from_peer("hello", 1_700_000_000_001)],
+        arrive_after: LATER,
+        contacts: vec![Uuid::parse_str(PEER).unwrap()],
+        ..Default::default()
+    };
+
+    assert_eq!(storage_syncs(signal, vec![Command::Start]), 1);
 }

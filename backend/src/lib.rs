@@ -17,4 +17,5 @@ pub mod revision;
 #[cfg(feature = "scripted")]
 pub mod scripted;
 pub mod session;
+pub mod storage;
 pub mod timer;

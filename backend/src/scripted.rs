@@ -158,6 +158,10 @@ impl Signal for ScriptedSignal {
         Ok(())
     }
 
+    async fn sync_storage(&mut self) -> Result<(), Failure> {
+        Ok(())
+    }
+
     async fn contacts(&self) -> Vec<Uuid> {
         Vec::new()
     }

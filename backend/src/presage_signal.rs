@@ -227,6 +227,13 @@ impl Signal for Manager<SqliteStore, Registered> {
             .map_err(|error| connection_failure(&error))
     }
 
+    async fn sync_storage(&mut self) -> Result<(), Failure> {
+        Manager::sync_storage(self)
+            .await
+            .map(|_| ())
+            .map_err(|error| connection_failure(&error))
+    }
+
     async fn download(&mut self, attachment: &AttachmentPointer) -> Option<Vec<u8>> {
         self.get_attachment(attachment).await.ok()
     }

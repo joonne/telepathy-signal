@@ -16,7 +16,7 @@ use presage::libsignal_service::content::{AttachmentPointer, Content, ContentBod
 use presage::libsignal_service::prelude::Uuid;
 use presage::libsignal_service::protocol::{Aci, Pni, ServiceId};
 use presage::libsignal_service::sender::AttachmentSpec;
-use tokio::sync::mpsc;
+use tokio::sync::{Notify, mpsc};
 
 use crate::attachment::{
     LARGEST_DOWNLOAD, Outcome, OutgoingFile, attachments, file_name, folder, kind, note, spec,
@@ -38,6 +38,7 @@ use crate::quote::{Quoted, author_name, quoted, quoted_text};
 use crate::reaction::{Reaction, reaction};
 use crate::receipt::{Kind, receipt};
 use crate::revision::{Edit, Revision, revision};
+use crate::storage::keep_storage;
 use crate::timer::{TimerChange, timer_change};
 
 /// A conversation in Presage's store.
@@ -124,6 +125,8 @@ pub trait Signal: Clone {
     async fn own_profile(&mut self) -> Option<Profile>;
     /// Publishes our profile with this name.
     async fn upload_profile(&mut self, name: &Name) -> Result<(), Failure>;
+    /// Brings the Storage Service up to date with the groups and contacts.
+    async fn sync_storage(&mut self) -> Result<(), Failure>;
     /// The UUIDs of the peers in the store.
     async fn contacts(&self) -> Vec<Uuid>;
     /// The group with this master key, as stored.
@@ -260,19 +263,28 @@ pub async fn run(
             Command::Start => match opener.open().await {
                 Ok(signal) => {
                     let groups = GroupKeys::default();
+                    let storage = Rc::new(Notify::new());
                     let receiving = tokio::task::spawn_local(receive(
                         signal.clone(),
                         events.clone(),
                         profile_name.clone(),
                         groups.clone(),
-                        home.clone(),
-                        book.clone(),
-                        lookups.clone(),
+                        Shared {
+                            home: home.clone(),
+                            book: book.clone(),
+                            lookups: lookups.clone(),
+                        },
+                        storage.clone(),
                     ));
+                    let keeping = tokio::task::spawn_local(keep_storage(storage, {
+                        let signal = signal.clone();
+                        move || sync_storage(signal.clone())
+                    }));
                     connection = Some(Connection {
                         signal,
                         groups,
                         receiving,
+                        keeping,
                     });
                 }
                 Err(failure) => events.failed(failure),
@@ -510,16 +522,31 @@ fn answer<S: Signal + 'static>(
 }
 
 /// A started session: receiving until dropped.
+/// What a session's connections share: where attachments are saved, the
+/// chats linked to accounts, and the address book lookups.
+struct Shared {
+    home: Option<PathBuf>,
+    book: Rc<LinkBook>,
+    lookups: Rc<Lookups>,
+}
+
 struct Connection<S> {
     signal: S,
     groups: GroupKeys,
     receiving: tokio::task::JoinHandle<()>,
+    keeping: tokio::task::JoinHandle<()>,
 }
 
 impl<S> Drop for Connection<S> {
     fn drop(&mut self) {
         self.receiving.abort();
+        self.keeping.abort();
     }
+}
+
+/// A failed sync is tried again at the next change or connection.
+async fn sync_storage(mut signal: impl Signal) {
+    let _ = signal.sync_storage().await;
 }
 
 /// How long a message waits for the lookup it set off.
@@ -530,15 +557,21 @@ async fn receive(
     events: Rc<impl Events + 'static>,
     profile_name: Option<Name>,
     groups: GroupKeys,
-    home: Option<PathBuf>,
-    book: Rc<LinkBook>,
-    lookups: Rc<Lookups>,
+    shared: Shared,
+    // Told when the Storage Service should learn what this device knows.
+    storage: Rc<Notify>,
 ) {
+    let Shared {
+        home,
+        book,
+        lookups,
+    } = shared;
     let mut messages = match signal.messages().await {
         Ok(messages) => messages,
         Err(failure) => return events.failed(failure),
     };
     events.connected();
+    storage.notify_one();
     // Messages waiting on the server arrive at once, before the address book
     // is looked up: until then, or this long, they wait for its links.
     let first_lookup_by = tokio::time::Instant::now() + RELOOKUP_WAIT;
@@ -635,6 +668,7 @@ async fn receive(
                     ));
                 }
                 if named.insert(message.sender.clone()) {
+                    storage.notify_one();
                     tokio::task::spawn_local(name_peer(
                         signal.clone(),
                         events.clone(),
@@ -646,7 +680,13 @@ async fn receive(
             if let Some(key) = master_key(&content)
                 && let Some(group) = group_id(key)
             {
-                groups.borrow_mut().insert(group.clone(), key.to_vec());
+                if groups
+                    .borrow_mut()
+                    .insert(group.clone(), key.to_vec())
+                    .is_none()
+                {
+                    storage.notify_one();
+                }
                 tokio::task::spawn_local(follow_group(
                     signal.clone(),
                     events.clone(),
