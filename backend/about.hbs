@@ -1,0 +1,17 @@
+Third-party software in {{#if crate}}{{crate.name}}{{else}}this package{{/if}}
+
+This program links the Rust crates listed below. Each licence text is followed
+by the crates it covers; the text includes their copyright notices where the
+crate ships them.
+
+{{#each licenses}}
+================================================================================
+{{{name}}} ({{id}})
+Used by:
+{{#each used_by}}
+  {{crate.name}} {{crate.version}}
+{{/each}}
+--------------------------------------------------------------------------------
+{{{text}}}
+
+{{/each}}

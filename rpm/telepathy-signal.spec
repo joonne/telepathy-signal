@@ -14,8 +14,8 @@ BuildRequires:  pkgconfig(TelepathyQt5)
 BuildRequires:  pkgconfig(TelepathyQt5Service)
 # Deletes expired disappearing messages from the conversation history.
 BuildRequires:  pkgconfig(commhistory-qt5)
-# The Rust back end in backend/; its vendor/ and vendor-config.toml come from
-# backend/vendor.sh, run before sfdk build.
+# The Rust back end in backend/; its vendor/, vendor-config.toml and
+# THIRD-PARTY-LICENSES come from backend/vendor.sh, run before sfdk build.
 BuildRequires:  rust >= 1.95
 BuildRequires:  rust-std-static
 BuildRequires:  cargo >= 1.95
@@ -44,6 +44,7 @@ device registered by the Signal account in Settings.
 
 %build
 test -f backend/vendor-config.toml || { echo "run backend/vendor.sh before building" >&2; exit 1; }
+test -f backend/THIRD-PARTY-LICENSES || { echo "run backend/vendor.sh before building" >&2; exit 1; }
 # A subshell keeps cargo's cross-build environment away from CMake.
 (
 cd backend
@@ -105,6 +106,7 @@ else
 fi
 
 %files
+%license LICENSE backend/THIRD-PARTY-LICENSES
 %{_libexecdir}/telepathy-signal
 %{_datadir}/telepathy/managers/signal.manager
 %{_datadir}/dbus-1/services/org.freedesktop.Telepathy.ConnectionManager.signal.service

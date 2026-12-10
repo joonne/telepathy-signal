@@ -35,8 +35,9 @@ tempfile = "3"
 
 # Presage's own workspace patch; [patch] does not carry over from dependencies.
 [patch.crates-io]
-# joonne fork: whisperfish rev 2a42b33 + c_char in the custom crypto callbacks (aarch64).
-libsqlite3-sys = { version = "0.36.0", git = "https://github.com/joonne/rusqlite", rev = "b959f465229ee821f05e32c84e4bd5cb93dd54aa" }
+# joonne fork: whisperfish rev 2a42b33 + c_char in the custom crypto callbacks (aarch64)
+# + sqlcipher-crypto-provider declaring its MIT licence.
+libsqlite3-sys = { version = "0.36.0", git = "https://github.com/joonne/rusqlite", rev = "323b1bd78dfe7ae559de8f842bc277017c2d9ce8" }
 
 # Unoptimized ML-KEM can overflow the stack (as in Presage's workspace).
 [profile.dev.package.libcrux-ml-kem]
