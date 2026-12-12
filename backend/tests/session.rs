@@ -137,6 +137,8 @@ enum Seen {
     Reacted(Reaction),
     /// Numbers found on Signal, with their ACIs.
     Discovered(Vec<(String, String)>),
+    /// Linked IDs, with the chats they are kept under.
+    Linked(Vec<(String, String)>),
 }
 
 #[derive(Clone, Default)]
@@ -224,6 +226,9 @@ impl Events for Recorder {
     fn discovered(&self, found: &[(String, String)]) {
         self.0.borrow_mut().push(Seen::Discovered(found.to_vec()));
     }
+    fn linked(&self, chats: &[(String, String)]) {
+        self.0.borrow_mut().push(Seen::Linked(chats.to_vec()));
+    }
     fn expiring(&self, chat: &str, sent_at: u64, timer: u32) {
         self.0
             .borrow_mut()
@@ -287,8 +292,6 @@ struct FakeSignal {
     discovery_fails: bool,
     /// A lookup with known profile keys never answers.
     relookup_hangs: bool,
-    /// When the store's chat with each peer began.
-    began: Vec<(ServiceId, u64)>,
     /// A number Signal gives as its account to a lookup holding the
     /// account's profile key.
     revealed: Option<(String, ServiceId, [u8; 32])>,
@@ -475,13 +478,6 @@ impl Signal for FakeSignal {
                 .map(|(number, id)| (number.clone(), revealed(number).unwrap_or(*id)))
                 .collect(),
         )
-    }
-
-    async fn began(&self, peer: &ServiceId) -> Option<u64> {
-        self.began
-            .iter()
-            .find(|(id, _)| id == peer)
-            .map(|(_, at)| *at)
     }
 
     async fn forget(&mut self, chat: Chat, sent_at: u64) {
@@ -2037,19 +2033,62 @@ fn a_number_found_again_as_an_account_joins_the_chat_begun_at_its_pni() {
     assert_eq!(signal.sent.borrow()[0].0, aci(PEER));
 }
 
+// Telepathy is told which chat each linked ID belongs to before anyone can
+// ask for a chat, so a request for either ID opens the same one.
+#[test]
+fn the_links_are_told_before_connecting() {
+    let dir = tempfile::tempdir().unwrap();
+    let links = dir.path().join("links");
+    std::fs::write(&links, format!("{PEER_PNI} {PEER}\n")).unwrap();
+
+    let seen = session_linking(
+        FakeOpener::Opens(FakeSignal::default()),
+        vec![Command::Start],
+        &links,
+    );
+
+    let linked = seen
+        .iter()
+        .position(|seen| *seen == Seen::Linked(vec![(PEER.into(), PEER_PNI.into())]));
+    let connected = seen.iter().position(|seen| *seen == Seen::Connected);
+    assert!(linked.is_some() && linked < connected);
+}
+
+#[test]
+fn a_new_link_is_told() {
+    let dir = tempfile::tempdir().unwrap();
+
+    let seen = session_linking(
+        FakeOpener::Opens(FakeSignal {
+            on_signal: vec![(PEER_NUMBER.into(), aci(PEER))],
+            ..Default::default()
+        }),
+        vec![
+            Command::Start,
+            Command::Discover {
+                numbers: vec!["07700 900123".into()],
+                found_before: vec![("07700 900123".into(), PEER_PNI.into())],
+            },
+        ],
+        &dir.path().join("links"),
+    );
+
+    assert!(seen.contains(&Seen::Linked(vec![(PEER.into(), PEER_PNI.into())])));
+}
+
 // On a fresh install the address book's people are found by their phone
 // number identities. Someone who writes first opens a chat at their account;
-// once a later lookup finds their number as that account, the chat with
-// their messages is kept, and the address book's entry joins it.
+// once a later lookup finds their number as that account, their chat is the
+// one at their number, which People knows them by (the history's two
+// conversations are joined by telepathy-signal).
 #[test]
-fn someone_who_wrote_first_keeps_their_chat_once_found_by_number() {
+fn someone_who_wrote_first_joins_the_chat_at_their_number_once_found() {
     let dir = tempfile::tempdir().unwrap();
     let links = dir.path().join("links");
     let first_day = session_linking(
         FakeOpener::Opens(FakeSignal {
             arriving: vec![text_from_peer("hi, it's me", 1_700_000_000_001)],
             on_signal: vec![(PEER_NUMBER.into(), pni(PEER_PNI))],
-            began: vec![(aci(PEER), 1_700_000_000_001)],
             ..Default::default()
         }),
         vec![
@@ -2064,7 +2103,6 @@ fn someone_who_wrote_first_keeps_their_chat_once_found_by_number() {
     assert_eq!(messages(&first_day)[0].sender, PEER);
     let next_day = FakeSignal {
         on_signal: vec![(PEER_NUMBER.into(), aci(PEER))],
-        began: vec![(aci(PEER), 1_700_000_000_001)],
         ..Default::default()
     };
 
@@ -2087,7 +2125,7 @@ fn someone_who_wrote_first_keeps_their_chat_once_found_by_number() {
 
     assert!(seen.contains(&Seen::Discovered(vec![(
         "07700 900123".into(),
-        PEER.into()
+        PEER_PNI.into()
     )])));
     assert_eq!(next_day.sent.borrow()[0].0, aci(PEER));
     let later = session_linking(
@@ -2098,7 +2136,7 @@ fn someone_who_wrote_first_keeps_their_chat_once_found_by_number() {
         vec![Command::Start],
         &links,
     );
-    assert_eq!(messages(&later)[0].sender, PEER);
+    assert_eq!(messages(&later)[0].sender, PEER_PNI);
 }
 
 const PEER_KEY: [u8; 32] = [5; 32];
@@ -2123,7 +2161,6 @@ fn written_to_first(after_lookup: Vec<Content>) -> FakeSignal {
         on_signal: vec![(PEER_NUMBER.into(), pni(PEER_PNI))],
         revealed: Some((PEER_NUMBER.into(), aci(PEER), PEER_KEY)),
         after_lookup,
-        began: vec![(aci(PEER), 1_700_000_000_001)],
         ..Default::default()
     }
 }
@@ -2136,8 +2173,8 @@ fn discover_the_address_book() -> Command {
 }
 
 // Their message brings their profile key: looking the numbers up again with
-// it finds their number as their account, so their address book entry joins
-// their chat at once, not a day later.
+// it finds their number as their account, so it joins the chat at their
+// number at once, not a day later.
 #[test]
 fn someone_who_writes_first_joins_their_address_book_entry_at_once() {
     let dir = tempfile::tempdir().unwrap();
@@ -2149,13 +2186,13 @@ fn someone_who_writes_first_joins_their_address_book_entry_at_once() {
         &dir.path().join("links"),
     );
 
-    assert_eq!(messages(&seen)[0].sender, PEER);
+    assert_eq!(messages(&seen)[0].sender, PEER_PNI);
     assert_eq!(
         seen.iter()
             .rfind(|seen| matches!(seen, Seen::Discovered(_))),
         Some(&Seen::Discovered(vec![(
             "07700 900123".into(),
-            PEER.into()
+            PEER_PNI.into()
         )]))
     );
 }
@@ -2168,10 +2205,6 @@ fn someone_who_writes_first_joins_their_address_book_entry_at_once() {
 fn a_reply_to_our_first_message_lands_in_the_chat_we_began() {
     let dir = tempfile::tempdir().unwrap();
     let signal = FakeSignal {
-        began: vec![
-            (pni(PEER_PNI), 1_700_000_000_001),
-            (aci(PEER), 1_700_000_000_002),
-        ],
         ..written_to_first(vec![hello_with_key("hi, got it", 1_700_000_000_002)])
     };
 
@@ -2190,10 +2223,6 @@ fn a_reply_to_our_first_message_lands_in_the_chat_we_began() {
 fn a_reply_waits_for_its_lookup_only_so_long() {
     let dir = tempfile::tempdir().unwrap();
     let signal = FakeSignal {
-        began: vec![
-            (pni(PEER_PNI), 1_700_000_000_001),
-            (aci(PEER), 1_700_000_000_002),
-        ],
         relookup_hangs: true,
         ..written_to_first(vec![hello_with_key("hi, got it", 1_700_000_000_002)])
     };
@@ -2215,10 +2244,6 @@ fn a_reply_waits_for_its_lookup_only_so_long() {
 fn a_reply_waiting_on_connecting_lands_in_the_chat_we_began() {
     let dir = tempfile::tempdir().unwrap();
     let signal = FakeSignal {
-        began: vec![
-            (pni(PEER_PNI), 1_700_000_000_001),
-            (aci(PEER), 1_700_000_000_002),
-        ],
         arriving: vec![hello_with_key("hi, got it", 1_700_000_000_002)],
         ..written_to_first(vec![])
     };
@@ -2297,7 +2322,7 @@ fn what_was_found_that_day_can_be_looked_up_again() {
             .rfind(|seen| matches!(seen, Seen::Discovered(_))),
         Some(&Seen::Discovered(vec![(
             "07700 900123".into(),
-            PEER.into()
+            PEER_PNI.into()
         )]))
     );
 }

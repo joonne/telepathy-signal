@@ -110,6 +110,7 @@ SignalConnection::SignalConnection(const QDBusConnection &dbusConnection, const 
     connect(accountName, &AccountName::found, this, [this](const QString &path) {
         m_accountPath = path;
         ensureRooms();
+        mergeLinkedChats();
     });
     // The address book's people on Signal join the contact list.
     m_discovery = std::make_unique<Discovery>(
@@ -229,6 +230,11 @@ SignalConnection::SignalConnection(const QDBusConnection &dbusConnection, const 
     connect(m_backend.get(), &Backend::peersListed, this, &SignalConnection::onPeersListed);
     connect(m_backend.get(), &Backend::discovered, this,
             [this](const QMap<QString, QString> &found) { m_discovery->discovered(found); });
+    connect(m_backend.get(), &Backend::linked, this,
+            [this](const QMap<QString, QString> &chats) {
+                m_chats = chats;
+                mergeLinkedChats();
+            });
     connect(m_backend.get(), &Backend::groupTitled, this, &SignalConnection::onGroupTitled);
     connect(m_backend.get(), &Backend::groupsListed, this, [this](const QList<GroupEntry> &groups) {
         m_joined.clear();
@@ -293,6 +299,16 @@ void SignalConnection::ensureRooms()
         return;
     for (const GroupEntry &group : std::as_const(m_joined))
         HistoryWriter().ensureRoom(m_accountPath, group.id, group.title);
+}
+
+// A person written to at a linked ID before the link was known has a
+// conversation there too: it joins the one the chat is kept under.
+void SignalConnection::mergeLinkedChats()
+{
+    if (m_accountPath.isEmpty())
+        return;
+    for (auto link = m_chats.constBegin(); link != m_chats.constEnd(); ++link)
+        HistoryWriter().mergeChat(m_accountPath, link.key(), link.value());
 }
 
 void SignalConnection::onBackendConnected()
@@ -507,7 +523,7 @@ Tp::UIntList SignalConnection::requestHandles(uint handleType, const QStringList
             error->set(TP_QT_ERROR_INVALID_HANDLE, QStringLiteral("Not a Signal contact ID"));
             return Tp::UIntList();
         }
-        handles << m_handles.ensure(*peer);
+        handles << m_handles.ensure(m_chats.value(*peer, *peer));
     }
     return handles;
 }
@@ -527,7 +543,7 @@ bool SignalConnection::matchChannel(const Tp::BaseChannelPtr &channel,
     if (!canonicalID)
         return false;
     QVariantMap canonical = request;
-    canonical[channelKey("TargetID")] = *canonicalID;
+    canonical[channelKey("TargetID")] = m_chats.value(*canonicalID, *canonicalID);
     return Tp::BaseConnection::matchChannel(channel, canonical, error);
 }
 

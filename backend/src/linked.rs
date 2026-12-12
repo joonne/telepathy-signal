@@ -12,17 +12,20 @@ use presage::libsignal_service::protocol::{Aci, Pni, ServiceId};
 use crate::contact::Name;
 use crate::group::GroupInfo;
 use crate::incoming::Incoming;
-use crate::links::{Kept, Links};
+use crate::links::Links;
 use crate::outgoing::SendFailure;
 use crate::reaction::Reaction;
 use crate::receipt::Kind;
 use crate::session::{Command, Events, Failure};
 use crate::timer::TimerChange;
 
+type OnChange = Box<dyn Fn(&[(String, String)])>;
+
 /// The account's links, read from and saved to `path` when there is one.
 pub struct LinkBook {
     links: RefCell<Links>,
     path: Option<PathBuf>,
+    on_change: RefCell<Option<OnChange>>,
 }
 
 impl LinkBook {
@@ -34,15 +37,20 @@ impl LinkBook {
         LinkBook {
             links: RefCell::new(Links::parse(&text)),
             path,
+            on_change: RefCell::new(None),
         }
     }
 
-    /// Links `pni` to `aci`, keeping the chat under `kept`, and saves the
-    /// links if they changed.
-    pub fn link(&self, pni: Pni, aci: Aci, kept: Kept) {
+    /// Calls `on_change` with the chats whenever a link changes.
+    pub fn on_change(&self, on_change: impl Fn(&[(String, String)]) + 'static) {
+        *self.on_change.borrow_mut() = Some(Box::new(on_change));
+    }
+
+    /// Links `pni` to `aci`, and saves the links if they changed.
+    pub fn link(&self, pni: Pni, aci: Aci) {
         let pni = ServiceId::from(pni).service_id_string();
         let aci = ServiceId::from(aci).service_id_string();
-        if !self.links.borrow_mut().link(&pni, &aci, kept) {
+        if !self.links.borrow_mut().link(&pni, &aci) {
             return;
         }
         if let Some(path) = &self.path {
@@ -51,6 +59,13 @@ impl LinkBook {
                 .and_then(|()| fs::set_permissions(path, fs::Permissions::from_mode(0o600)));
             drop(saved);
         }
+        if let Some(on_change) = &*self.on_change.borrow() {
+            on_change(&self.chats());
+        }
+    }
+
+    pub fn chats(&self) -> Vec<(String, String)> {
+        self.links.borrow().chats()
     }
 
     pub fn chat(&self, id: &str) -> String {
@@ -129,6 +144,10 @@ impl<E: Events> Linked<E> {
 
 impl<E: Events> Events for Linked<E> {
     fn connected(&self) {
+        let chats = self.book.chats();
+        if !chats.is_empty() {
+            self.events.linked(&chats);
+        }
         self.events.connected();
     }
     fn failed(&self, failure: Failure) {
@@ -188,5 +207,8 @@ impl<E: Events> Events for Linked<E> {
     }
     fn expiring(&self, chat: &str, sent_at: u64, timer: u32) {
         self.events.expiring(&self.chat(chat), sent_at, timer);
+    }
+    fn linked(&self, chats: &[(String, String)]) {
+        self.events.linked(chats);
     }
 }

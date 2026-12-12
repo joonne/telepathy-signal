@@ -50,6 +50,8 @@ pub struct SignalBackendCallbacks {
     pub avatar: Option<extern "C" fn(*mut c_void, *const c_char, *const c_char, *const u8, usize)>,
     pub discovered:
         Option<extern "C" fn(*mut c_void, *const *const c_char, *const *const c_char, usize)>,
+    pub linked:
+        Option<extern "C" fn(*mut c_void, *const *const c_char, *const *const c_char, usize)>,
 }
 
 /// SignalFile in signal_backend.h.
@@ -213,6 +215,16 @@ impl Events for SignalBackendCallbacks {
                 message.sent_at,
                 text.as_ptr(),
             );
+        }
+    }
+
+    fn linked(&self, chats: &[(String, String)]) {
+        if let Some(linked) = self.linked {
+            let ids: Vec<CString> = chats.iter().map(|(id, _)| c_string(id)).collect();
+            let kept: Vec<CString> = chats.iter().map(|(_, chat)| c_string(chat)).collect();
+            let ids: Vec<*const c_char> = ids.iter().map(|id| id.as_ptr()).collect();
+            let kept: Vec<*const c_char> = kept.iter().map(|chat| chat.as_ptr()).collect();
+            linked(self.context, ids.as_ptr(), kept.as_ptr(), chats.len());
         }
     }
 

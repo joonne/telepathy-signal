@@ -33,6 +33,31 @@ CommHistory::Event storedEvent(int id)
     return event;
 }
 
+// The one-to-one conversations with this chat.
+QList<int> conversationsWith(const QString &chat)
+{
+    QList<CommHistory::Group> groups;
+    CommHistory::DatabaseIO::instance()->getGroups(Account, chat, groups);
+    QList<int> ids;
+    for (const CommHistory::Group &group : groups) {
+        if (group.chatType() == CommHistory::Group::ChatTypeP2P)
+            ids << group.id();
+    }
+    return ids;
+}
+
+// A message we sent to the chat, stored in its conversation.
+int sentTo(const QString &chat, quint64 sentAt)
+{
+    SentMessage sent;
+    sent.account = Account;
+    sent.chat = chat;
+    sent.text = QStringLiteral("hello");
+    sent.sentAt = sentAt;
+    sent.token = chat + QLatin1Char('/') + QString::number(sentAt);
+    return HistoryWriter().storeSent(sent).value_or(-1);
+}
+
 } // namespace
 
 class TestHistoryWriter : public QObject
@@ -182,6 +207,50 @@ private Q_SLOTS:
     {
         QVERIFY(!HistoryWriter().replaceText(QStringLiteral("nobody/1700000000999"),
                                              QStringLiteral("?")));
+    }
+
+    // A person written to at their phone number identity and linked to their
+    // account later is one chat: the conversation at the PNI joins it.
+    void mergesALinkedIdsConversationIntoTheChats()
+    {
+        const QString pni = QStringLiteral("PNI:5b8e0f1a-4c3d-4e7f-8a9b-1c2d3e4f5a6b");
+        const QString chat = QStringLiteral("6c9f1a2b-5d4e-4f8a-9b0c-2d3e4f5a6b7c");
+        const int kept = addConversation(chat);
+        QVERIFY(addConversation(pni) > 0);
+        const int event = sentTo(pni, 1700000000300);
+        QVERIFY(event > 0);
+
+        QVERIFY(HistoryWriter().mergeChat(Account, pni, chat));
+
+        QCOMPARE(storedEvent(event).groupId(), kept);
+        QCOMPARE(storedEvent(event).recipients().value(0).remoteUid(), chat);
+        QCOMPARE(conversationsWith(pni), QList<int>());
+        QCOMPARE(conversationsWith(chat), QList<int>{kept});
+    }
+
+    void aLinkedIdsConversationBecomesTheChatsWhenItHasNone()
+    {
+        const QString pni = QStringLiteral("PNI:7d0a2b3c-6e5f-4a9b-8c1d-3e4f5a6b7c8d");
+        const QString chat = QStringLiteral("8e1b3c4d-7f6a-4b0c-9d2e-4f5a6b7c8d9e");
+        QVERIFY(addConversation(pni) > 0);
+        const int event = sentTo(pni, 1700000000400);
+        QVERIFY(event > 0);
+
+        QVERIFY(HistoryWriter().mergeChat(Account, pni, chat));
+
+        QCOMPARE(conversationsWith(pni), QList<int>());
+        QCOMPARE(conversationsWith(chat).size(), 1);
+        QCOMPARE(storedEvent(event).groupId(), conversationsWith(chat).value(0));
+    }
+
+    void nothingIsMadeWhenTheLinkedIdHasNoConversation()
+    {
+        const QString chat = QStringLiteral("9f2c4d5e-8a7b-4c1d-8e3f-5a6b7c8d9e0f");
+
+        QVERIFY(HistoryWriter().mergeChat(
+            Account, QStringLiteral("PNI:0a3d5e6f-9b8c-4d2e-9f4a-6b7c8d9e0f1a"), chat));
+
+        QCOMPARE(conversationsWith(chat), QList<int>());
     }
 };
 

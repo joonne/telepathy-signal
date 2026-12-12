@@ -2,12 +2,30 @@
 
 #include <algorithm>
 
+#include <CommHistory/ConversationModel>
 #include <CommHistory/DatabaseIO>
 #include <CommHistory/Event>
 #include <CommHistory/EventModel>
 #include <CommHistory/Group>
 #include <CommHistory/GroupModel>
 #include <CommHistory/Recipient>
+
+namespace {
+
+// The account's one-to-one conversations with the chat.
+QList<int> oneToOne(const QString &account, const QString &chat)
+{
+    QList<CommHistory::Group> groups;
+    CommHistory::DatabaseIO::instance()->getGroups(account, chat, groups);
+    QList<int> ids;
+    for (const CommHistory::Group &group : groups) {
+        if (group.chatType() == CommHistory::Group::ChatTypeP2P && group.recipients().count() == 1)
+            ids << group.id();
+    }
+    return ids;
+}
+
+} // namespace
 
 std::optional<int> HistoryWriter::storeSent(const SentMessage &sent)
 {
@@ -69,4 +87,39 @@ bool HistoryWriter::ensureRoom(const QString &account, const QString &group, con
     room.setChatType(CommHistory::Group::ChatTypeRoom);
     room.setChatName(title);
     return groups.addGroup(room);
+}
+
+bool HistoryWriter::mergeChat(const QString &account, const QString &id, const QString &chat)
+{
+    const QList<int> from = oneToOne(account, id);
+    if (from.isEmpty())
+        return true;
+    CommHistory::GroupModel groups;
+    QList<int> into = oneToOne(account, chat);
+    if (into.isEmpty()) {
+        CommHistory::Group kept;
+        kept.setLocalUid(account);
+        kept.setRecipients(CommHistory::Recipient(account, chat));
+        kept.setChatType(CommHistory::Group::ChatTypeP2P);
+        if (!groups.addGroup(kept))
+            return false;
+        into << kept.id();
+    }
+    CommHistory::ConversationModel conversation;
+    conversation.setQueryMode(CommHistory::EventModel::SyncQuery);
+    if (!conversation.getEvents(from))
+        return false;
+    QList<CommHistory::Event> moving;
+    for (int row = 0; row < conversation.rowCount(); ++row)
+        moving << conversation.event(row);
+    CommHistory::EventModel events;
+    for (CommHistory::Event &event : moving) {
+        event.setRecipients(CommHistory::Recipient(account, chat));
+        if (!events.modifyEvent(event) || !events.moveEvent(event, into.first()))
+            return false;
+    }
+    // Moving removes a conversation once its last message is gone, so only
+    // one that had none is left.
+    const QList<int> left = oneToOne(account, id);
+    return left.isEmpty() || groups.deleteGroups(left);
 }

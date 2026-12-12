@@ -99,6 +99,11 @@ typedef struct {
     // could not be asked.
     void (*discovered)(void *context, const char *const *numbers, const char *const *accounts,
                        size_t count);
+    // Each of the count linked IDs (a PNI or an ACI) belongs to the chat at
+    // the same index in chats: a request for the ID is for that chat. Called
+    // with every link: before connected if there are any, and whenever a link
+    // changes.
+    void (*linked)(void *context, const char *const *ids, const char *const *chats, size_t count);
 } SignalBackendCallbacks;
 
 // account is the registered phone number in E.164 form.

@@ -4,6 +4,7 @@
 
 #include <QPair>
 #include <QHash>
+#include <QMap>
 #include <QSet>
 
 #include <memory>
@@ -36,6 +37,7 @@ private:
     void doConnect(Tp::DBusError *error);
     void onBackendConnected();
     void ensureRooms();
+    void mergeLinkedChats();
     void onBackendFailed(Backend::Failure failure);
     void onDisconnectRequested();
     void onMessageReceived(const IncomingMessage &message);
@@ -90,6 +92,8 @@ private:
     QList<GroupEntry> m_joined;
     std::unique_ptr<Backend> m_backend;
     Handles m_handles;
+    // Linked IDs to the chats they are kept under, as the back end told.
+    QMap<QString, QString> m_chats;
     // Room handles for groups, keyed by their public identifier.
     Handles m_rooms;
     // Group titles by group, for rooms opened later.

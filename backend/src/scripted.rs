@@ -183,10 +183,6 @@ impl Signal for ScriptedSignal {
         Err(SendFailure::Permanent)
     }
 
-    async fn began(&self, _peer: &ServiceId) -> Option<u64> {
-        None
-    }
-
     async fn forget(&mut self, _chat: Chat, _sent_at: u64) {}
 
     fn own_ids(&self) -> Ids {

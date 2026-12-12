@@ -552,6 +552,24 @@ private Q_SLOTS:
                  std::vector<std::string>{"PNI:1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"});
     }
 
+    void reportsTheChatEachLinkedIdIsKeptUnder()
+    {
+        PresageBackend backend(QStringLiteral("+358401234567"));
+        QSignalSpy linked(&backend, &Backend::linked);
+        const SignalBackendCallbacks callbacks = fake::current()->callbacks;
+        const char *ids[] = {"PNI:1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d", "not an id"};
+        const char *chats[] = {"0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a",
+                               "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a"};
+
+        callbacks.linked(callbacks.context, ids, chats, 2);
+
+        QTRY_COMPARE(linked.count(), 1);
+        const auto received = linked[0][0].value<QMap<QString, QString>>();
+        QCOMPARE(received,
+                 (QMap<QString, QString>{{QStringLiteral("PNI:1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"),
+                                          QStringLiteral("0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a")}}));
+    }
+
     void reportsTheNumbersFoundWithAnAccountOrAPhoneNumberIdentity()
     {
         PresageBackend backend(QStringLiteral("+358401234567"));

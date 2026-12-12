@@ -104,6 +104,18 @@ void onDiscovered(void *context, const char *const *numbers, const char *const *
     Q_EMIT backendFor(context)->discovered(found);
 }
 
+void onLinked(void *context, const char *const *ids, const char *const *chats, size_t count)
+{
+    QMap<QString, QString> linked;
+    for (size_t i = 0; i < count; ++i) {
+        const std::optional<QString> id = parsePeer(QString::fromUtf8(ids[i]));
+        const std::optional<QString> chat = parsePeer(QString::fromUtf8(chats[i]));
+        if (id && chat)
+            linked.insert(*id, *chat);
+    }
+    Q_EMIT backendFor(context)->linked(linked);
+}
+
 void onListed(void *context, const char *const *peers, size_t count)
 {
     QStringList listedPeers;
@@ -233,7 +245,7 @@ SignalBackendCallbacks callbacksFor(PresageBackend *backend)
     return {backend,    onConnected,    onFailed,        onMessageReceived, onSendFailed,
             onReceipt,  onNamed,        onListed,        onTitled,          onGroups,
             onExpiring, onTimerChanged, onMessageEdited, onMessageDeleted,  onReacted,
-            onAvatar,   onDiscovered};
+            onAvatar,   onDiscovered,   onLinked};
 }
 
 } // namespace

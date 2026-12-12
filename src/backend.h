@@ -155,6 +155,9 @@ Q_SIGNALS:
     // These address book numbers, as given to discover(), are on Signal:
     // number to ACI. Not emitted when Signal could not be asked.
     void discovered(const QMap<QString, QString> &found);
+    // Each linked ID (a PNI or an ACI) to the chat it is kept under, every
+    // link: before connected if there are any, and whenever a link changes.
+    void linked(const QMap<QString, QString> &chats);
 };
 
 Q_DECLARE_METATYPE(IncomingMessage)

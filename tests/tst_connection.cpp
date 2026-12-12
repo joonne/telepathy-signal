@@ -1312,6 +1312,38 @@ private Q_SLOTS:
         QVERIFY(invited.isEmpty());
     }
 
+    // A person written to at their phone number identity before the link
+    // was known had two conversations: told of the link, the connection joins
+    // them in the one the chat is kept under.
+    void aLinkJoinsTheLinkedIdsConversationToTheChats()
+    {
+        const QString ours = QStringLiteral("/org/freedesktop/Telepathy/Account/signal/signal/signal_22");
+        const QString pni = QStringLiteral("PNI:1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d");
+        FakeMissionControl missionControl(m_bus->address());
+        missionControl.add(ours, Account, QStringLiteral("Ada Lovelace"));
+        m_connection.reset();
+        Tp::DBusError error;
+        m_connection = m_protocol->createConnection({{QStringLiteral("account"), Account}}, &error);
+        QVERIFY(m_connection->registerObject(&error));
+        QTRY_COMPARE(m_backend->profileNames.size(), 1);
+        connectAndGoOnline();
+        CommHistory::GroupModel groups;
+        CommHistory::Group atPni;
+        atPni.setLocalUid(ours);
+        atPni.setRecipients(CommHistory::RecipientList() << CommHistory::Recipient(ours, pni));
+        atPni.setChatType(CommHistory::Group::ChatTypeP2P);
+        QVERIFY(groups.addGroup(atPni));
+
+        Q_EMIT m_backend->linked({{pni, Alice}});
+
+        CommHistory::EventModel events;
+        QList<CommHistory::Group> left;
+        QTRY_VERIFY(events.databaseIO().getGroups(ours, pni, left) && left.isEmpty());
+        QList<CommHistory::Group> kept;
+        QVERIFY(events.databaseIO().getGroups(ours, Alice, kept));
+        QCOMPARE(kept.size(), 1);
+    }
+
     // commhistoryd may not watch a channel opened for a share yet, and would
     // miss its MessageSent: the share goes into the history first, and the
     // announcement names that event so that nothing is stored twice.
@@ -1562,6 +1594,39 @@ private Q_SLOTS:
 
         QCOMPARE(m_backend->sent.size(), 1);
         QCOMPARE(m_backend->sent.first().recipient, pni);
+    }
+
+    // A person found by number and then linked to their account is one chat:
+    // asking for their phone number identity opens the chat it is kept under.
+    void aRequestForALinkedIdOpensTheChatItIsKeptUnder()
+    {
+        const QString pni = QStringLiteral("PNI:1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d");
+        connectAndGoOnline();
+        Q_EMIT m_backend->linked({{pni, Alice}});
+        ChannelRecorder recorder;
+        QVERIFY(recordNewChannels(&recorder));
+        Q_EMIT m_backend->messageReceived(messageFrom(Alice, 1764250000123, QStringLiteral("hi")));
+        QTRY_COMPARE(recorder.channels.size(), 1);
+
+        const QDBusMessage reply = ensureTextChannel(pni);
+
+        QCOMPARE(reply.errorName(), QString());
+        QCOMPARE(reply.arguments().value(0).toBool(), false);
+        QCOMPARE(reply.arguments().value(1).value<QDBusObjectPath>(),
+                 recorder.channels.first().channel);
+    }
+
+    void aLinkedIdNotYetChattedWithOpensTheKeptChat()
+    {
+        const QString pni = QStringLiteral("PNI:1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d");
+        connectAndGoOnline();
+        Q_EMIT m_backend->linked({{pni, Alice}});
+
+        const QDBusMessage reply = ensureTextChannel(pni);
+
+        QCOMPARE(reply.errorName(), QString());
+        const QVariantMap properties = qdbus_cast<QVariantMap>(reply.arguments().value(2));
+        QCOMPARE(properties.value(channelKey("TargetID")).toString(), Alice);
     }
 
     void ensureChannelRefusesWhatIsNotAnAci()

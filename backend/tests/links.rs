@@ -1,4 +1,4 @@
-use signal_backend::links::{Kept, Links, kept};
+use signal_backend::links::Links;
 
 const PNI: &str = "PNI:1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
 const ACI: &str = "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a";
@@ -6,19 +6,14 @@ const OTHER: &str = "5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9";
 
 fn linked() -> Links {
     let mut links = Links::default();
-    links.link(PNI, ACI, Kept::Pni);
+    links.link(PNI, ACI);
     links
 }
 
-fn kept_at_account() -> Links {
-    let mut links = Links::default();
-    links.link(PNI, ACI, Kept::Aci);
-    links
-}
-
-// The chat began at the phone number identity: the account's messages go there.
+// People knows the person by their number: the account's messages go to the
+// chat at the phone number identity, wherever the chat began.
 #[test]
-fn a_linked_account_is_known_by_the_chat_it_began_in() {
+fn a_linked_account_is_known_by_its_phone_number_identity() {
     assert_eq!(linked().chat(ACI), PNI);
     assert_eq!(linked().chat(OTHER), OTHER);
 }
@@ -33,28 +28,34 @@ fn a_linked_chat_is_written_to_at_its_account() {
 fn linking_tells_whether_anything_changed() {
     let mut links = linked();
 
-    assert!(!links.link(PNI, ACI, Kept::Pni));
-    assert!(links.link(PNI, ACI, Kept::Aci));
-    assert!(links.link(PNI, OTHER, Kept::Pni));
+    assert!(!links.link(PNI, ACI));
+    assert!(links.link(PNI, OTHER));
     assert_eq!(links.account(PNI), OTHER);
     assert_eq!(links.chat(ACI), ACI);
 }
 
-// A chat that began at the account stays there: the PNI's events join it.
+// Telepathy hears of each linked person by one ID: a request for the
+// other is for the chat it is kept under.
 #[test]
-fn a_chat_kept_at_the_account_takes_in_the_phone_number_identity() {
-    assert_eq!(kept_at_account().chat(PNI), ACI);
-    assert_eq!(kept_at_account().chat(ACI), ACI);
-    assert_eq!(kept_at_account().account(PNI), ACI);
+fn each_linked_id_is_listed_with_the_chat_it_is_kept_under() {
+    let mut links = linked();
+    links.link("PNI:9c8b7a6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d", OTHER);
+
+    assert_eq!(
+        links.chats(),
+        vec![
+            (ACI.to_owned(), PNI.to_owned()),
+            (
+                OTHER.to_owned(),
+                "PNI:9c8b7a6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d".to_owned()
+            ),
+        ]
+    );
 }
 
 #[test]
 fn links_survive_being_saved_and_read() {
     assert_eq!(Links::parse(&linked().serialize()), linked());
-    assert_eq!(
-        Links::parse(&kept_at_account().serialize()),
-        kept_at_account()
-    );
 }
 
 // Release 43 wrote PNI-kept links only, PNI first: they read as before.
@@ -71,12 +72,16 @@ fn what_is_no_link_is_left_out() {
     assert_eq!(Links::parse(&text), linked());
 }
 
-// The chat stays where it began: at the account if it began first or alone.
+// Releases 44 to 56 kept a chat begun at the account there, writing the
+// account first. A link always keeps the chat at the phone number identity
+// now, as People knows the person by their number.
 #[test]
-fn a_chat_is_kept_where_it_began() {
-    assert_eq!(kept(Some(2), Some(1)), Kept::Aci);
-    assert_eq!(kept(None, Some(1)), Kept::Aci);
-    assert_eq!(kept(Some(1), Some(2)), Kept::Pni);
-    assert_eq!(kept(Some(1), None), Kept::Pni);
-    assert_eq!(kept(None, None), Kept::Pni);
+fn links_saved_as_kept_at_the_account_read_as_kept_at_the_pni() {
+    assert_eq!(
+        Links::parse(&format!(
+            "{ACI} {PNI}
+"
+        )),
+        linked()
+    );
 }

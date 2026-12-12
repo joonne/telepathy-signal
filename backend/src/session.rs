@@ -14,7 +14,7 @@ use futures_util::stream::LocalBoxStream;
 use presage::libsignal_service::Profile;
 use presage::libsignal_service::content::{AttachmentPointer, Content, ContentBody, DataMessage};
 use presage::libsignal_service::prelude::Uuid;
-use presage::libsignal_service::protocol::{Aci, Pni, ServiceId};
+use presage::libsignal_service::protocol::{Aci, ServiceId};
 use presage::libsignal_service::sender::AttachmentSpec;
 use tokio::sync::{Notify, mpsc};
 
@@ -31,7 +31,6 @@ use crate::group::{
 };
 use crate::incoming::{Incoming, compose, incoming};
 use crate::linked::{LinkBook, Linked};
-use crate::links::{Kept, kept};
 use crate::lookups::{Lookup, Lookups};
 use crate::outgoing::{self, SendFailure};
 use crate::quote::{Quoted, author_name, quoted, quoted_text};
@@ -91,6 +90,9 @@ pub trait Events {
     /// Our message sent at `sent_at` in the chat (a peer's ACI or a group's
     /// public identifier) disappears `timer` seconds after sending.
     fn expiring(&self, chat: &str, sent_at: u64, timer: u32);
+    /// Each linked ID that is not its chat's, with the chat's ID: told before
+    /// connecting if there are any, and whenever a link changes.
+    fn linked(&self, chats: &[(String, String)]);
 }
 
 /// A registered Signal account.
@@ -139,8 +141,6 @@ pub trait Signal: Clone {
         message: DataMessage,
         sent_at: u64,
     ) -> Result<(), SendFailure>;
-    /// When the stored chat with the peer began, if there is one.
-    async fn began(&self, peer: &ServiceId) -> Option<u64>;
     /// Deletes the stored message sent at `sent_at` in the chat.
     async fn forget(&mut self, chat: Chat, sent_at: u64);
     /// Our account's and our phone number's service IDs.
@@ -253,6 +253,14 @@ pub async fn run(
     let events = Rc::new(Linked {
         events,
         book: book.clone(),
+    });
+    book.on_change({
+        let events = Rc::downgrade(&events);
+        move |chats| {
+            if let Some(events) = events.upgrade() {
+                events.linked(chats);
+            }
+        }
     });
     let lookups = Rc::new(Lookups::default());
     let mut connection: Option<Connection<_>> = None;
@@ -433,14 +441,6 @@ fn profile_key_of(content: &Content) -> Option<[u8; 32]> {
     }
 }
 
-/// Where a linked person's chat is kept: where it began.
-async fn kept_by(signal: &impl Signal, pni: Pni, aci: Aci) -> Kept {
-    kept(
-        signal.began(&pni.into()).await,
-        signal.began(&aci.into()).await,
-    )
-}
-
 /// Reports which of the address book's numbers are on Signal, as the
 /// address book writes them.
 async fn discover(
@@ -487,7 +487,7 @@ async fn discover(
             ServiceId::parse_from_service_id_string(account),
         );
         if let (Some(ServiceId::Pni(pni)), Some(ServiceId::Aci(aci))) = parsed {
-            book.link(pni, aci, kept_by(&signal, pni, aci).await);
+            book.link(pni, aci);
         }
     }
     lookups.done(Lookup {
@@ -610,7 +610,7 @@ async fn receive(
             if let (Some(pni), ServiceId::Aci(aci)) =
                 (content.metadata.pni_verified, content.metadata.sender)
             {
-                book.link(pni, aci, kept_by(&signal, pni, aci).await);
+                book.link(pni, aci);
             }
             // Someone not yet linked brings their profile key: looked up
             // with it, their number gives their account and links at once.

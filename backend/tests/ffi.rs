@@ -37,6 +37,7 @@ enum Seen {
     Deleted(String, u64),
     Reacted(String, Option<String>, u64, String, String, u64, u32),
     Discovered(Vec<(String, String)>),
+    Linked(Vec<(String, String)>),
 }
 
 type Log = Mutex<Vec<Seen>>;
@@ -224,6 +225,22 @@ extern "C" fn discovered(
     ));
 }
 
+extern "C" fn linked(
+    context: *mut c_void,
+    ids: *const *const c_char,
+    chats: *const *const c_char,
+    count: usize,
+) {
+    let ids = unsafe { std::slice::from_raw_parts(ids, count) };
+    let chats = unsafe { std::slice::from_raw_parts(chats, count) };
+    log(context).lock().unwrap().push(Seen::Linked(
+        ids.iter()
+            .zip(chats)
+            .map(|(id, chat)| (string(*id), string(*chat)))
+            .collect(),
+    ));
+}
+
 fn callbacks(log: &'static Log) -> SignalBackendCallbacks {
     SignalBackendCallbacks {
         context: log as *const Log as *mut c_void,
@@ -243,6 +260,7 @@ fn callbacks(log: &'static Log) -> SignalBackendCallbacks {
         reacted: Some(reacted),
         avatar: Some(avatar),
         discovered: Some(discovered),
+        linked: Some(linked),
     }
 }
 
@@ -322,6 +340,7 @@ fn events_reach_the_c_callbacks() {
         expire_timer: 60,
     });
     events.discovered(&[("+447700900123".into(), "peer".into())]);
+    events.linked(&[("PNI:peer".into(), "peer".into())]);
 
     assert_eq!(
         *log.lock().unwrap(),
@@ -354,6 +373,7 @@ fn events_reach_the_c_callbacks() {
                 60
             ),
             Seen::Discovered(vec![("+447700900123".into(), "peer".into())]),
+            Seen::Linked(vec![("PNI:peer".into(), "peer".into())]),
         ]
     );
 }
