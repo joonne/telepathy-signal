@@ -292,13 +292,19 @@ void SignalConnection::doConnect(Tp::DBusError *)
 }
 
 // Messages opens a group as one only when the history has its room, which
-// commhistoryd makes when someone first writes there: make it now.
+// commhistoryd makes when someone first writes there: ask it for it now.
 void SignalConnection::ensureRooms()
 {
     if (m_accountPath.isEmpty())
         return;
-    for (const GroupEntry &group : std::as_const(m_joined))
-        HistoryWriter().ensureRoom(m_accountPath, group.id, group.title);
+    for (const GroupEntry &group : std::as_const(m_joined)) {
+        QDBusMessage ensure = QDBusMessage::createMethodCall(
+            QStringLiteral("org.nemomobile.CommHistory"),
+            QStringLiteral("/io/github/sailfish_telepathy/History"),
+            QStringLiteral("io.github.sailfish_telepathy.History"), QStringLiteral("EnsureRoom"));
+        ensure << m_accountPath << group.id << group.title;
+        dbusConnection().asyncCall(ensure);
+    }
 }
 
 // A person written to at a linked ID before the link was known has a

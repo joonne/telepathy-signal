@@ -1,7 +1,5 @@
 #include "historywriter.h"
 
-#include <algorithm>
-
 #include <CommHistory/ConversationModel>
 #include <CommHistory/DatabaseIO>
 #include <CommHistory/Event>
@@ -69,24 +67,6 @@ bool HistoryWriter::replaceText(const QString &token, const QString &text)
         return false;
     event.setFreeText(text);
     return events.modifyEvent(event);
-}
-
-bool HistoryWriter::ensureRoom(const QString &account, const QString &group, const QString &title)
-{
-    CommHistory::GroupModel groups;
-    QList<CommHistory::Group> existing;
-    if (!groups.databaseIO().getGroups(account, group, existing))
-        return false;
-    if (std::any_of(existing.cbegin(), existing.cend(), [](const CommHistory::Group &known) {
-            return known.chatType() == CommHistory::Group::ChatTypeRoom;
-        }))
-        return true;
-    CommHistory::Group room;
-    room.setLocalUid(account);
-    room.setRecipients(CommHistory::Recipient(account, group));
-    room.setChatType(CommHistory::Group::ChatTypeRoom);
-    room.setChatName(title);
-    return groups.addGroup(room);
 }
 
 bool HistoryWriter::mergeChat(const QString &account, const QString &id, const QString &chat)

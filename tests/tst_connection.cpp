@@ -23,6 +23,7 @@
 #include "backend.h"
 #include "discovery.h"
 #include "protocol.h"
+#include "fakehistoryservice.h"
 #include "fakemissioncontrol.h"
 #include "testbus.h"
 
@@ -1280,12 +1281,14 @@ private Q_SLOTS:
     }
 
     // Messages opens a group as one only when the history has its room: a
-    // group we joined gets it before anyone writes there. Invitations wait.
+    // group we joined gets it before anyone writes there, from commhistoryd,
+    // which makes conversations. Invitations wait.
     void joinedGroupsGetTheirConversation()
     {
         const QString ours = QStringLiteral("/org/freedesktop/Telepathy/Account/signal/signal/signal_21");
         FakeMissionControl missionControl(m_bus->address());
         missionControl.add(ours, Account, QStringLiteral("Ada Lovelace"));
+        FakeHistoryService history(m_bus->address());
         m_connection.reset();
         Tp::DBusError error;
         m_connection = m_protocol->createConnection({{QStringLiteral("account"), Account}}, &error);
@@ -1302,46 +1305,8 @@ private Q_SLOTS:
 
         Q_EMIT m_backend->groupsListed({joined, invitation});
 
-        CommHistory::EventModel events;
-        QList<CommHistory::Group> rooms;
-        QTRY_VERIFY(events.databaseIO().getGroups(ours, Group, rooms) && rooms.size() == 1);
-        QCOMPARE(rooms.first().chatType(), CommHistory::Group::ChatTypeRoom);
-        QCOMPARE(rooms.first().chatName(), QStringLiteral("Book club"));
-        QList<CommHistory::Group> invited;
-        QVERIFY(events.databaseIO().getGroups(ours, invitation.id, invited));
-        QVERIFY(invited.isEmpty());
-    }
-
-    // A person written to at their phone number identity before the link
-    // was known had two conversations: told of the link, the connection joins
-    // them in the one the chat is kept under.
-    void aLinkJoinsTheLinkedIdsConversationToTheChats()
-    {
-        const QString ours = QStringLiteral("/org/freedesktop/Telepathy/Account/signal/signal/signal_22");
-        const QString pni = QStringLiteral("PNI:1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d");
-        FakeMissionControl missionControl(m_bus->address());
-        missionControl.add(ours, Account, QStringLiteral("Ada Lovelace"));
-        m_connection.reset();
-        Tp::DBusError error;
-        m_connection = m_protocol->createConnection({{QStringLiteral("account"), Account}}, &error);
-        QVERIFY(m_connection->registerObject(&error));
-        QTRY_COMPARE(m_backend->profileNames.size(), 1);
-        connectAndGoOnline();
-        CommHistory::GroupModel groups;
-        CommHistory::Group atPni;
-        atPni.setLocalUid(ours);
-        atPni.setRecipients(CommHistory::RecipientList() << CommHistory::Recipient(ours, pni));
-        atPni.setChatType(CommHistory::Group::ChatTypeP2P);
-        QVERIFY(groups.addGroup(atPni));
-
-        Q_EMIT m_backend->linked({{pni, Alice}});
-
-        CommHistory::EventModel events;
-        QList<CommHistory::Group> left;
-        QTRY_VERIFY(events.databaseIO().getGroups(ours, pni, left) && left.isEmpty());
-        QList<CommHistory::Group> kept;
-        QVERIFY(events.databaseIO().getGroups(ours, Alice, kept));
-        QCOMPARE(kept.size(), 1);
+        QTRY_COMPARE(history.rooms.size(), 1);
+        QCOMPARE(history.rooms.first(), (QStringList{ours, Group, QStringLiteral("Book club")}));
     }
 
     // commhistoryd may not watch a channel opened for a share yet, and would

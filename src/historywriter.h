@@ -30,11 +30,6 @@ public:
     // The text of the message with this token, if the history has it.
     std::optional<QString> text(const QString &token);
 
-    // Gives the group its conversation, as commhistoryd makes a room's, so
-    // that Messages opens it as a group before anyone writes there. True
-    // when the history has it.
-    bool ensureRoom(const QString &account, const QString &group, const QString &title);
-
     // Moves the messages of the one-to-one conversation with a linked ID
     // into the conversation with the chat it is kept under (made if there is
     // none), and removes the linked ID's. True when nothing is left to move.
