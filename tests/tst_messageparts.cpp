@@ -93,6 +93,15 @@ private Q_SLOTS:
                  Alice + QStringLiteral("/1764250000123"));
     }
 
+    // The name the sender goes by, for views to show beside a group message
+    void headerNamesTheSender()
+    {
+        const Tp::MessagePartList parts = incomingParts(
+            hello(), 7, QDateTime::fromMSecsSinceEpoch(1764250005000), QStringLiteral("Alice"));
+
+        QCOMPARE(field(parts.value(0), "sender-nickname").toString(), QStringLiteral("Alice"));
+    }
+
     void bodyIsPlainText()
     {
         const Tp::MessagePartList parts =

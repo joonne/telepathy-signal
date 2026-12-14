@@ -48,6 +48,7 @@ private:
     void onFound(const QList<QPair<QString, BookEntry>> &peers);
     Tp::ContactInfoFieldList infoOf(uint handle) const;
     QString aliasOf(uint handle, const QString &id) const;
+    QString nameOf(uint handle) const;
     Tp::ContactAttributesMap contactListAttributes(const QStringList &interfaces, bool hold,
                                                    Tp::DBusError *error);
     void onTimerChanged(const TimerChange &change);

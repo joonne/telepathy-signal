@@ -300,6 +300,8 @@ struct FakeSignal {
     lookup_done: Rc<tokio::sync::Notify>,
     /// How long after connecting the arriving messages come.
     arrive_after: Option<std::time::Duration>,
+    /// How long a peer's profile takes to come.
+    profile_after: Option<std::time::Duration>,
     /// How often the Storage Service was synced.
     storage_synced: Rc<Cell<usize>>,
 }
@@ -368,6 +370,9 @@ impl Signal for FakeSignal {
     }
 
     async fn profile(&mut self, _peer: &ServiceId) -> Option<Profile> {
+        if let Some(wait) = self.profile_after {
+            tokio::time::sleep(wait).await;
+        }
         self.profile.as_deref().cloned()
     }
 
@@ -698,6 +703,52 @@ fn peers_who_write_are_named_once() {
         .filter(|seen| matches!(seen, Seen::Named(..)))
         .collect();
     assert_eq!(named, vec![&Seen::Named(PEER.into(), ada_name())]);
+}
+
+// Messages shows a group sender's name under their line: the first line
+// waits for the name.
+#[test]
+fn a_peers_first_message_comes_after_their_name() {
+    let signal = FakeSignal {
+        arriving: vec![text_from_peer("hello", 1_700_000_000_001)],
+        profile: Some(Rc::new(ada())),
+        ..Default::default()
+    };
+
+    let seen = session(FakeOpener::Opens(signal), vec![Command::Start]);
+
+    let order: Vec<_> = seen
+        .iter()
+        .filter(|seen| matches!(seen, Seen::Named(..) | Seen::Message(..)))
+        .map(|seen| matches!(seen, Seen::Named(..)))
+        .collect();
+    assert_eq!(order, vec![true, false]);
+}
+
+// A slow profile names its peer later, without holding their line.
+#[test]
+fn a_slow_name_does_not_hold_the_first_message() {
+    let signal = FakeSignal {
+        arriving: vec![text_from_peer("hello", 1_700_000_000_001)],
+        profile: Some(Rc::new(ada())),
+        profile_after: Some(std::time::Duration::from_secs(30)),
+        ..Default::default()
+    };
+
+    let seen = session_on(
+        true,
+        FakeOpener::Opens(signal),
+        vec![Command::Start],
+        None,
+        None,
+    );
+
+    let order: Vec<_> = seen
+        .iter()
+        .filter(|seen| matches!(seen, Seen::Named(..) | Seen::Message(..)))
+        .map(|seen| matches!(seen, Seen::Named(..)))
+        .collect();
+    assert_eq!(order, vec![false, true]);
 }
 
 // People shows the peer's profile picture, named by its token.

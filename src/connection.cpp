@@ -413,7 +413,8 @@ void SignalConnection::onMessageReceived(const IncomingMessage &message)
         : roomWith(m_rooms.ensure(message.group), sender);
     if (!channel)
         return;
-    channel->receive(incomingParts(message, sender, QDateTime::currentDateTimeUtc()));
+    channel->receive(incomingParts(message, sender, QDateTime::currentDateTimeUtc(),
+                                   nameOf(sender)));
     m_delivered.insert(key);
     m_unacknowledged.insert(messageToken(message.sender, message.sentAt), key);
     m_readReceipts->received(messageToken(message.sender, message.sentAt), message.sender, message.sentAt);
@@ -695,13 +696,21 @@ void SignalConnection::onFound(const QList<QPair<QString, BookEntry>> &peers)
 // The Signal profile's name, else the address book's, else the ID.
 QString SignalConnection::aliasOf(uint handle, const QString &id) const
 {
+    const QString name = nameOf(handle);
+    return name.isEmpty() ? id : name;
+}
+
+// The Signal profile's name, else the address book's; empty when neither
+// names the peer.
+QString SignalConnection::nameOf(uint handle) const
+{
     const auto name = m_names.constFind(handle);
     if (name != m_names.constEnd())
         return alias(*name);
     const auto entry = m_book.constFind(handle);
     if (entry != m_book.constEnd())
         return alias(PeerName{entry->given, entry->family});
-    return id;
+    return QString();
 }
 
 // The address book's name and number join the peer to its person there,

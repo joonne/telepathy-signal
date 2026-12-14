@@ -12,9 +12,11 @@
 QString messageToken(const QString &sender, quint64 sentAt);
 
 // The Telepathy message parts for a Signal message, in the shape commhistoryd
-// logs: a header naming the sender and times, then a text/plain body.
+// logs: a header naming the sender, the name they go by when known, and times,
+// then a text/plain body.
 Tp::MessagePartList incomingParts(const IncomingMessage &message, uint senderHandle,
-                                  const QDateTime &receivedAt);
+                                  const QDateTime &receivedAt,
+                                  const QString &senderNickname = QString());
 
 // The text of an outgoing message: its text/plain parts. Messages sends a
 // header part first, then the body.

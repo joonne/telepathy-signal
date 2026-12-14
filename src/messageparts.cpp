@@ -8,13 +8,15 @@ QString messageToken(const QString &sender, quint64 sentAt)
 }
 
 Tp::MessagePartList incomingParts(const IncomingMessage &message, uint senderHandle,
-                                  const QDateTime &receivedAt)
+                                  const QDateTime &receivedAt, const QString &senderNickname)
 {
     Tp::MessagePart header;
     header[QStringLiteral("message-token")] =
         QDBusVariant(messageToken(message.sender, message.sentAt));
     header[QStringLiteral("message-sender")] = QDBusVariant(senderHandle);
     header[QStringLiteral("message-sender-id")] = QDBusVariant(message.sender);
+    if (!senderNickname.isEmpty())
+        header[QStringLiteral("sender-nickname")] = QDBusVariant(senderNickname);
     header[QStringLiteral("message-sent")] = QDBusVariant(qint64(message.sentAt / 1000));
     header[QStringLiteral("message-received")] =
         QDBusVariant(qint64(receivedAt.toMSecsSinceEpoch() / 1000));

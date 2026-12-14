@@ -585,6 +585,26 @@ private Q_SLOTS:
                  QVariant(QStringLiteral("hi all")));
     }
 
+    // A group message names its sender as their profile does, for views to
+    // show beside it; a sender with no known name gets none (not their ID).
+    void groupMessageNamesItsSender()
+    {
+        connectAndGoOnline();
+        ChannelRecorder recorder;
+        QVERIFY(recordNewChannels(&recorder));
+
+        Q_EMIT m_backend->peerNamed(Alice, PeerName{QStringLiteral("Ada"), QStringLiteral("Lovelace")});
+        Q_EMIT m_backend->messageReceived(groupMessageFrom(Alice, 1764250000123, QStringLiteral("hi all")));
+        Q_EMIT m_backend->messageReceived(groupMessageFrom(Bob, 1764250000456, QStringLiteral("hey")));
+
+        QTRY_COMPARE(recorder.channels.size(), 1);
+        QTRY_COMPARE(pendingMessages(recorder.channels.first()).size(), 2);
+        const Tp::MessagePartListList pending = pendingMessages(recorder.channels.first());
+        QCOMPARE(pending.at(0).value(0).value(QStringLiteral("sender-nickname")).variant(),
+                 QVariant(QStringLiteral("Ada Lovelace")));
+        QVERIFY(!pending.at(1).value(0).contains(QStringLiteral("sender-nickname")));
+    }
+
     // commhistoryd reads Title only from a channel with both interfaces.
     void roomCarriesTheGroupTitle()
     {

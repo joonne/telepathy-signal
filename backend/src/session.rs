@@ -552,6 +552,9 @@ async fn sync_storage(mut signal: impl Signal) {
 /// How long a message waits for the lookup it set off.
 const RELOOKUP_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
 
+/// How long a sender's first message waits for their name.
+const NAME_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
 async fn receive(
     mut signal: impl Signal + 'static,
     events: Rc<impl Events + 'static>,
@@ -647,6 +650,19 @@ async fn receive(
                 events.reacted(&reaction);
             }
             let message = incoming(&content);
+            // Messages shows a group sender's name under their line: their
+            // first line waits for it; a slow profile names them later.
+            if let Some(message) = &message
+                && named.insert(message.sender.clone())
+            {
+                storage.notify_one();
+                let naming = tokio::task::spawn_local(name_peer(
+                    signal.clone(),
+                    events.clone(),
+                    content.metadata.sender,
+                ));
+                let _ = tokio::time::timeout(NAME_WAIT, naming).await;
+            }
             if let Some(message) = &message {
                 let (attached, body) = attachments(&content);
                 let quote = quoted(&content);
@@ -665,14 +681,6 @@ async fn receive(
                         },
                         (attached.to_vec(), quote),
                         home.clone(),
-                    ));
-                }
-                if named.insert(message.sender.clone()) {
-                    storage.notify_one();
-                    tokio::task::spawn_local(name_peer(
-                        signal.clone(),
-                        events.clone(),
-                        content.metadata.sender,
                     ));
                 }
             }
@@ -740,10 +748,19 @@ async fn reopen(signal: &mut impl Signal) -> Result<LocalBoxStream<'static, Cont
     }
 }
 
-async fn name_peer(mut signal: impl Signal, events: Rc<impl Events>, peer: ServiceId) {
+/// Names the peer, then fetches their picture without holding anyone up.
+async fn name_peer(
+    mut signal: impl Signal + 'static,
+    events: Rc<impl Events + 'static>,
+    peer: ServiceId,
+) {
     if let Some(name) = signal.profile(&peer).await.as_ref().and_then(name) {
         events.named(&peer.service_id_string(), &name);
     }
+    tokio::task::spawn_local(picture_peer(signal, events, peer));
+}
+
+async fn picture_peer(mut signal: impl Signal, events: Rc<impl Events>, peer: ServiceId) {
     if let Some(picture) = signal.avatar(&peer).await {
         events.avatar(&peer.service_id_string(), &avatar_token(&picture), &picture);
     }
