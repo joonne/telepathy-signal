@@ -116,6 +116,21 @@ private Q_SLOTS:
         QCOMPARE(field(parts.value(1), "content").toString(), QStringLiteral("hello"));
     }
 
+    // A file goes with its message as Telepathy's Messages interface has it:
+    // a part with its type, its name as the identifier and its bytes.
+    void aFileIsAPartAfterTheText()
+    {
+        const Tp::MessagePartList parts =
+            withFiles(incomingParts(hello(), 7, QDateTime::fromMSecsSinceEpoch(1764250005000)),
+                      {LoadedFile{QStringLiteral("view.jpg"), QStringLiteral("image/jpeg"),
+                                  QByteArray("jpeg")}});
+
+        QCOMPARE(parts.size(), 3);
+        QCOMPARE(field(parts.at(2), "content-type").toString(), QStringLiteral("image/jpeg"));
+        QCOMPARE(field(parts.at(2), "identifier").toString(), QStringLiteral("view.jpg"));
+        QCOMPARE(field(parts.at(2), "content").toByteArray(), QByteArray("jpeg"));
+    }
+
     void bodyIsPlainText()
     {
         const Tp::MessagePartList parts =

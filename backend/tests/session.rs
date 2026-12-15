@@ -18,7 +18,7 @@ use signal_backend::attachment::OutgoingFile;
 use signal_backend::avatar::avatar_token;
 use signal_backend::contact::Name;
 use signal_backend::group::{GroupInfo, Ids, Membership, StoredGroup, group_id};
-use signal_backend::incoming::Incoming;
+use signal_backend::incoming::{Incoming, SavedFile};
 use signal_backend::outgoing::SendFailure;
 use signal_backend::reaction::Reaction;
 use signal_backend::receipt::Kind;
@@ -164,6 +164,7 @@ impl Events for Recorder {
             sent_at: message.sent_at,
             text: message.text.clone(),
             expire_timer: message.expire_timer,
+            files: message.files.clone(),
         }));
     }
     fn send_failed(&self, recipient: &str, sent_at: u64, failure: SendFailure) {
@@ -663,6 +664,7 @@ fn arriving_messages_reach_telepathy_signal() {
                 sent_at: 1_700_000_000_001,
                 text: "hello".into(),
                 expire_timer: 0,
+                files: Vec::new(),
             }),
         ]
     );
@@ -1278,6 +1280,41 @@ fn attachments_are_saved_where_the_phones_apps_look() {
         .path()
         .join("Pictures/Signal/signal-1700000000007-0.jpg");
     assert_eq!(std::fs::read(saved).unwrap(), b"jpg");
+}
+
+// commhistoryd keeps a saved file with its message, for views to show.
+#[test]
+fn a_saved_attachment_goes_with_its_message() {
+    let home = tempfile::tempdir().unwrap();
+    let signal = FakeSignal {
+        arriving: vec![image_from_peer(Some("Katso"), 3, None)],
+        attachment: Some(b"jpg".to_vec()),
+        ..Default::default()
+    };
+
+    let seen = session_saving_to(
+        FakeOpener::Opens(signal),
+        vec![Command::Start],
+        Some(home.path().into()),
+    );
+
+    let files: Vec<_> = seen
+        .iter()
+        .filter_map(|seen| match seen {
+            Seen::Message(message) => Some(message.files.clone()),
+            _ => None,
+        })
+        .collect();
+    let saved = home
+        .path()
+        .join("Pictures/Signal/signal-1700000000007-0.jpg");
+    assert_eq!(
+        files,
+        vec![vec![SavedFile {
+            path: saved.to_string_lossy().into_owned(),
+            content_type: "image/jpeg".into(),
+        }]]
+    );
 }
 
 #[test]

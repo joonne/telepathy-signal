@@ -832,6 +832,35 @@ private Q_SLOTS:
         QVERIFY(file.readAll().contains("1764250000123"));
     }
 
+    // commhistoryd keeps each saved file with its message; one that is gone
+    // is left out.
+    void savedFilesGoWithTheirMessage()
+    {
+        connectAndGoOnline();
+        ChannelRecorder recorder;
+        QVERIFY(recordNewChannels(&recorder));
+        QTemporaryDir dir;
+        const QString path = dir.path() + QStringLiteral("/view.jpg");
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("jpeg");
+        file.close();
+        IncomingMessage message =
+            messageFrom(Alice, 1764250000125, QStringLiteral("[image] saved in Pictures/Signal"));
+        message.files = {SavedFile{path, QStringLiteral("image/jpeg")},
+                         SavedFile{dir.path() + QStringLiteral("/gone.jpg"), QStringLiteral("image/jpeg")}};
+
+        Q_EMIT m_backend->messageReceived(message);
+
+        QTRY_COMPARE(recorder.channels.size(), 1);
+        const Tp::MessagePartList parts = pendingMessages(recorder.channels.first()).value(0);
+        QCOMPARE(parts.size(), 3);
+        QCOMPARE(parts[2].value(QStringLiteral("identifier")).variant(), QVariant(QStringLiteral("view.jpg")));
+        QCOMPARE(parts[2].value(QStringLiteral("content-type")).variant(),
+                 QVariant(QStringLiteral("image/jpeg")));
+        QCOMPARE(parts[2].value(QStringLiteral("content")).variant().toByteArray(), QByteArray("jpeg"));
+    }
+
     // commhistoryd acknowledges a message once it is in the history; only
     // then has it reached the user's phone.
     void storedMessageIsAcknowledgedToTheSender()

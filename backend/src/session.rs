@@ -29,7 +29,7 @@ use crate::group::{
     GroupInfo, Ids, Membership, StoredGroup, group_id, group_outgoing, master_key, membership,
     title,
 };
-use crate::incoming::{Incoming, compose, incoming};
+use crate::incoming::{Incoming, SavedFile, compose, incoming};
 use crate::linked::{LinkBook, Linked};
 use crate::lookups::{Lookup, Lookups};
 use crate::outgoing::{self, SendFailure};
@@ -678,6 +678,7 @@ async fn receive(
                             sent_at: message.sent_at,
                             text: body.unwrap_or_default().to_owned(),
                             expire_timer: message.expire_timer,
+                            files: Vec::new(),
                         },
                         (attached.to_vec(), quote),
                         home.clone(),
@@ -784,7 +785,16 @@ async fn deliver_composed(
         } else if attachment.size() > LARGEST_DOWNLOAD {
             Outcome::TooLarge
         } else {
-            save(&mut signal, attachment, &message, index, home.as_deref()).await
+            match save(&mut signal, attachment, &message, index, home.as_deref()).await {
+                Some(path) => {
+                    message.files.push(SavedFile {
+                        path: path.to_string_lossy().into_owned(),
+                        content_type: attachment.content_type().to_owned(),
+                    });
+                    Outcome::Saved
+                }
+                None => Outcome::Failed,
+            }
         };
         lines.push(note(kind(attachment), &outcome));
     }
@@ -816,23 +826,25 @@ async fn quote_author(signal: &mut impl Signal, author: &str) -> String {
     author_name(author, &own, profile.as_ref().and_then(name).as_ref())
 }
 
+/// Saves the attachment where the phone's apps for its kind look: its path,
+/// or None when it could not be downloaded or written.
 async fn save(
     signal: &mut impl Signal,
     attachment: &AttachmentPointer,
     message: &Incoming,
     index: usize,
     home: Option<&std::path::Path>,
-) -> Outcome {
+) -> Option<PathBuf> {
     let (Some(home), Some(contents)) = (home, signal.download(attachment).await) else {
-        return Outcome::Failed;
+        return None;
     };
     let dir = home.join(folder(kind(attachment)));
     let name = file_name(attachment, message.sent_at, index);
     let path = unused_path(&dir, &name, std::path::Path::exists);
-    match std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&path, contents)) {
-        Ok(()) => Outcome::Saved,
-        Err(_) => Outcome::Failed,
-    }
+    std::fs::create_dir_all(&dir)
+        .and_then(|()| std::fs::write(&path, contents))
+        .ok()
+        .map(|()| path)
 }
 
 /// Uploads our profile unless Signal already has this name. A failed upload

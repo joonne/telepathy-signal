@@ -19,6 +19,15 @@ pub struct Incoming {
     pub text: String,
     /// Seconds; 0 when the chat has no disappearing messages.
     pub expire_timer: u32,
+    /// The attachments saved on the phone, in the order sent.
+    pub files: Vec<SavedFile>,
+}
+
+/// An attachment saved on the phone: where, and its MIME type.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SavedFile {
+    pub path: String,
+    pub content_type: String,
 }
 
 pub fn incoming(content: &Content) -> Option<Incoming> {
@@ -45,6 +54,7 @@ pub fn incoming(content: &Content) -> Option<Incoming> {
         },
         text: message_text(message.body.as_deref(), &message.attachments)?,
         expire_timer: message.expire_timer.unwrap_or(0),
+        files: Vec::new(),
     })
 }
 

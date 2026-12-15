@@ -47,10 +47,16 @@ std::optional<IncomingMessage> incomingFrom(const char *sender, const char *grou
 }
 
 void onMessageReceived(void *context, const char *sender, const char *group, uint64_t sentAt,
-                       const char *text, uint32_t expireTimer)
+                       const char *text, uint32_t expireTimer, const SignalSavedFile *files,
+                       size_t count)
 {
-    if (const auto message = incomingFrom(sender, group, sentAt, text, expireTimer))
-        Q_EMIT backendFor(context)->messageReceived(*message);
+    std::optional<IncomingMessage> message = incomingFrom(sender, group, sentAt, text, expireTimer);
+    if (!message)
+        return;
+    for (size_t i = 0; i < count; ++i)
+        message->files << SavedFile{QString::fromUtf8(files[i].path),
+                                    QString::fromUtf8(files[i].content_type)};
+    Q_EMIT backendFor(context)->messageReceived(*message);
 }
 
 // Any code but a temporary failure is final.

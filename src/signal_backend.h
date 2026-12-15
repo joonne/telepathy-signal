@@ -36,6 +36,12 @@ typedef struct {
     const char *file_name;
 } SignalFile;
 
+// An attachment saved on the phone: its path and MIME type.
+typedef struct {
+    const char *path;
+    const char *content_type;
+} SignalSavedFile;
+
 // Values of SignalGroup.membership.
 enum {
     SIGNAL_GROUP_MEMBER = 0,
@@ -58,8 +64,10 @@ typedef struct {
     void (*connected)(void *context);
     void (*failed)(void *context, int32_t failure);
     // group is the group's public identifier, NULL for a message to us alone.
+    // files are the message's attachments saved on the phone, count of them.
     void (*message_received)(void *context, const char *sender, const char *group,
-                             uint64_t sent_at, const char *text, uint32_t expire_timer);
+                             uint64_t sent_at, const char *text, uint32_t expire_timer,
+                             const SignalSavedFile *files, size_t count);
     void (*send_failed)(void *context, const char *recipient, uint64_t sent_at,
                         int32_t failure);
     // The peer's phone got, or the peer read, our message sent at sent_at.

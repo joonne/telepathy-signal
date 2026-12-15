@@ -29,6 +29,18 @@ Tp::MessagePartList incomingParts(const IncomingMessage &message, uint senderHan
     return {header, body};
 }
 
+Tp::MessagePartList withFiles(Tp::MessagePartList parts, const QList<LoadedFile> &files)
+{
+    for (const LoadedFile &file : files) {
+        Tp::MessagePart part;
+        part[QStringLiteral("content-type")] = QDBusVariant(file.contentType);
+        part[QStringLiteral("identifier")] = QDBusVariant(file.name);
+        part[QStringLiteral("content")] = QDBusVariant(file.content);
+        parts << part;
+    }
+    return parts;
+}
+
 Tp::MessagePartList editParts(const IncomingMessage &edit, uint senderHandle,
                               const QDateTime &receivedAt, const QString &senderNickname)
 {

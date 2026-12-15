@@ -3,7 +3,7 @@ use std::sync::Mutex;
 
 use signal_backend::contact::Name;
 use signal_backend::ffi::{
-    SignalBackend, SignalBackendCallbacks, SignalFile, SignalGroup,
+    SignalBackend, SignalBackendCallbacks, SignalFile, SignalGroup, SignalSavedFile,
     signal_backend_accept_invitation, signal_backend_acknowledge,
     signal_backend_decline_invitation, signal_backend_discover, signal_backend_forget,
     signal_backend_found, signal_backend_free, signal_backend_list_groups,
@@ -11,7 +11,7 @@ use signal_backend::ffi::{
     signal_backend_send_to_group, signal_backend_set_profile_name, signal_backend_start,
 };
 use signal_backend::group::{GroupInfo, Membership};
-use signal_backend::incoming::Incoming;
+use signal_backend::incoming::{Incoming, SavedFile};
 use signal_backend::outgoing::SendFailure;
 use signal_backend::presage_signal::PresageOpener;
 use signal_backend::reaction::Reaction;
@@ -23,7 +23,15 @@ use signal_backend::timer::TimerChange;
 enum Seen {
     Connected,
     Failed(i32),
-    Message(String, Option<String>, u64, String, u32),
+    /// Sender, group, sent at, text, timer, and the files: path and type.
+    Message(
+        String,
+        Option<String>,
+        u64,
+        String,
+        u32,
+        Vec<(String, String)>,
+    ),
     SendFailed(String, u64, i32),
     Receipt(String, u64, i32),
     Named(String, String, Option<String>),
@@ -65,13 +73,24 @@ extern "C" fn message_received(
     sent_at: u64,
     text: *const c_char,
     expire_timer: u32,
+    files: *const SignalSavedFile,
+    count: usize,
 ) {
+    let files = if count == 0 {
+        &[][..]
+    } else {
+        unsafe { std::slice::from_raw_parts(files, count) }
+    };
     log(context).lock().unwrap().push(Seen::Message(
         string(sender),
         (!group.is_null()).then(|| string(group)),
         sent_at,
         string(text),
         expire_timer,
+        files
+            .iter()
+            .map(|file| (string(file.path), string(file.content_type)))
+            .collect(),
     ));
 }
 
@@ -286,6 +305,7 @@ fn events_reach_the_c_callbacks() {
         sent_at: 7,
         text: "hello".into(),
         expire_timer: 0,
+        files: Vec::new(),
     });
     events.message_received(&Incoming {
         sender: "peer".into(),
@@ -293,6 +313,7 @@ fn events_reach_the_c_callbacks() {
         sent_at: 7,
         text: "hello".into(),
         expire_timer: 0,
+        files: Vec::new(),
     });
     events.send_failed("peer", 8, SendFailure::Permanent);
     events.receipt("peer", 9, Kind::Delivered);
@@ -333,6 +354,7 @@ fn events_reach_the_c_callbacks() {
         sent_at: 15,
         text: "fixed".into(),
         expire_timer: 0,
+        files: Vec::new(),
     });
     events.edited(&Incoming {
         sender: "peer".into(),
@@ -340,6 +362,7 @@ fn events_reach_the_c_callbacks() {
         sent_at: 15,
         text: "fixed".into(),
         expire_timer: 60,
+        files: Vec::new(),
     });
     events.deleted("peer", 16);
     events.reacted(&Reaction {
@@ -359,8 +382,15 @@ fn events_reach_the_c_callbacks() {
         vec![
             Seen::Connected,
             Seen::Failed(1),
-            Seen::Message("peer".into(), None, 7, "hello".into(), 0),
-            Seen::Message("peer".into(), Some("group".into()), 7, "hello".into(), 0),
+            Seen::Message("peer".into(), None, 7, "hello".into(), 0, vec![]),
+            Seen::Message(
+                "peer".into(),
+                Some("group".into()),
+                7,
+                "hello".into(),
+                0,
+                vec![]
+            ),
             Seen::SendFailed("peer".into(), 8, 1),
             Seen::Receipt("peer".into(), 9, 0),
             Seen::Receipt("peer".into(), 9, 1),
@@ -401,6 +431,7 @@ fn nul_characters_cannot_cut_a_message_short() {
         sent_at: 7,
         text: "a\0b".into(),
         expire_timer: 0,
+        files: Vec::new(),
     });
 
     assert_eq!(
@@ -410,7 +441,41 @@ fn nul_characters_cannot_cut_a_message_short() {
             None,
             7,
             "a\u{FFFD}b".into(),
-            0
+            0,
+            vec![]
+        )]
+    );
+}
+
+// commhistoryd keeps each saved file with its message.
+#[test]
+fn saved_files_go_with_their_message() {
+    let log = new_log();
+
+    callbacks(log).message_received(&Incoming {
+        sender: "peer".into(),
+        group: None,
+        sent_at: 7,
+        text: "[image] saved in Pictures/Signal".into(),
+        expire_timer: 0,
+        files: vec![SavedFile {
+            path: "/home/user/Pictures/Signal/view.jpg".into(),
+            content_type: "image/jpeg".into(),
+        }],
+    });
+
+    assert_eq!(
+        *log.lock().unwrap(),
+        vec![Seen::Message(
+            "peer".into(),
+            None,
+            7,
+            "[image] saved in Pictures/Signal".into(),
+            0,
+            vec![(
+                "/home/user/Pictures/Signal/view.jpg".into(),
+                "image/jpeg".into()
+            )]
         )]
     );
 }

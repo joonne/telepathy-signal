@@ -23,8 +23,18 @@ pub struct SignalBackendCallbacks {
     pub context: *mut c_void,
     pub connected: Option<extern "C" fn(*mut c_void)>,
     pub failed: Option<extern "C" fn(*mut c_void, i32)>,
-    pub message_received:
-        Option<extern "C" fn(*mut c_void, *const c_char, *const c_char, u64, *const c_char, u32)>,
+    pub message_received: Option<
+        extern "C" fn(
+            *mut c_void,
+            *const c_char,
+            *const c_char,
+            u64,
+            *const c_char,
+            u32,
+            *const SignalSavedFile,
+            usize,
+        ),
+    >,
     pub send_failed: Option<extern "C" fn(*mut c_void, *const c_char, u64, i32)>,
     pub receipt: Option<extern "C" fn(*mut c_void, *const c_char, u64, i32)>,
     pub named: Option<extern "C" fn(*mut c_void, *const c_char, *const c_char, *const c_char)>,
@@ -64,6 +74,13 @@ pub struct SignalFile {
     pub file_name: *const c_char,
 }
 
+/// SignalSavedFile in signal_backend.h.
+#[repr(C)]
+pub struct SignalSavedFile {
+    pub path: *const c_char,
+    pub content_type: *const c_char,
+}
+
 /// SignalGroup in signal_backend.h.
 #[repr(C)]
 pub struct SignalGroup {
@@ -98,6 +115,18 @@ impl Events for SignalBackendCallbacks {
             let sender = c_string(&message.sender);
             let group = message.group.as_deref().map(c_string);
             let text = c_string(&message.text);
+            let strings: Vec<(CString, CString)> = message
+                .files
+                .iter()
+                .map(|file| (c_string(&file.path), c_string(&file.content_type)))
+                .collect();
+            let files: Vec<SignalSavedFile> = strings
+                .iter()
+                .map(|(path, content_type)| SignalSavedFile {
+                    path: path.as_ptr(),
+                    content_type: content_type.as_ptr(),
+                })
+                .collect();
             message_received(
                 self.context,
                 sender.as_ptr(),
@@ -107,6 +136,8 @@ impl Events for SignalBackendCallbacks {
                 message.sent_at,
                 text.as_ptr(),
                 message.expire_timer,
+                files.as_ptr(),
+                files.len(),
             );
         }
     }

@@ -65,6 +65,7 @@ fn an_edit_gives_the_new_text_of_the_original() {
                 sent_at: ORIGINAL,
                 text: "See you at seven".to_owned(),
                 expire_timer: 0,
+                files: Vec::new(),
             },
             quote: None,
         }))

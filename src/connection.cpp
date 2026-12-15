@@ -5,6 +5,8 @@
 #include <CommHistory/DatabaseIO>
 #include <CommHistory/Event>
 #include <CommHistory/updateslistener.h>
+#include <QFile>
+#include <QFileInfo>
 #include <QLoggingCategory>
 #include <QStandardPaths>
 #include <TelepathyQt/Constants>
@@ -22,6 +24,18 @@
 Q_LOGGING_CATEGORY(lcConnection, "telepathy.signal.connection", QtInfoMsg)
 
 namespace {
+
+// The saved files that can still be read, to go with their message.
+QList<LoadedFile> loaded(const QList<SavedFile> &files)
+{
+    QList<LoadedFile> contents;
+    for (const SavedFile &saved : files) {
+        QFile file(saved.path);
+        if (file.open(QIODevice::ReadOnly))
+            contents << LoadedFile{QFileInfo(saved.path).fileName(), saved.contentType, file.readAll()};
+    }
+    return contents;
+}
 
 QString channelKey(const char *property)
 {
@@ -410,8 +424,9 @@ void SignalConnection::onMessageReceived(const IncomingMessage &message)
         : roomWith(m_rooms.ensure(message.group), sender);
     if (!channel)
         return;
-    channel->receive(incomingParts(message, sender, QDateTime::currentDateTimeUtc(),
-                                   nameOf(sender)));
+    channel->receive(withFiles(
+        incomingParts(message, sender, QDateTime::currentDateTimeUtc(), nameOf(sender)),
+        loaded(message.files)));
     m_delivered.insert(key);
     m_unacknowledged.insert(messageToken(message.sender, message.sentAt), key);
     m_readReceipts->received(messageToken(message.sender, message.sentAt), message.sender, message.sentAt);

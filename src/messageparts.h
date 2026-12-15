@@ -18,6 +18,19 @@ Tp::MessagePartList incomingParts(const IncomingMessage &message, uint senderHan
                                   const QDateTime &receivedAt,
                                   const QString &senderNickname = QString());
 
+// A file to go with a message: its name, MIME type and contents.
+struct LoadedFile
+{
+    QString name;
+    QString contentType;
+    QByteArray content;
+};
+
+// The message's parts followed by a part for each file, as Telepathy's
+// Messages interface has it: content-type, identifier and the bytes as
+// content. commhistoryd keeps them with the message.
+Tp::MessagePartList withFiles(Tp::MessagePartList parts, const QList<LoadedFile> &files);
+
 // An edit of a Signal message, as Telepathy gives one: silent, superseding the
 // message with the original's token, which commhistoryd edits in place.
 Tp::MessagePartList editParts(const IncomingMessage &edit, uint senderHandle,

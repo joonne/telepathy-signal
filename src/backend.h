@@ -13,6 +13,13 @@
 #include "peername.h"
 
 // A text message from a Signal peer, to us or to a group.
+// An attachment saved on the phone.
+struct SavedFile
+{
+    QString path;
+    QString contentType; // MIME type
+};
+
 struct IncomingMessage
 {
     QString sender; // the peer's ACI, or the PNI of the chat it answered
@@ -20,6 +27,7 @@ struct IncomingMessage
     quint64 sentAt = 0; // Signal timestamp: milliseconds since the epoch
     QString text;
     uint expireTimer = 0; // seconds; 0 when the chat has no disappearing messages
+    QList<SavedFile> files; // its attachments saved on the phone, in the order sent
 };
 
 // A text message to a Signal peer or to a group.

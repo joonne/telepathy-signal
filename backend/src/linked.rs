@@ -138,6 +138,7 @@ impl<E: Events> Linked<E> {
             sent_at: message.sent_at,
             text: message.text.clone(),
             expire_timer: message.expire_timer,
+            files: message.files.clone(),
         }
     }
 }
