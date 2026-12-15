@@ -33,7 +33,7 @@ enum Seen {
     Groups(Vec<(String, String, i32)>),
     Expiring(String, u64, u32),
     TimerChanged(String, Option<String>, u64, u32),
-    Edited(String, u64, String),
+    Edited(String, Option<String>, u64, String, u32),
     Deleted(String, u64),
     Reacted(String, Option<String>, u64, String, String, u64, u32),
     Discovered(Vec<(String, String)>),
@@ -170,13 +170,18 @@ extern "C" fn timer_changed(
 extern "C" fn message_edited(
     context: *mut c_void,
     sender: *const c_char,
+    group: *const c_char,
     sent_at: u64,
     text: *const c_char,
+    expire_timer: u32,
 ) {
-    log(context)
-        .lock()
-        .unwrap()
-        .push(Seen::Edited(string(sender), sent_at, string(text)));
+    log(context).lock().unwrap().push(Seen::Edited(
+        string(sender),
+        (!group.is_null()).then(|| string(group)),
+        sent_at,
+        string(text),
+        expire_timer,
+    ));
 }
 
 extern "C" fn message_deleted(context: *mut c_void, sender: *const c_char, sent_at: u64) {
@@ -329,6 +334,13 @@ fn events_reach_the_c_callbacks() {
         text: "fixed".into(),
         expire_timer: 0,
     });
+    events.edited(&Incoming {
+        sender: "peer".into(),
+        group: Some("group".into()),
+        sent_at: 15,
+        text: "fixed".into(),
+        expire_timer: 60,
+    });
     events.deleted("peer", 16);
     events.reacted(&Reaction {
         sender: "peer".into(),
@@ -361,7 +373,8 @@ fn events_reach_the_c_callbacks() {
             Seen::Groups(vec![("group".into(), "Book club".into(), 2)]),
             Seen::Expiring("peer".into(), 13, 3600),
             Seen::TimerChanged("peer".into(), Some("group".into()), 14, 0),
-            Seen::Edited("peer".into(), 15, "fixed".into()),
+            Seen::Edited("peer".into(), None, 15, "fixed".into(), 0),
+            Seen::Edited("peer".into(), Some("group".into()), 15, "fixed".into(), 60),
             Seen::Deleted("peer".into(), 16),
             Seen::Reacted(
                 "peer".into(),

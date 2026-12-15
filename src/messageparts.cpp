@@ -29,6 +29,15 @@ Tp::MessagePartList incomingParts(const IncomingMessage &message, uint senderHan
     return {header, body};
 }
 
+Tp::MessagePartList editParts(const IncomingMessage &edit, uint senderHandle,
+                              const QDateTime &receivedAt, const QString &senderNickname)
+{
+    Tp::MessagePartList parts = incomingParts(edit, senderHandle, receivedAt, senderNickname);
+    parts[0][QStringLiteral("supersedes")] = QDBusVariant(messageToken(edit.sender, edit.sentAt));
+    parts[0][QStringLiteral("silent")] = QDBusVariant(true);
+    return parts;
+}
+
 std::optional<QString> outgoingText(const Tp::MessagePartList &parts)
 {
     QStringList texts;

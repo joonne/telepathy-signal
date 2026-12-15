@@ -244,11 +244,8 @@ SignalConnection::SignalConnection(const QDBusConnection &dbusConnection, const 
     });
     connect(m_backend.get(), &Backend::timerChanged, this, &SignalConnection::onTimerChanged);
     connect(m_backend.get(), &Backend::reacted, this, &SignalConnection::onReacted);
-    // Messages has no edit or delete of its own: the history changes in place.
-    connect(m_backend.get(), &Backend::messageEdited, this,
-            [](const QString &sender, quint64 sentAt, const QString &text) {
-                HistoryWriter().replaceText(messageToken(sender, sentAt), text);
-            });
+    connect(m_backend.get(), &Backend::messageEdited, this, &SignalConnection::onMessageEdited);
+    // Messages has no delete of its own: the history changes in place.
     connect(m_backend.get(), &Backend::messageDeleted, this,
             [](const QString &sender, quint64 sentAt) {
                 HistoryEraser().erase(messageToken(sender, sentAt));
@@ -418,14 +415,32 @@ void SignalConnection::onMessageReceived(const IncomingMessage &message)
     m_delivered.insert(key);
     m_unacknowledged.insert(messageToken(message.sender, message.sentAt), key);
     m_readReceipts->received(messageToken(message.sender, message.sentAt), message.sender, message.sentAt);
-    if (message.expireTimer > 0) {
-        Unread unread;
-        unread.token = messageToken(message.sender, message.sentAt);
-        unread.chat = message.group.isEmpty() ? message.sender : message.group;
-        unread.sentAt = message.sentAt;
-        unread.timer = message.expireTimer;
-        m_disappearing->received(unread);
-    }
+    awaitReading(message);
+}
+
+// A disappearing message's timer starts once it is read.
+void SignalConnection::awaitReading(const IncomingMessage &message)
+{
+    if (message.expireTimer == 0)
+        return;
+    Unread unread;
+    unread.token = messageToken(message.sender, message.sentAt);
+    unread.chat = message.group.isEmpty() ? message.sender : message.group;
+    unread.sentAt = message.sentAt;
+    unread.timer = message.expireTimer;
+    m_disappearing->received(unread);
+}
+
+// commhistoryd edits the original in place and marks it edited.
+void SignalConnection::onMessageEdited(const IncomingMessage &edit)
+{
+    const uint sender = m_handles.ensure(edit.sender);
+    TextChannel *channel = edit.group.isEmpty() ? channelWith(sender)
+                                                : roomWith(m_rooms.ensure(edit.group), sender);
+    if (!channel)
+        return;
+    channel->receive(editParts(edit, sender, QDateTime::currentDateTimeUtc(), nameOf(sender)));
+    awaitReading(edit);
 }
 
 Tp::BaseChannelPtr SignalConnection::channelFor(const QVariantMap &request, Tp::DBusError *error)

@@ -80,8 +80,11 @@ typedef struct {
     // with them, or of the group (its public identifier; NULL for a 1:1 chat).
     void (*timer_changed)(void *context, const char *sender, const char *group, uint64_t sent_at,
                           uint32_t timer);
-    // The sender edited their message sent at sent_at; it now reads text.
-    void (*message_edited)(void *context, const char *sender, uint64_t sent_at, const char *text);
+    // The sender edited their message sent at sent_at, in the group (NULL for
+    // a 1:1 chat) whose disappearing timer is expire_timer seconds (0 for
+    // none); it now reads text.
+    void (*message_edited)(void *context, const char *sender, const char *group, uint64_t sent_at,
+                           const char *text, uint32_t expire_timer);
     // The sender deleted their message sent at sent_at for everyone.
     void (*message_deleted)(void *context, const char *sender, uint64_t sent_at);
     // The sender reacted with emoji to target_author's message sent at

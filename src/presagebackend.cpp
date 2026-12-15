@@ -28,21 +28,29 @@ void onFailed(void *context, int32_t code)
     Q_EMIT backendFor(context)->failed(failureFrom(code));
 }
 
-void onMessageReceived(void *context, const char *sender, const char *group, uint64_t sentAt,
-                       const char *text, uint32_t expireTimer)
+// A message from the backend; none when its sender or group is not valid.
+std::optional<IncomingMessage> incomingFrom(const char *sender, const char *group, uint64_t sentAt,
+                                            const char *text, uint32_t expireTimer)
 {
     const std::optional<QString> id = parsePeer(QString::fromUtf8(sender));
     const std::optional<QString> groupId =
         group ? parseGroupId(QString::fromUtf8(group)) : std::optional<QString>(QString());
     if (!id || !groupId)
-        return;
+        return std::nullopt;
     IncomingMessage message;
     message.sender = *id;
     message.group = *groupId;
     message.sentAt = sentAt;
     message.text = QString::fromUtf8(text);
     message.expireTimer = expireTimer;
-    Q_EMIT backendFor(context)->messageReceived(message);
+    return message;
+}
+
+void onMessageReceived(void *context, const char *sender, const char *group, uint64_t sentAt,
+                       const char *text, uint32_t expireTimer)
+{
+    if (const auto message = incomingFrom(sender, group, sentAt, text, expireTimer))
+        Q_EMIT backendFor(context)->messageReceived(*message);
 }
 
 // Any code but a temporary failure is final.
@@ -191,12 +199,11 @@ void onTimerChanged(void *context, const char *sender, const char *group, uint64
     Q_EMIT backendFor(context)->timerChanged(change);
 }
 
-void onMessageEdited(void *context, const char *sender, uint64_t sentAt, const char *text)
+void onMessageEdited(void *context, const char *sender, const char *group, uint64_t sentAt,
+                     const char *text, uint32_t expireTimer)
 {
-    const std::optional<QString> id = parsePeer(QString::fromUtf8(sender));
-    if (!id)
-        return;
-    Q_EMIT backendFor(context)->messageEdited(*id, sentAt, QString::fromUtf8(text));
+    if (const auto edit = incomingFrom(sender, group, sentAt, text, expireTimer))
+        Q_EMIT backendFor(context)->messageEdited(*edit);
 }
 
 void onMessageDeleted(void *context, const char *sender, uint64_t sentAt)

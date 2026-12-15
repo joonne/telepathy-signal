@@ -289,17 +289,24 @@ private Q_SLOTS:
         QSignalSpy deleted(&backend, &Backend::messageDeleted);
         const SignalBackendCallbacks callbacks = fake::current()->callbacks;
 
+        const QByteArray group = QByteArray("0123456789ABCDEF").repeated(4);
         callbacks.message_edited(callbacks.context, "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a",
-                                 1700000000123, "Nähdään seitsemältä");
-        callbacks.message_edited(callbacks.context, "+358401234567", 1700000000124, "?");
+                                 group.constData(), 1700000000123, "Nähdään seitsemältä", 3600);
+        callbacks.message_edited(callbacks.context, "+358401234567", nullptr, 1700000000124, "?",
+                                 0);
+        callbacks.message_edited(callbacks.context, "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a",
+                                 "not a group", 1700000000124, "?", 0);
         callbacks.message_deleted(callbacks.context, "0B2F7A4E-5D1C-4C3E-9A8B-7F6E5D4C3B2A",
                                   1700000000125);
         callbacks.message_deleted(callbacks.context, "not an aci", 1700000000126);
 
         QTRY_COMPARE(edited.count(), 1);
-        QCOMPARE(edited[0][0].toString(), QStringLiteral("0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a"));
-        QCOMPARE(edited[0][1].value<quint64>(), quint64(1700000000123));
-        QCOMPARE(edited[0][2].toString(), QStringLiteral("Nähdään seitsemältä"));
+        const IncomingMessage edit = edited[0][0].value<IncomingMessage>();
+        QCOMPARE(edit.sender, QStringLiteral("0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a"));
+        QCOMPARE(edit.group, QString::fromLatin1(group).toLower());
+        QCOMPARE(edit.sentAt, quint64(1700000000123));
+        QCOMPARE(edit.text, QStringLiteral("Nähdään seitsemältä"));
+        QCOMPARE(edit.expireTimer, 3600u);
         QTRY_COMPARE(deleted.count(), 1);
         QCOMPARE(deleted[0][0].toString(), QStringLiteral("0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a"));
         QCOMPARE(deleted[0][1].value<quint64>(), quint64(1700000000125));

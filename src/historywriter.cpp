@@ -59,16 +59,6 @@ std::optional<QString> HistoryWriter::text(const QString &token)
     return event.freeText();
 }
 
-bool HistoryWriter::replaceText(const QString &token, const QString &text)
-{
-    CommHistory::EventModel events;
-    CommHistory::Event event;
-    if (!events.databaseIO().getEventByMessageToken(token, event) || !event.isValid())
-        return false;
-    event.setFreeText(text);
-    return events.modifyEvent(event);
-}
-
 bool HistoryWriter::mergeChat(const QString &account, const QString &id, const QString &chat)
 {
     const QList<int> from = oneToOne(account, id);

@@ -102,6 +102,20 @@ private Q_SLOTS:
         QCOMPARE(field(parts.value(0), "sender-nickname").toString(), QStringLiteral("Alice"));
     }
 
+    // An edit, in the shape Telepathy gives one: silent, superseding the
+    // message with the same token, which commhistoryd edits in place.
+    void anEditSupersedesTheOriginalSilently()
+    {
+        const Tp::MessagePartList parts =
+            editParts(hello(), 7, QDateTime::fromMSecsSinceEpoch(1764250005000), QString());
+
+        const QString token = Alice + QStringLiteral("/1764250000123");
+        QCOMPARE(field(parts.value(0), "supersedes").toString(), token);
+        QCOMPARE(field(parts.value(0), "message-token").toString(), token);
+        QCOMPARE(field(parts.value(0), "silent").toBool(), true);
+        QCOMPARE(field(parts.value(1), "content").toString(), QStringLiteral("hello"));
+    }
+
     void bodyIsPlainText()
     {
         const Tp::MessagePartList parts =

@@ -41,6 +41,8 @@ private:
     void onBackendFailed(Backend::Failure failure);
     void onDisconnectRequested();
     void onMessageReceived(const IncomingMessage &message);
+    void onMessageEdited(const IncomingMessage &edit);
+    void awaitReading(const IncomingMessage &message);
     void onSendFailed(const QString &recipient, quint64 sentAt, Backend::SendFailure failure);
     void onReceipt(const QString &recipient, quint64 sentAt, Backend::Receipt receipt);
     void onPeersListed(const QStringList &peers);

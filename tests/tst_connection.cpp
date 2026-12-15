@@ -1407,15 +1407,67 @@ private Q_SLOTS:
         return event;
     }
 
-    // Messages shows the edit in the original's place.
-    void anEditReplacesTheTextInTheHistory()
+    // An edit reaches commhistoryd as Telepathy gives one: a silent message
+    // superseding the original, which it edits in place and marks edited.
+    void anEditSupersedesTheMessageInItsChat()
     {
-        const int id = storeFromAlice(1700000000301, QStringLiteral("See you at six"));
-        QVERIFY(id > 0);
+        connectAndGoOnline();
+        ChannelRecorder recorder;
+        QVERIFY(recordNewChannels(&recorder));
 
-        Q_EMIT m_backend->messageEdited(Alice, 1700000000301, QStringLiteral("See you at seven"));
+        Q_EMIT m_backend->messageEdited(
+            messageFrom(Alice, 1700000000301, QStringLiteral("See you at seven")));
 
-        QTRY_COMPARE(storedEvent(id).freeText(), QStringLiteral("See you at seven"));
+        QTRY_COMPARE(recorder.channels.size(), 1);
+        QCOMPARE(recorder.channels.first().properties.value(channelKey("TargetID")).toString(), Alice);
+        const Tp::MessagePartListList pending = pendingMessages(recorder.channels.first());
+        QCOMPARE(pending.size(), 1);
+        QCOMPARE(pending[0].value(0).value(QStringLiteral("supersedes")).variant(),
+                 QVariant(Alice + QStringLiteral("/1700000000301")));
+        QCOMPARE(pending[0].value(0).value(QStringLiteral("silent")).variant(), QVariant(true));
+        QCOMPARE(pending[0].value(1).value(QStringLiteral("content")).variant(),
+                 QVariant(QStringLiteral("See you at seven")));
+    }
+
+    // A group message's edit goes to the group's conversation, under the
+    // name the sender goes by.
+    void aGroupEditGoesToTheGroupsRoom()
+    {
+        connectAndGoOnline();
+        ChannelRecorder recorder;
+        QVERIFY(recordNewChannels(&recorder));
+
+        Q_EMIT m_backend->peerNamed(Alice, PeerName{QStringLiteral("Ada"), QStringLiteral("Lovelace")});
+        Q_EMIT m_backend->messageEdited(
+            groupMessageFrom(Alice, 1700000000304, QStringLiteral("See you all at seven")));
+
+        QTRY_COMPARE(recorder.channels.size(), 1);
+        QCOMPARE(recorder.channels.first().properties.value(channelKey("TargetHandleType")).toUInt(),
+                 uint(Tp::HandleTypeRoom));
+        const Tp::MessagePartListList pending = pendingMessages(recorder.channels.first());
+        QCOMPARE(pending.size(), 1);
+        QCOMPARE(pending[0].value(0).value(QStringLiteral("sender-nickname")).variant(),
+                 QVariant(QStringLiteral("Ada Lovelace")));
+    }
+
+    // An edit whose original is gone is stored in its place: a disappearing
+    // one disappears again, its timer starting once it is read.
+    void aDisappearingEditAwaitsReading()
+    {
+        connectAndGoOnline();
+        ChannelRecorder recorder;
+        QVERIFY(recordNewChannels(&recorder));
+        IncomingMessage edit = messageFrom(Alice, 1700000000305, QStringLiteral("gone soon"));
+        edit.expireTimer = 3600;
+
+        Q_EMIT m_backend->messageEdited(edit);
+
+        QTRY_COMPARE(recorder.channels.size(), 1);
+        const QString unread = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
+            + QStringLiteral("/telepathy-signal/") + Account + QStringLiteral("/unread.json");
+        QFile file(unread);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QVERIFY(file.readAll().contains("1700000000305"));
     }
 
     void aDeleteForEveryoneErasesTheMessageFromTheHistory()

@@ -18,6 +18,11 @@ Tp::MessagePartList incomingParts(const IncomingMessage &message, uint senderHan
                                   const QDateTime &receivedAt,
                                   const QString &senderNickname = QString());
 
+// An edit of a Signal message, as Telepathy gives one: silent, superseding the
+// message with the original's token, which commhistoryd edits in place.
+Tp::MessagePartList editParts(const IncomingMessage &edit, uint senderHandle,
+                              const QDateTime &receivedAt, const QString &senderNickname);
+
 // The text of an outgoing message: its text/plain parts. Messages sends a
 // header part first, then the body.
 std::optional<QString> outgoingText(const Tp::MessagePartList &parts);
