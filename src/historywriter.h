@@ -1,7 +1,9 @@
 #pragma once
 
+#include <QObject>
 #include <QString>
 
+#include <functional>
 #include <optional>
 
 // A message we sent from outside Messages, such as shared files.
@@ -31,3 +33,11 @@ public:
     // none), and removes the linked ID's. True when nothing is left to move.
     bool mergeChat(const QString &account, const QString &id, const QString &chat);
 };
+
+// Gives the account's messages made under a linked ID, from the person or to
+// them, the tokens they have under the chat the link keeps, as messages to
+// and from the chat have. The history finds them by the person's IDs once it
+// has looked them up in the contacts, so this ends later, in context: done
+// tells whether every one was changed.
+void relinkTokens(const QString &account, const QString &id, const QString &chat,
+                  QObject *context, std::function<void(bool)> done);

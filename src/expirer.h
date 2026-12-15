@@ -25,6 +25,8 @@ public:
             Clock now = &QDateTime::currentMSecsSinceEpoch, QObject *parent = nullptr);
 
     void add(const Expiry &entry);
+    // A link gives the messages made under the linked ID the chat's tokens.
+    void relink(const QString &id, const QString &chat);
     // Presage's store can only be reached while connected.
     void setOnline(bool online);
 

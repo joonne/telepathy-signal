@@ -210,6 +210,18 @@ private Q_SLOTS:
 
     // The history keeps a peer's message under its author, and ours under
     // the chat we sent it to.
+    // A link keeps a person's chat under one ID: tokens made under the
+    // other become the chat's; others stay.
+    void aLinkedIdsTokenBecomesTheChats()
+    {
+        QCOMPARE(relinkedToken(QStringLiteral("aci/7"), QStringLiteral("aci"), QStringLiteral("PNI:x")),
+                 std::optional<QString>(QStringLiteral("PNI:x/7")));
+        QCOMPARE(relinkedToken(QStringLiteral("other/7"), QStringLiteral("aci"), QStringLiteral("PNI:x")),
+                 std::optional<QString>());
+        QCOMPARE(relinkedToken(QStringLiteral("acid/7"), QStringLiteral("aci"), QStringLiteral("PNI:x")),
+                 std::optional<QString>());
+    }
+
     void aReactionsTargetIsLookedUpAsTheirsThenOurs()
     {
         Reaction toOurs;

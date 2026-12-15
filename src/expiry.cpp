@@ -1,5 +1,7 @@
 #include "expiry.h"
 
+#include "messageparts.h"
+
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -156,4 +158,26 @@ QList<Expiry> parseExpiries(const QByteArray &json)
             schedule << *entry;
     }
     return schedule;
+}
+
+namespace {
+
+template<typename Entry>
+QList<Entry> relinkedEntries(QList<Entry> entries, const QString &id, const QString &chat)
+{
+    for (Entry &entry : entries)
+        entry.token = relinkedToken(entry.token, id, chat).value_or(entry.token);
+    return entries;
+}
+
+} // namespace
+
+QList<Expiry> relinked(QList<Expiry> schedule, const QString &id, const QString &chat)
+{
+    return relinkedEntries(std::move(schedule), id, chat);
+}
+
+QList<Unread> relinked(QList<Unread> unread, const QString &id, const QString &chat)
+{
+    return relinkedEntries(std::move(unread), id, chat);
 }

@@ -82,6 +82,23 @@ private Q_SLOTS:
         QCOMPARE(parseUnread(R"([{"token":"a/1","chat":"a","sentAt":"1"}])"), QList<Unread>());
     }
 
+    // Waiting messages made under a linked ID are found in the history by
+    // the chat's tokens once a link gives them those.
+    void aLinkedIdsWaitingMessagesTakeTheChatsTokens()
+    {
+        const QString chat = QStringLiteral("PNI:5c7f9a0b-3d2e-4f6a-9b8c-0d1e2f3a4b5c");
+        Expiry other = expiry(2, 2000);
+        other.token = QStringLiteral("someone/2");
+        Expiry relinkedExpiry = expiry(1, 1000);
+        relinkedExpiry.token = chat + QStringLiteral("/1");
+        Unread relinkedUnread = unread(1, 60);
+        relinkedUnread.token = chat + QStringLiteral("/1");
+
+        QCOMPARE(relinked(QList<Expiry>{expiry(1, 1000), other}, Alice, chat),
+                 (QList<Expiry>{relinkedExpiry, other}));
+        QCOMPARE(relinked(QList<Unread>{unread(1, 60)}, Alice, chat), QList<Unread>{relinkedUnread});
+    }
+
     void parsingDropsWhatIsNotAnExpiry()
     {
         const QByteArray json = R"([{"token":"a/1","chat":"a","sentAt":1,"expiresAt":1000},

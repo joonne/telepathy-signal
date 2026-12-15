@@ -7,6 +7,9 @@
 #include <CommHistory/Group>
 #include <CommHistory/GroupModel>
 #include <CommHistory/Recipient>
+#include <CommHistory/recipienteventmodel.h>
+
+#include "messageparts.h"
 
 namespace {
 
@@ -92,4 +95,31 @@ bool HistoryWriter::mergeChat(const QString &account, const QString &id, const Q
     // one that had none is left.
     const QList<int> left = oneToOne(account, id);
     return left.isEmpty() || groups.deleteGroups(left);
+}
+
+void relinkTokens(const QString &account, const QString &id, const QString &chat,
+                  QObject *context, std::function<void(bool)> done)
+{
+    auto *found = new CommHistory::RecipientEventModel(context);
+    found->setRecipients(CommHistory::RecipientList() << CommHistory::Recipient(account, id)
+                                                      << CommHistory::Recipient(account, chat));
+    QObject::connect(found, &CommHistory::EventModel::modelReady, context,
+                     [found, id, chat, done](bool successful) {
+                         bool ok = successful;
+                         CommHistory::EventModel events;
+                         for (int row = 0; row < found->rowCount(); ++row) {
+                             CommHistory::Event event = found->event(found->index(row, 0));
+                             if (const std::optional<QString> token =
+                                     relinkedToken(event.messageToken(), id, chat)) {
+                                 event.setMessageToken(*token);
+                                 ok = events.modifyEvent(event) && ok;
+                             }
+                         }
+                         found->deleteLater();
+                         done(ok);
+                     });
+    if (!found->getEvents()) {
+        found->deleteLater();
+        done(false);
+    }
 }

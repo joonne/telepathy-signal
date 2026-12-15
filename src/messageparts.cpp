@@ -7,6 +7,14 @@ QString messageToken(const QString &sender, quint64 sentAt)
     return sender + QLatin1Char('/') + QString::number(sentAt);
 }
 
+std::optional<QString> relinkedToken(const QString &token, const QString &id, const QString &chat)
+{
+    const QString prefix = id + QLatin1Char('/');
+    if (!token.startsWith(prefix))
+        return std::nullopt;
+    return chat + QLatin1Char('/') + token.mid(prefix.size());
+}
+
 Tp::MessagePartList incomingParts(const IncomingMessage &message, uint senderHandle,
                                   const QDateTime &receivedAt, const QString &senderNickname)
 {

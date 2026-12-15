@@ -11,6 +11,10 @@
 // Identifies a Signal message, as Signal does, by its sender and timestamp.
 QString messageToken(const QString &sender, quint64 sentAt);
 
+// The token a message made under a linked ID has under the chat the link
+// keeps; nothing for a token not made under that ID.
+std::optional<QString> relinkedToken(const QString &token, const QString &id, const QString &chat);
+
 // The Telepathy message parts for a Signal message, in the shape commhistoryd
 // logs: a header naming the sender, the name they go by when known, and times,
 // then a text/plain body.

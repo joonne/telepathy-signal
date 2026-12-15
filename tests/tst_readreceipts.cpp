@@ -42,6 +42,21 @@ private Q_SLOTS:
         QCOMPARE(m_sent, (QList<QPair<QString, quint64>>{qMakePair(Alice, quint64(1))}));
     }
 
+    // A link gives a waiting message the chat's token, which the history
+    // marks read; the receipt still goes to its sender.
+    void aLinkedIdsMessageIsReadByTheChatsToken()
+    {
+        const QString chat = QStringLiteral("PNI:5c7f9a0b-3d2e-4f6a-9b8c-0d1e2f3a4b5c");
+        ReadReceipts receipts = make();
+        receipts.received(token(1), Alice, 1);
+
+        receipts.relink(Alice, chat);
+        m_read << chat + QStringLiteral("/1");
+        receipts.check();
+
+        QCOMPARE(m_sent, (QList<QPair<QString, quint64>>{qMakePair(Alice, quint64(1))}));
+    }
+
 private:
     ReadReceipts make()
     {

@@ -20,6 +20,15 @@ void Disappearing::received(const Unread &message)
     writePrivately(m_path, unreadToJson(m_unread));
 }
 
+void Disappearing::relink(const QString &id, const QString &chat)
+{
+    const QList<Unread> unread = relinked(m_unread, id, chat);
+    if (unread == m_unread)
+        return;
+    m_unread = unread;
+    writePrivately(m_path, unreadToJson(m_unread));
+}
+
 void Disappearing::check()
 {
     const auto [started, stillUnread] = startRead(m_unread, m_isRead, m_now());

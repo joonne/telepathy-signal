@@ -44,6 +44,11 @@ std::pair<QList<Expiry>, QList<Unread>> startRead(const QList<Unread> &unread,
                                                   const std::function<bool(const QString &)> &isRead,
                                                   qint64 now);
 
+// The entries with the tokens a link gives them: those made under the linked
+// ID take the chat's, the rest stay.
+QList<Expiry> relinked(QList<Expiry> schedule, const QString &id, const QString &chat);
+QList<Unread> relinked(QList<Unread> unread, const QString &id, const QString &chat);
+
 QByteArray unreadToJson(const QList<Unread> &unread);
 // The unread messages in the JSON; anything else is dropped.
 QList<Unread> parseUnread(const QByteArray &json);

@@ -58,6 +58,33 @@ int sentTo(const QString &chat, quint64 sentAt)
     return HistoryWriter().storeSent(sent).value_or(-1);
 }
 
+// A message from the sender in a group's room, as commhistoryd stores it.
+int fromInRoom(const QString &sender, quint64 sentAt)
+{
+    const QString room = QStringLiteral("0123456789abcdef").repeated(4);
+    CommHistory::GroupModel groups;
+    QList<CommHistory::Group> stored;
+    CommHistory::DatabaseIO::instance()->getGroups(Account, room, stored);
+    CommHistory::Group group = stored.value(0);
+    if (!group.isValid()) {
+        group.setLocalUid(Account);
+        group.setRecipients(CommHistory::RecipientList() << CommHistory::Recipient(Account, room));
+        group.setChatType(CommHistory::Group::ChatTypeRoom);
+        if (!groups.addGroup(group))
+            return -1;
+    }
+    CommHistory::EventModel events;
+    CommHistory::Event event;
+    event.setType(CommHistory::Event::IMEvent);
+    event.setDirection(CommHistory::Event::Inbound);
+    event.setLocalUid(Account);
+    event.setRecipients(CommHistory::Recipient(Account, sender));
+    event.setGroupId(group.id());
+    event.setFreeText(QStringLiteral("hi all"));
+    event.setMessageToken(sender + QLatin1Char('/') + QString::number(sentAt));
+    return events.addEvent(event) ? event.id() : -1;
+}
+
 } // namespace
 
 class TestHistoryWriter : public QObject
@@ -161,6 +188,31 @@ private Q_SLOTS:
         QCOMPARE(conversationsWith(pni), QList<int>());
         QCOMPARE(conversationsWith(chat).size(), 1);
         QCOMPARE(storedEvent(event).groupId(), conversationsWith(chat).value(0));
+    }
+
+    // Messages made under a linked ID keep their place but take the chat's
+    // tokens, as messages to and from the chat have: a reaction, edit or
+    // delete names them by the chat.
+    void aLinkedIdsMessagesTakeTheChatsTokens()
+    {
+        const QString aci = QStringLiteral("3b6e8f9a-2c1d-4e5f-8a7b-9c0d1e2f3a4b");
+        const QString chat = QStringLiteral("PNI:5c7f9a0b-3d2e-4f6a-9b8c-0d1e2f3a4b5c");
+        QVERIFY(addConversation(aci) > 0);
+        const int ours = sentTo(aci, 1700000000500);
+        QVERIFY(ours > 0);
+        QVERIFY(HistoryWriter().mergeChat(Account, aci, chat));
+        const int theirs = fromInRoom(aci, 1700000000501);
+        const int someoneElses = fromInRoom(Peer, 1700000000502);
+        QVERIFY(theirs > 0 && someoneElses > 0);
+
+        std::optional<bool> done;
+        relinkTokens(Account, aci, chat, this, [&done](bool ok) { done = ok; });
+
+        QTRY_VERIFY(done.has_value());
+        QVERIFY(*done);
+        QCOMPARE(storedEvent(ours).messageToken(), chat + QStringLiteral("/1700000000500"));
+        QCOMPARE(storedEvent(theirs).messageToken(), chat + QStringLiteral("/1700000000501"));
+        QCOMPARE(storedEvent(someoneElses).messageToken(), Peer + QStringLiteral("/1700000000502"));
     }
 
     void nothingIsMadeWhenTheLinkedIdHasNoConversation()

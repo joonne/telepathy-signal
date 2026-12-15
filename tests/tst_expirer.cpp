@@ -60,6 +60,21 @@ private Q_SLOTS:
         QTRY_COMPARE(m_forgotten.size(), 1);
     }
 
+    // A link gives a waiting message the chat's token, which the history
+    // knows it by from then on.
+    void aLinkedIdsMessageIsErasedByTheChatsToken()
+    {
+        const QString chat = QStringLiteral("PNI:5c7f9a0b-3d2e-4f6a-9b8c-0d1e2f3a4b5c");
+        auto expirer = make();
+        expirer->add(expiry(1, 5000));
+
+        expirer->relink(Alice, chat);
+        m_now = 6000;
+        expirer->setOnline(true);
+
+        QTRY_COMPARE(m_erased, QStringList{chat + QStringLiteral("/1")});
+    }
+
     void theScheduleSurvivesARestart()
     {
         make()->add(expiry(1, 5000));

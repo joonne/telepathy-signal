@@ -20,6 +20,8 @@ public:
                  QObject *parent = nullptr);
 
     void received(const Unread &message);
+    // A link gives the messages made under the linked ID the chat's tokens.
+    void relink(const QString &id, const QString &chat);
     // Starts the timers of the messages read since the last check.
     void check();
 

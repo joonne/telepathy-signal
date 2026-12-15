@@ -319,13 +319,23 @@ void SignalConnection::ensureRooms()
 }
 
 // A person written to at a linked ID before the link was known has a
-// conversation there too: it joins the one the chat is kept under.
+// conversation there too: it joins the one the chat is kept under, and their
+// messages anywhere take the chat's tokens, as do those waiting to be read
+// or to disappear.
 void SignalConnection::mergeLinkedChats()
 {
     if (m_accountPath.isEmpty())
         return;
-    for (auto link = m_chats.constBegin(); link != m_chats.constEnd(); ++link)
+    for (auto link = m_chats.constBegin(); link != m_chats.constEnd(); ++link) {
         HistoryWriter().mergeChat(m_accountPath, link.key(), link.value());
+        relinkTokens(m_accountPath, link.key(), link.value(), this, [](bool ok) {
+            if (!ok)
+                qCWarning(lcConnection) << "giving linked messages the chat's tokens failed";
+        });
+        m_expirer->relink(link.key(), link.value());
+        m_disappearing->relink(link.key(), link.value());
+        m_readReceipts->relink(link.key(), link.value());
+    }
 }
 
 void SignalConnection::onBackendConnected()

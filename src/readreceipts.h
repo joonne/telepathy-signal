@@ -18,6 +18,8 @@ public:
     ReadReceipts(IsRead isRead, Send send);
 
     void received(const QString &token, const QString &sender, quint64 sentAt);
+    // A link gives the messages made under the linked ID the chat's tokens.
+    void relink(const QString &id, const QString &chat);
     // Sends a read receipt for each waiting message the history has as read.
     void check();
 

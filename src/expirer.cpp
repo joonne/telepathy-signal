@@ -31,6 +31,15 @@ void Expirer::add(const Expiry &entry)
     expire();
 }
 
+void Expirer::relink(const QString &id, const QString &chat)
+{
+    const QList<Expiry> schedule = relinked(m_schedule, id, chat);
+    if (schedule == m_schedule)
+        return;
+    m_schedule = schedule;
+    save();
+}
+
 void Expirer::setOnline(bool online)
 {
     m_online = online;

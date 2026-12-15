@@ -55,6 +55,20 @@ private Q_SLOTS:
         QCOMPARE(m_scheduled[0].expiresAt, qint64(5000 + 60 * 1000));
     }
 
+    void aLinkedIdsMessageIsReadByTheChatsToken()
+    {
+        const QString chat = QStringLiteral("PNI:5c7f9a0b-3d2e-4f6a-9b8c-0d1e2f3a4b5c");
+        auto disappearing = make();
+        disappearing->received(unread(1, 60));
+
+        disappearing->relink(Alice, chat);
+        m_read << chat + QStringLiteral("/1");
+        disappearing->check();
+
+        QCOMPARE(m_scheduled.size(), 1);
+        QCOMPARE(m_scheduled[0].token, chat + QStringLiteral("/1"));
+    }
+
     // Read while telepathy-signal was not running: started when it is.
     void messagesReadMeanwhileStartWhenItRuns()
     {

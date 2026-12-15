@@ -1719,6 +1719,28 @@ private Q_SLOTS:
         QCOMPARE(properties.value(channelKey("TargetID")).toString(), Alice);
     }
 
+    // Messages kept under a linked ID take the chat's tokens: a reaction,
+    // edit or delete names them so.
+    void aLinkedIdsMessagesTakeTheChatsTokens()
+    {
+        const QString pni = QStringLiteral("PNI:1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d");
+        const int id = storeFromAlice(1700000000501, QStringLiteral("Hello"));
+        QVERIFY(id > 0);
+        FakeMissionControl missionControl(m_bus->address());
+        missionControl.add(QStringLiteral("/org/freedesktop/Telepathy/Account/signal/signal/signal_21"),
+                           Account, QStringLiteral("Ada Lovelace"));
+        m_connection.reset();
+        Tp::DBusError error;
+        m_connection = m_protocol->createConnection({{QStringLiteral("account"), Account}}, &error);
+        QVERIFY(m_connection->registerObject(&error));
+        QTRY_COMPARE(m_backend->profileNames.size(), 1);
+        connectAndGoOnline();
+
+        Q_EMIT m_backend->linked({{Alice, pni}});
+
+        QTRY_COMPARE(storedEvent(id).messageToken(), pni + QStringLiteral("/1700000000501"));
+    }
+
     void ensureChannelRefusesWhatIsNotAnAci()
     {
         connectAndGoOnline();
