@@ -783,9 +783,10 @@ void SignalConnection::onTimerChanged(const TimerChange &change)
     m_delivered.insert(key);
 }
 
-// Messages has no reaction view: a silent line from the reactor tells of
-// it. It quotes the start of the message reacted to, unless the chat's
-// messages disappear: the quote would outlive them.
+// A reaction names the message it reacts to as the history keeps it, for
+// commhistoryd to keep it there. Its silent line from the reactor quotes the
+// start of that message, unless the chat's messages disappear: the quote
+// would outlive them.
 void SignalConnection::onReacted(const Reaction &reaction)
 {
     const QPair<QString, quint64> key(reaction.sender, reaction.sentAt);
@@ -797,19 +798,22 @@ void SignalConnection::onReacted(const Reaction &reaction)
         : roomWith(m_rooms.ensure(reaction.group), sender);
     if (!channel)
         return;
+    const QStringList targets = reactionTargets(reaction);
+    QString target = targets.value(0);
     QString quoted;
-    if (reaction.expireTimer == 0) {
-        for (const QString &token : reactionTargets(reaction)) {
-            if (const std::optional<QString> text = HistoryWriter().text(token)) {
+    for (const QString &token : targets) {
+        if (const std::optional<QString> text = HistoryWriter().text(token)) {
+            target = token;
+            if (reaction.expireTimer == 0)
                 quoted = snippet(*text);
-                break;
-            }
+            break;
         }
     }
-    channel->receive(noticeParts(messageToken(reaction.sender, reaction.sentAt), sender,
-                                 reaction.sender, reaction.sentAt,
-                                 reactionText(reaction.emoji, quoted),
-                                 QDateTime::currentDateTimeUtc()));
+    channel->receive(withReaction(noticeParts(messageToken(reaction.sender, reaction.sentAt),
+                                              sender, reaction.sender, reaction.sentAt,
+                                              reactionText(reaction.emoji, quoted),
+                                              QDateTime::currentDateTimeUtc()),
+                                  target, reaction.emoji));
     m_delivered.insert(key);
 }
 

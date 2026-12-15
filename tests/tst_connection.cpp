@@ -1536,6 +1536,30 @@ private Q_SLOTS:
                  QVariant(QStringLiteral("Reacted 👍 to “See you at six”")));
     }
 
+    // commhistoryd keeps a reaction on the message it names: ours to Alice
+    // are in the history under her chat, not under our ID.
+    void aReactionNamesTheMessageAsTheHistoryKeepsIt()
+    {
+        QVERIFY(storeFromAlice(1700000000405, QStringLiteral("On my way")) > 0);
+        connectAndGoOnline();
+        ChannelRecorder recorder;
+        QVERIFY(recordNewChannels(&recorder));
+        Reaction reaction;
+        reaction.sender = Alice;
+        reaction.sentAt = 1700000000406;
+        reaction.emoji = QStringLiteral("👍");
+        reaction.targetAuthor = Bob;
+        reaction.targetSentAt = 1700000000405;
+
+        Q_EMIT m_backend->reacted(reaction);
+
+        QTRY_COMPARE(recorder.channels.size(), 1);
+        const Tp::MessagePart header = pendingMessages(recorder.channels[0]).value(0).value(0);
+        QCOMPARE(header.value(QStringLiteral("x-reaction-to")).variant(),
+                 QVariant(Alice + QStringLiteral("/1700000000405")));
+        QCOMPARE(header.value(QStringLiteral("x-reaction")).variant(), QVariant(QStringLiteral("👍")));
+    }
+
     // Quoting would keep a disappearing message's text past its timer.
     void aReactionInADisappearingChatQuotesNothing()
     {

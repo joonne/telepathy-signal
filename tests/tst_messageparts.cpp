@@ -200,6 +200,14 @@ private Q_SLOTS:
         QCOMPARE(reactionText(QStringLiteral("👍"), QString()), QStringLiteral("Reacted 👍"));
     }
 
+    // A removal adds no line in commhistoryd; its text still reads right.
+    void aRemovedReactionsLineSaysSo()
+    {
+        QCOMPARE(reactionText(QString(), QStringLiteral("See you at six")),
+                 QStringLiteral("Removed a reaction to “See you at six”"));
+        QCOMPARE(reactionText(QString(), QString()), QStringLiteral("Removed a reaction"));
+    }
+
     // The history keeps a peer's message under its author, and ours under
     // the chat we sent it to.
     void aReactionsTargetIsLookedUpAsTheirsThenOurs()

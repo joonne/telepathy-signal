@@ -61,9 +61,16 @@ QString sharedText(const QString &caption, const QList<SharedFile> &files);
 // reply's quote of another message is left out, and a long text is cut.
 QString snippet(const QString &text);
 
-// The line that tells of a reaction, quoting the start of the message
-// reacted to when known.
+// The line that tells of a reaction, or of its removal when the emoji is
+// empty, quoting the start of the message reacted to when known.
 QString reactionText(const QString &emoji, const QString &snippet);
+
+// A reaction's line, naming in our extension headers the message reacted to
+// by its token (x-reaction-to) and the emoji (x-reaction, empty when taken
+// away): commhistoryd keeps the reaction on that message. Telepathy's
+// Messages interface has no reaction keys.
+Tp::MessagePartList withReaction(Tp::MessagePartList parts, const QString &target,
+                                 const QString &emoji);
 
 // The tokens the history may keep the reacted message under, to try in
 // order: a peer's message is under its author, ours under the chat.

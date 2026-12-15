@@ -146,9 +146,19 @@ QString snippet(const QString &text)
 
 QString reactionText(const QString &emoji, const QString &snippet)
 {
+    const QString told = emoji.isEmpty() ? QStringLiteral("Removed a reaction")
+                                         : QStringLiteral("Reacted %1").arg(emoji);
     if (snippet.isEmpty())
-        return QStringLiteral("Reacted %1").arg(emoji);
-    return QStringLiteral("Reacted %1 to \u201c%2\u201d").arg(emoji, snippet);
+        return told;
+    return QStringLiteral("%1 to \u201c%2\u201d").arg(told, snippet);
+}
+
+Tp::MessagePartList withReaction(Tp::MessagePartList parts, const QString &target,
+                                 const QString &emoji)
+{
+    parts[0][QStringLiteral("x-reaction-to")] = QDBusVariant(target);
+    parts[0][QStringLiteral("x-reaction")] = QDBusVariant(emoji);
+    return parts;
 }
 
 QStringList reactionTargets(const Reaction &reaction)

@@ -111,15 +111,18 @@ fn a_reaction_carries_the_chats_timer() {
     );
 }
 
-// A removed reaction leaves the line the reaction made.
+// A removed reaction comes without its emoji: the reactor took theirs away.
 #[test]
-fn a_removed_reaction_is_none() {
+fn a_removed_reaction_has_no_emoji() {
     let removed = ReactionProto {
         remove: Some(true),
         ..thumbs_up_to(ME)
     };
 
-    assert_eq!(reaction(&reacting(removed, DataMessage::default())), None);
+    assert_eq!(
+        reaction(&reacting(removed, DataMessage::default())).map(|reaction| reaction.emoji),
+        Some(String::new())
+    );
 }
 
 #[test]
