@@ -26,8 +26,10 @@ use presage::model::identity::OnNewIdentity;
 use presage::model::messages::Received;
 use presage::store::{ContentsStore, Thread};
 use presage_store_sqlite::SqliteStore;
+use url::Url;
 
 use crate::contact::Name;
+use crate::device::Device;
 use crate::group::{Ids, StoredGroup};
 use crate::outgoing::{SendFailure, send_failure};
 use crate::session::{Chat, Failure, Opener, Signal};
@@ -372,6 +374,34 @@ impl Signal for Manager<SqliteStore, Registered> {
         let invitee =
             ServiceId::parse_from_service_id_string(invitee).ok_or(Failure::Unreachable)?;
         self.decline_group_invitation(master_key, invitee)
+            .await
+            .map_err(|error| connection_failure(&error))
+    }
+
+    async fn devices(&self) -> Result<Vec<Device>, Failure> {
+        let devices = Manager::devices(self)
+            .await
+            .map_err(|error| connection_failure(&error))?;
+        Ok(devices
+            .into_iter()
+            .map(|device| Device {
+                id: device.id.into(),
+                name: device.name.unwrap_or_default(),
+                // None are from before the epoch
+                created: u64::try_from(device.created_at.timestamp_millis()).unwrap_or(0),
+                last_seen: u64::try_from(device.last_seen.timestamp_millis()).unwrap_or(0),
+            })
+            .collect())
+    }
+
+    async fn link_device(&mut self, url: Url) -> Result<(), Failure> {
+        self.link_secondary(url)
+            .await
+            .map_err(|error| connection_failure(&error))
+    }
+
+    async fn unlink_device(&mut self, id: u32) -> Result<(), Failure> {
+        self.unlink_secondary(id)
             .await
             .map_err(|error| connection_failure(&error))
     }

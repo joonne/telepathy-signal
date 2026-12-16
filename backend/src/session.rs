@@ -17,6 +17,7 @@ use presage::libsignal_service::prelude::Uuid;
 use presage::libsignal_service::protocol::{Aci, ServiceId};
 use presage::libsignal_service::sender::AttachmentSpec;
 use tokio::sync::{Notify, mpsc};
+use url::Url;
 
 use crate::attachment::{
     LARGEST_DOWNLOAD, Outcome, OutgoingFile, attachments, file_name, folder, kind, note, spec,
@@ -24,6 +25,7 @@ use crate::attachment::{
 };
 use crate::avatar::avatar_token;
 use crate::contact::{Name, name, own_name};
+use crate::device::{Device, link_url};
 use crate::discovery::e164;
 use crate::group::{
     GroupInfo, Ids, Membership, StoredGroup, group_id, group_outgoing, master_key, membership,
@@ -93,6 +95,10 @@ pub trait Events {
     /// Each linked ID that is not its chat's, with the chat's ID: told before
     /// connecting if there are any, and whenever a link changes.
     fn linked(&self, chats: &[(String, String)]);
+    /// The devices on our account, this phone included.
+    fn devices(&self, devices: &[Device]);
+    /// Whether the device whose link was given is now linked.
+    fn device_linked(&self, linked: bool);
 }
 
 /// A registered Signal account.
@@ -161,6 +167,12 @@ pub trait Signal: Clone {
     /// Declines the invitation sent to `invitee`, one of our own service IDs.
     async fn decline_invitation(&mut self, master_key: &[u8], invitee: &str)
     -> Result<(), Failure>;
+    /// The devices on our account, this phone included.
+    async fn devices(&self) -> Result<Vec<Device>, Failure>;
+    /// Links the device that shows this link, giving it our account.
+    async fn link_device(&mut self, url: Url) -> Result<(), Failure>;
+    /// Unlinks the device with Signal's number `id`.
+    async fn unlink_device(&mut self, id: u32) -> Result<(), Failure>;
 }
 
 /// Opens the account the session is for.
@@ -234,6 +246,16 @@ pub enum Command {
     SetProfileName {
         display_name: String,
         account: String,
+    },
+    /// Report the devices on our account.
+    ListDevices,
+    /// Link the device showing this link (its QR code's text).
+    LinkDevice {
+        url: String,
+    },
+    /// Unlink the device with Signal's number `id`.
+    UnlinkDevice {
+        id: u32,
     },
 }
 
@@ -411,6 +433,35 @@ pub async fn run(
             }
             Command::DeclineInvitation { group } => {
                 answer(&connection, &events, &group, false);
+            }
+            // Offline, the devices are unknown.
+            Command::ListDevices => {
+                if let Some(connection) = &connection {
+                    tokio::task::spawn_local(list_devices(
+                        connection.signal.clone(),
+                        events.clone(),
+                    ));
+                }
+            }
+            Command::LinkDevice { url } => match (&connection, link_url(&url)) {
+                (Some(connection), Some(url)) => {
+                    tokio::task::spawn_local(link_device(
+                        connection.signal.clone(),
+                        events.clone(),
+                        url,
+                    ));
+                }
+                _ => events.device_linked(false),
+            },
+            Command::UnlinkDevice { id } => {
+                if let Some(connection) = &connection {
+                    let mut signal = connection.signal.clone();
+                    let events = events.clone();
+                    tokio::task::spawn_local(async move {
+                        let _ = signal.unlink_device(id).await;
+                        list_devices(signal, events).await;
+                    });
+                }
             }
             // Offline, the receipt is lost: the peer only misses a tick.
             Command::Acknowledge { sender, sent_at } => {
@@ -893,6 +944,21 @@ async fn list_groups(signal: impl Signal, events: Rc<impl Events>) {
         }
     }
     events.groups(&groups);
+}
+
+async fn list_devices(signal: impl Signal, events: Rc<impl Events>) {
+    if let Ok(devices) = signal.devices().await {
+        events.devices(&devices);
+    }
+}
+
+/// Links the device, then reports the devices as they now are.
+async fn link_device(mut signal: impl Signal, events: Rc<impl Events>, url: Url) {
+    let linked = signal.link_device(url).await.is_ok();
+    events.device_linked(linked);
+    if linked {
+        list_devices(signal, events).await;
+    }
 }
 
 /// Accepts or declines the group's invitation, sent to our account or our

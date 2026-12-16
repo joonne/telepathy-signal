@@ -26,6 +26,9 @@ public:
                    const QString &caption) override;
     void acceptInvitation(const QString &group) override;
     void declineInvitation(const QString &group) override;
+    void listDevices() override;
+    void linkDevice(const QString &url) override;
+    void unlinkDevice(uint id) override;
 
 private:
     SignalBackend *m_backend;

@@ -7,6 +7,7 @@ use tokio::sync::mpsc;
 
 use crate::attachment::OutgoingFile;
 use crate::contact::Name;
+use crate::device::Device;
 use crate::group::GroupInfo;
 use crate::incoming::Incoming;
 use crate::outgoing::SendFailure;
@@ -63,6 +64,8 @@ pub struct SignalBackendCallbacks {
         Option<extern "C" fn(*mut c_void, *const *const c_char, *const *const c_char, usize)>,
     pub linked:
         Option<extern "C" fn(*mut c_void, *const *const c_char, *const *const c_char, usize)>,
+    pub devices: Option<extern "C" fn(*mut c_void, *const SignalDevice, usize)>,
+    pub device_linked: Option<extern "C" fn(*mut c_void, bool)>,
 }
 
 /// SignalFile in signal_backend.h.
@@ -87,6 +90,15 @@ pub struct SignalGroup {
     pub id: *const c_char,
     pub title: *const c_char,
     pub membership: i32,
+}
+
+/// SignalDevice in signal_backend.h.
+#[repr(C)]
+pub struct SignalDevice {
+    pub id: u32,
+    pub name: *const c_char,
+    pub created: u64,
+    pub last_seen: u64,
 }
 
 // signal_backend.h lets the callbacks run on any thread.
@@ -312,6 +324,32 @@ impl Events for SignalBackendCallbacks {
         if let Some(expiring) = self.expiring {
             let chat = c_string(chat);
             expiring(self.context, chat.as_ptr(), sent_at, timer);
+        }
+    }
+
+    fn devices(&self, devices: &[Device]) {
+        if let Some(callback) = self.devices {
+            let names: Vec<CString> = devices
+                .iter()
+                .map(|device| c_string(&device.name))
+                .collect();
+            let entries: Vec<SignalDevice> = devices
+                .iter()
+                .zip(&names)
+                .map(|(device, name)| SignalDevice {
+                    id: device.id,
+                    name: name.as_ptr(),
+                    created: device.created,
+                    last_seen: device.last_seen,
+                })
+                .collect();
+            callback(self.context, entries.as_ptr(), entries.len());
+        }
+    }
+
+    fn device_linked(&self, linked: bool) {
+        if let Some(device_linked) = self.device_linked {
+            device_linked(self.context, linked);
         }
     }
 }
@@ -650,6 +688,35 @@ pub unsafe extern "C" fn signal_backend_decline_invitation(
     unsafe { &*backend }.command(Command::DeclineInvitation {
         group: rust_string(group),
     });
+}
+
+/// Reports the devices through the devices callback, once connected.
+///
+/// # Safety
+/// `backend` comes from signal_backend_new() and is not freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn signal_backend_list_devices(backend: *mut SignalBackend) {
+    unsafe { &*backend }.command(Command::ListDevices);
+}
+
+/// # Safety
+/// `backend` comes from signal_backend_new() and is not freed; `url` is a
+/// NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn signal_backend_link_device(
+    backend: *mut SignalBackend,
+    url: *const c_char,
+) {
+    unsafe { &*backend }.command(Command::LinkDevice {
+        url: rust_string(url),
+    });
+}
+
+/// # Safety
+/// `backend` comes from signal_backend_new() and is not freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn signal_backend_unlink_device(backend: *mut SignalBackend, id: u32) {
+    unsafe { &*backend }.command(Command::UnlinkDevice { id });
 }
 
 /// Ends the session; no callback runs after this returns.

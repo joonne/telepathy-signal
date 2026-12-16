@@ -52,6 +52,47 @@ void GroupsAdaptor::onGroupsListed(const QList<GroupEntry> &groups)
     Q_EMIT GroupsChanged(m_groups);
 }
 
+QVariantList devicesVariant(const QList<DeviceEntry> &devices)
+{
+    QVariantList list;
+    for (const DeviceEntry &device : devices)
+        list << QVariantMap{{QStringLiteral("id"), device.id},
+                            {QStringLiteral("name"), device.name},
+                            {QStringLiteral("created"), device.created},
+                            {QStringLiteral("lastSeen"), device.lastSeen}};
+    return list;
+}
+
+DevicesAdaptor::DevicesAdaptor(QObject *object, Backend *backend)
+    : QDBusAbstractAdaptor(object)
+    , m_backend(backend)
+{
+    connect(backend, &Backend::devicesListed, this, &DevicesAdaptor::onDevicesListed);
+    connect(backend, &Backend::deviceLinked, this, &DevicesAdaptor::DeviceLinked);
+}
+
+QVariantList DevicesAdaptor::ListDevices()
+{
+    m_backend->listDevices();
+    return m_devices;
+}
+
+void DevicesAdaptor::LinkDevice(const QString &url)
+{
+    m_backend->linkDevice(url);
+}
+
+void DevicesAdaptor::UnlinkDevice(uint id)
+{
+    m_backend->unlinkDevice(id);
+}
+
+void DevicesAdaptor::onDevicesListed(const QList<DeviceEntry> &devices)
+{
+    m_devices = devicesVariant(devices);
+    Q_EMIT DevicesChanged(m_devices);
+}
+
 ShareAdaptor::ShareAdaptor(QObject *object, Share share)
     : QDBusAbstractAdaptor(object)
     , m_share(std::move(share))

@@ -253,12 +253,31 @@ void onAvatar(void *context, const char *peer, const char *token, const uint8_t 
         QByteArray(reinterpret_cast<const char *>(data), int(size)));
 }
 
+void onDevices(void *context, const SignalDevice *devices, size_t count)
+{
+    QList<DeviceEntry> entries;
+    for (size_t i = 0; i < count; ++i) {
+        DeviceEntry entry;
+        entry.id = devices[i].id;
+        entry.name = QString::fromUtf8(devices[i].name);
+        entry.created = devices[i].created;
+        entry.lastSeen = devices[i].last_seen;
+        entries << entry;
+    }
+    Q_EMIT backendFor(context)->devicesListed(entries);
+}
+
+void onDeviceLinked(void *context, bool linked)
+{
+    Q_EMIT backendFor(context)->deviceLinked(linked);
+}
+
 SignalBackendCallbacks callbacksFor(PresageBackend *backend)
 {
     return {backend,    onConnected,    onFailed,        onMessageReceived, onSendFailed,
             onReceipt,  onNamed,        onListed,        onTitled,          onGroups,
             onExpiring, onTimerChanged, onMessageEdited, onMessageDeleted,  onReacted,
-            onAvatar,   onDiscovered,   onLinked};
+            onAvatar,   onDiscovered,   onLinked,        onDevices,         onDeviceLinked};
 }
 
 } // namespace
@@ -272,6 +291,7 @@ PresageBackend::PresageBackend(const QString &account)
     qRegisterMetaType<TimerChange>();
     qRegisterMetaType<Reaction>();
     qRegisterMetaType<QList<GroupEntry>>();
+    qRegisterMetaType<QList<DeviceEntry>>();
     qRegisterMetaType<QMap<QString, QString>>();
     qRegisterMetaType<Backend::Failure>();
     qRegisterMetaType<Backend::SendFailure>();
@@ -384,6 +404,21 @@ void PresageBackend::acceptInvitation(const QString &group)
 void PresageBackend::declineInvitation(const QString &group)
 {
     signal_backend_decline_invitation(m_backend, group.toUtf8().constData());
+}
+
+void PresageBackend::listDevices()
+{
+    signal_backend_list_devices(m_backend);
+}
+
+void PresageBackend::linkDevice(const QString &url)
+{
+    signal_backend_link_device(m_backend, url.toUtf8().constData());
+}
+
+void PresageBackend::unlinkDevice(uint id)
+{
+    signal_backend_unlink_device(m_backend, id);
 }
 
 void PresageBackend::send(const OutgoingMessage &message)

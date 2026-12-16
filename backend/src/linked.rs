@@ -10,6 +10,7 @@ use std::path::PathBuf;
 use presage::libsignal_service::protocol::{Aci, Pni, ServiceId};
 
 use crate::contact::Name;
+use crate::device::Device;
 use crate::group::GroupInfo;
 use crate::incoming::Incoming;
 use crate::links::Links;
@@ -211,5 +212,11 @@ impl<E: Events> Events for Linked<E> {
     }
     fn linked(&self, chats: &[(String, String)]) {
         self.events.linked(chats);
+    }
+    fn devices(&self, devices: &[Device]) {
+        self.events.devices(devices);
+    }
+    fn device_linked(&self, linked: bool) {
+        self.events.device_linked(linked);
     }
 }

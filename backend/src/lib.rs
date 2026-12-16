@@ -1,6 +1,7 @@
 pub mod attachment;
 pub mod avatar;
 pub mod contact;
+pub mod device;
 pub mod discovery;
 pub mod ffi;
 pub mod group;

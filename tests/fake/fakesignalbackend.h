@@ -34,6 +34,9 @@ struct SignalBackend
     std::vector<std::string> foundBefore;
     std::vector<std::string> foundNumbers;
     std::vector<std::string> foundAccounts;
+    int deviceLists = 0;
+    std::vector<std::string> linking;
+    std::vector<uint32_t> unlinked;
 };
 
 namespace fake {

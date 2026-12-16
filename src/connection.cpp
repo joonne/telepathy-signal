@@ -165,6 +165,7 @@ SignalConnection::SignalConnection(const QDBusConnection &dbusConnection, const 
     // The account page's view of the groups, on the manager's bus name.
     m_groups = new QObject(this);
     new GroupsAdaptor(m_groups, m_backend.get());
+    new DevicesAdaptor(m_groups, m_backend.get());
     new ShareAdaptor(m_groups, [this](const QString &chat, const QVariantMap &configuration,
                                       const QString &caption) {
         return shareFiles(chat, configuration, caption);

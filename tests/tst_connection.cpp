@@ -67,6 +67,9 @@ public:
     }
     void acceptInvitation(const QString &group) override { accepted << group; }
     void declineInvitation(const QString &group) override { declined << group; }
+    void listDevices() override { ++deviceLists; }
+    void linkDevice(const QString &url) override { linking << url; }
+    void unlinkDevice(uint id) override { unlinked << id; }
 
     int starts = 0;
     int stops = 0;
@@ -85,6 +88,9 @@ public:
     QStringList captions;
     QStringList accepted;
     QStringList declined;
+    int deviceLists = 0;
+    QStringList linking;
+    QList<uint> unlinked;
 };
 
 // Records the connection's StatusChanged D-Bus signals.
@@ -199,6 +205,23 @@ public Q_SLOTS:
     {
         changes << qdbus_cast<QVariantList>(message.arguments().value(0));
     }
+};
+
+// Records the Devices interface's D-Bus signals.
+class DevicesRecorder : public QObject
+{
+    Q_OBJECT
+
+public:
+    QList<QVariantList> changes;
+    QList<bool> linked;
+
+public Q_SLOTS:
+    void devicesChanged(const QDBusMessage &message)
+    {
+        changes << qdbus_cast<QVariantList>(message.arguments().value(0));
+    }
+    void deviceLinked(bool ok) { linked << ok; }
 };
 
 const QString Alice = QStringLiteral("1d4a6a5e-0e2f-4c2b-9a51-6a0f7e1c2b3d");
@@ -1284,6 +1307,67 @@ private Q_SLOTS:
         QCOMPARE(m_backend->declined, QStringList{Group});
     }
 
+    // The account page lists the devices linked to the account, links one by
+    // its QR code and unlinks one here.
+    void listingDevicesAsksTheBackend()
+    {
+        connectAndGoOnline();
+
+        const QDBusMessage reply = callDevices(QStringLiteral("ListDevices"), {});
+
+        QCOMPARE(reply.errorName(), QString());
+        QCOMPARE(reply.arguments().value(0).toList(), QVariantList());
+        QVERIFY(m_backend->deviceLists > 0);
+    }
+
+    void reportedDevicesAreAnnouncedAndListed()
+    {
+        connectAndGoOnline();
+        DevicesRecorder recorder;
+        QVERIFY(connectDevices(QStringLiteral("DevicesChanged"), &recorder,
+                               SLOT(devicesChanged(QDBusMessage))));
+        DeviceEntry desktop;
+        desktop.id = 2;
+        desktop.name = QStringLiteral("Signal Desktop");
+        desktop.created = 1700000050000;
+        desktop.lastSeen = 1700000090000;
+
+        Q_EMIT m_backend->devicesListed({desktop});
+
+        QTRY_COMPARE(recorder.changes.size(), 1);
+        const QVariantMap announced = qdbus_cast<QVariantMap>(recorder.changes[0].value(0));
+        QCOMPARE(announced.value(QStringLiteral("id")).toUInt(), 2u);
+        QCOMPARE(announced.value(QStringLiteral("name")).toString(), QStringLiteral("Signal Desktop"));
+        QCOMPARE(announced.value(QStringLiteral("created")).toULongLong(), quint64(1700000050000));
+        QCOMPARE(announced.value(QStringLiteral("lastSeen")).toULongLong(), quint64(1700000090000));
+        const QVariantList listed = qdbus_cast<QVariantList>(
+            callDevices(QStringLiteral("ListDevices"), {}).arguments().value(0));
+        QCOMPARE(listed.size(), 1);
+    }
+
+    void devicesAreLinkedAndUnlinkedThroughTheBackend()
+    {
+        connectAndGoOnline();
+        const QString url = QStringLiteral("sgnl://linkdevice?uuid=a&pub_key=b");
+
+        callDevices(QStringLiteral("LinkDevice"), {url});
+        callDevices(QStringLiteral("UnlinkDevice"), {uint(2)});
+
+        QCOMPARE(m_backend->linking, QStringList{url});
+        QCOMPARE(m_backend->unlinked, QList<uint>{2});
+    }
+
+    void howLinkingWentIsAnnounced()
+    {
+        connectAndGoOnline();
+        DevicesRecorder recorder;
+        QVERIFY(connectDevices(QStringLiteral("DeviceLinked"), &recorder, SLOT(deviceLinked(bool))));
+
+        Q_EMIT m_backend->deviceLinked(false);
+
+        QTRY_COMPARE(recorder.linked, QList<bool>{false});
+    }
+
     // The share plugin hands each file over as a map holding its descriptor,
     // name and type, as Sailfish.Share's replaceFileResourcesWithFileDescriptors
     // makes them for MMS.
@@ -1883,6 +1967,22 @@ private:
             QStringLiteral("io.github.sailfish_telepathy.Signal.Groups"), method);
         call.setArguments(arguments);
         return m_bus->connection().call(call);
+    }
+
+    QDBusMessage callDevices(const QString &method, const QVariantList &arguments)
+    {
+        QDBusMessage call = QDBusMessage::createMethodCall(
+            m_connection->busName(), QStringLiteral("/io/github/sailfish_telepathy/Signal/358401234567"),
+            QStringLiteral("io.github.sailfish_telepathy.Signal.Devices"), method);
+        call.setArguments(arguments);
+        return m_bus->connection().call(call);
+    }
+
+    bool connectDevices(const QString &signal, QObject *receiver, const char *slot)
+    {
+        return m_bus->connection().connect(
+            m_connection->busName(), QStringLiteral("/io/github/sailfish_telepathy/Signal/358401234567"),
+            QStringLiteral("io.github.sailfish_telepathy.Signal.Devices"), signal, receiver, slot);
     }
 
     QDBusMessage callShare(const QVariantList &arguments)

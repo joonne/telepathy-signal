@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -55,6 +56,15 @@ typedef struct {
     const char *title;
     int32_t membership;
 } SignalGroup;
+
+// A device on our account; name is empty when it has none. The primary, this
+// phone, has id 1. Times are milliseconds since the epoch.
+typedef struct {
+    uint32_t id;
+    const char *name;
+    uint64_t created;
+    uint64_t last_seen;
+} SignalDevice;
 
 // Called from any thread until signal_backend_free() returns. Strings are
 // UTF-8 and valid only during the call. sender, recipient and peer are ACIs;
@@ -115,6 +125,11 @@ typedef struct {
     // with every link: before connected if there are any, and whenever a link
     // changes.
     void (*linked)(void *context, const char *const *ids, const char *const *chats, size_t count);
+    // After signal_backend_list_devices(), and after linking or unlinking:
+    // the devices on our account, this phone included.
+    void (*devices)(void *context, const SignalDevice *devices, size_t count);
+    // After signal_backend_link_device(): whether the device is now linked.
+    void (*device_linked)(void *context, bool linked);
 } SignalBackendCallbacks;
 
 // account is the registered phone number in E.164 form.
@@ -161,6 +176,14 @@ void signal_backend_list_groups(SignalBackend *backend);
 // callback then reports the groups as they are.
 void signal_backend_accept_invitation(SignalBackend *backend, const char *group);
 void signal_backend_decline_invitation(SignalBackend *backend, const char *group);
+// Once connected: report the devices through the devices callback.
+void signal_backend_list_devices(SignalBackend *backend);
+// Link the device showing this link, its QR code's text
+// ("sgnl://linkdevice?uuid=…&pub_key=…"), giving it our account; the
+// device_linked callback tells how it went, also when not connected.
+void signal_backend_link_device(SignalBackend *backend, const char *url);
+// Unlink the device with this id; the devices callback then reports the rest.
+void signal_backend_unlink_device(SignalBackend *backend, uint32_t id);
 // No callback runs after this returns.
 void signal_backend_free(SignalBackend *backend);
 

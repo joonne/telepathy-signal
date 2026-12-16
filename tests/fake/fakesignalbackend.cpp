@@ -102,6 +102,21 @@ void signal_backend_decline_invitation(SignalBackend *backend, const char *group
     backend->declined.emplace_back(group);
 }
 
+void signal_backend_list_devices(SignalBackend *backend)
+{
+    ++backend->deviceLists;
+}
+
+void signal_backend_link_device(SignalBackend *backend, const char *url)
+{
+    backend->linking.emplace_back(url);
+}
+
+void signal_backend_unlink_device(SignalBackend *backend, uint32_t id)
+{
+    backend->unlinked.push_back(id);
+}
+
 void signal_backend_free(SignalBackend *backend)
 {
     if (backend == s_current)

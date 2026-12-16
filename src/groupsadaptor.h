@@ -40,6 +40,38 @@ private:
     QVariantList m_groups;
 };
 
+// Devices as D-Bus sends them: a list of maps with id, name, created and
+// lastSeen (ms since the epoch).
+QVariantList devicesVariant(const QList<DeviceEntry> &devices);
+
+// The account page's view of the devices on the account: Signal Desktop and
+// others link to this phone, the primary, by the QR code they show.
+class DevicesAdaptor : public QDBusAbstractAdaptor
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "io.github.sailfish_telepathy.Signal.Devices")
+
+public:
+    DevicesAdaptor(QObject *object, Backend *backend);
+
+public Q_SLOTS:
+    // The devices last reported; DevicesChanged brings a fresh list.
+    QVariantList ListDevices();
+    // url is the QR code's text; DeviceLinked tells how it went.
+    void LinkDevice(const QString &url);
+    void UnlinkDevice(uint id);
+
+Q_SIGNALS:
+    void DevicesChanged(const QVariantList &devices);
+    void DeviceLinked(bool linked);
+
+private:
+    void onDevicesListed(const QList<DeviceEntry> &devices);
+
+    Backend *m_backend;
+    QVariantList m_devices;
+};
+
 // The share plugin's way to send files to one of the account's chats.
 class ShareAdaptor : public QDBusAbstractAdaptor
 {

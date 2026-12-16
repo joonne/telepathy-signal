@@ -19,8 +19,10 @@ use presage::libsignal_service::content::{
 use presage::libsignal_service::prelude::Uuid;
 use presage::libsignal_service::protocol::{Aci, DeviceId, ServiceId};
 use presage::libsignal_service::sender::AttachmentSpec;
+use url::Url;
 
 use crate::contact::Name;
+use crate::device::Device;
 use crate::group::{Ids, StoredGroup};
 use crate::outgoing::SendFailure;
 use crate::session::{Chat, Failure, Opener, Signal};
@@ -217,6 +219,18 @@ impl Signal for ScriptedSignal {
         _master_key: &[u8],
         _invitee: &str,
     ) -> Result<(), Failure> {
+        Ok(())
+    }
+
+    async fn devices(&self) -> Result<Vec<Device>, Failure> {
+        Ok(Vec::new())
+    }
+
+    async fn link_device(&mut self, _url: Url) -> Result<(), Failure> {
+        Ok(())
+    }
+
+    async fn unlink_device(&mut self, _id: u32) -> Result<(), Failure> {
         Ok(())
     }
 }

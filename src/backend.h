@@ -82,6 +82,16 @@ struct GroupEntry
     Membership membership = Membership::Member;
 };
 
+// A device on our account, as the account page lists it. The primary, this
+// phone, has id 1.
+struct DeviceEntry
+{
+    uint id = 0;
+    QString name; // empty when it has none
+    quint64 created = 0; // when it was linked, ms since the epoch
+    quint64 lastSeen = 0; // ms since the epoch
+};
+
 // The Signal side of one connection: Presage behind a C interface on the
 // device, a fake in tests.
 class Backend : public QObject
@@ -137,6 +147,13 @@ public:
     virtual void found(const QMap<QString, QString> &found) = 0;
     virtual void acceptInvitation(const QString &group) = 0;
     virtual void declineInvitation(const QString &group) = 0;
+    // Once connected: report the devices on our account through devicesListed().
+    virtual void listDevices() = 0;
+    // Link the device showing this link (its QR code's text); deviceLinked()
+    // tells how it went, also when not connected.
+    virtual void linkDevice(const QString &url) = 0;
+    // Unlink the device; devicesListed() then reports the rest.
+    virtual void unlinkDevice(uint id) = 0;
 
 Q_SIGNALS:
     void connected();
@@ -167,6 +184,8 @@ Q_SIGNALS:
     // Each linked ID (a PNI or an ACI) to the chat it is kept under, every
     // link: before connected if there are any, and whenever a link changes.
     void linked(const QMap<QString, QString> &chats);
+    void devicesListed(const QList<DeviceEntry> &devices);
+    void deviceLinked(bool linked);
 };
 
 Q_DECLARE_METATYPE(IncomingMessage)
@@ -175,6 +194,8 @@ Q_DECLARE_METATYPE(GroupEntry)
 Q_DECLARE_METATYPE(TimerChange)
 Q_DECLARE_METATYPE(Reaction)
 Q_DECLARE_METATYPE(QList<GroupEntry>)
+Q_DECLARE_METATYPE(DeviceEntry)
+Q_DECLARE_METATYPE(QList<DeviceEntry>)
 Q_DECLARE_METATYPE(Backend::Failure)
 Q_DECLARE_METATYPE(Backend::SendFailure)
 Q_DECLARE_METATYPE(Backend::Receipt)

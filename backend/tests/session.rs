@@ -17,6 +17,7 @@ use presage::libsignal_service::sender::AttachmentSpec;
 use signal_backend::attachment::OutgoingFile;
 use signal_backend::avatar::avatar_token;
 use signal_backend::contact::Name;
+use signal_backend::device::Device;
 use signal_backend::group::{GroupInfo, Ids, Membership, StoredGroup, group_id};
 use signal_backend::incoming::{Incoming, SavedFile};
 use signal_backend::outgoing::SendFailure;
@@ -139,6 +140,8 @@ enum Seen {
     Discovered(Vec<(String, String)>),
     /// Linked IDs, with the chats they are kept under.
     Linked(Vec<(String, String)>),
+    Devices(Vec<Device>),
+    DeviceLinked(bool),
 }
 
 #[derive(Clone, Default)]
@@ -230,6 +233,12 @@ impl Events for Recorder {
     fn linked(&self, chats: &[(String, String)]) {
         self.0.borrow_mut().push(Seen::Linked(chats.to_vec()));
     }
+    fn devices(&self, devices: &[Device]) {
+        self.0.borrow_mut().push(Seen::Devices(devices.to_vec()));
+    }
+    fn device_linked(&self, linked: bool) {
+        self.0.borrow_mut().push(Seen::DeviceLinked(linked));
+    }
     fn expiring(&self, chat: &str, sent_at: u64, timer: u32) {
         self.0
             .borrow_mut()
@@ -305,6 +314,12 @@ struct FakeSignal {
     profile_after: Option<std::time::Duration>,
     /// How often the Storage Service was synced.
     storage_synced: Rc<Cell<usize>>,
+    /// The devices on the account, the links followed, how linking fails,
+    /// and the devices unlinked.
+    devices: Vec<Device>,
+    linking: Rc<RefCell<Vec<String>>>,
+    link_fails: bool,
+    unlinked: Rc<RefCell<Vec<u32>>>,
 }
 
 impl Signal for FakeSignal {
@@ -505,6 +520,23 @@ impl Signal for FakeSignal {
         self.declined
             .borrow_mut()
             .push((master_key.to_vec(), invitee.into()));
+        Ok(())
+    }
+
+    async fn devices(&self) -> Result<Vec<Device>, Failure> {
+        Ok(self.devices.clone())
+    }
+
+    async fn link_device(&mut self, url: url::Url) -> Result<(), Failure> {
+        self.linking.borrow_mut().push(url.to_string());
+        if self.link_fails {
+            return Err(Failure::Unreachable);
+        }
+        Ok(())
+    }
+
+    async fn unlink_device(&mut self, id: u32) -> Result<(), Failure> {
+        self.unlinked.borrow_mut().push(id);
         Ok(())
     }
 
@@ -2487,4 +2519,117 @@ fn a_peer_known_to_the_connection_is_not_kept_again() {
     };
 
     assert_eq!(storage_syncs(signal, vec![Command::Start]), 1);
+}
+
+// Signal Desktop's QR code.
+const DEVICE_LINK: &str = "sgnl://linkdevice?uuid=YWJjZGVmZ2hpamtsbW5vcA&pub_key=BQ%2Bkey";
+
+fn our_devices() -> Vec<Device> {
+    vec![
+        Device {
+            id: 1,
+            name: String::new(),
+            created: 1_700_000_000_000,
+            last_seen: 1_700_000_100_000,
+        },
+        Device {
+            id: 2,
+            name: "Signal Desktop".into(),
+            created: 1_700_000_050_000,
+            last_seen: 1_700_000_090_000,
+        },
+    ]
+}
+
+fn link(url: &str) -> Command {
+    Command::LinkDevice { url: url.into() }
+}
+
+#[test]
+fn the_devices_are_listed() {
+    let signal = FakeSignal {
+        devices: our_devices(),
+        ..Default::default()
+    };
+
+    let seen = session(
+        FakeOpener::Opens(signal),
+        vec![Command::Start, Command::ListDevices],
+    );
+
+    assert_eq!(seen.last(), Some(&Seen::Devices(our_devices())));
+}
+
+#[test]
+fn linking_a_device_lists_the_devices_with_it() {
+    let signal = FakeSignal {
+        devices: our_devices(),
+        ..Default::default()
+    };
+
+    let seen = session(
+        FakeOpener::Opens(signal.clone()),
+        vec![Command::Start, link(DEVICE_LINK)],
+    );
+
+    assert_eq!(*signal.linking.borrow(), vec![DEVICE_LINK.to_string()]);
+    assert_eq!(
+        seen[seen.len() - 2..],
+        [Seen::DeviceLinked(true), Seen::Devices(our_devices())]
+    );
+}
+
+#[test]
+fn a_link_signal_refuses_fails() {
+    let signal = FakeSignal {
+        link_fails: true,
+        ..Default::default()
+    };
+
+    let seen = session(
+        FakeOpener::Opens(signal),
+        vec![Command::Start, link(DEVICE_LINK)],
+    );
+
+    assert_eq!(seen.last(), Some(&Seen::DeviceLinked(false)));
+}
+
+// Signal is not asked: any other code the camera reads is no device.
+#[test]
+fn a_code_that_is_no_device_link_fails() {
+    let signal = FakeSignal::default();
+
+    let seen = session(
+        FakeOpener::Opens(signal.clone()),
+        vec![Command::Start, link("https://signal.org")],
+    );
+
+    assert!(signal.linking.borrow().is_empty());
+    assert_eq!(seen.last(), Some(&Seen::DeviceLinked(false)));
+}
+
+#[test]
+fn offline_no_device_is_linked() {
+    let seen = session(
+        FakeOpener::Fails(Failure::Unreachable),
+        vec![Command::Start, link(DEVICE_LINK)],
+    );
+
+    assert_eq!(seen.last(), Some(&Seen::DeviceLinked(false)));
+}
+
+#[test]
+fn unlinking_a_device_lists_the_devices_again() {
+    let signal = FakeSignal {
+        devices: our_devices(),
+        ..Default::default()
+    };
+
+    let seen = session(
+        FakeOpener::Opens(signal.clone()),
+        vec![Command::Start, Command::UnlinkDevice { id: 2 }],
+    );
+
+    assert_eq!(*signal.unlinked.borrow(), vec![2]);
+    assert_eq!(seen.last(), Some(&Seen::Devices(our_devices())));
 }

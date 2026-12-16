@@ -26,6 +26,8 @@ presage-store-sqlite = { git = "https://github.com/joonne/presage", rev = "eac93
 futures-util = "0.3"
 sha2 = "0.11"
 tokio = { version = "1", features = ["rt", "sync", "time"] }
+# The link a device to add shows as a QR code (Presage takes it as a Url).
+url = "2"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["test-util"] }

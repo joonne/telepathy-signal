@@ -2,8 +2,9 @@ use std::ffi::{CStr, c_char, c_void};
 use std::sync::Mutex;
 
 use signal_backend::contact::Name;
+use signal_backend::device::Device;
 use signal_backend::ffi::{
-    SignalBackend, SignalBackendCallbacks, SignalFile, SignalGroup, SignalSavedFile,
+    SignalBackend, SignalBackendCallbacks, SignalDevice, SignalFile, SignalGroup, SignalSavedFile,
     signal_backend_accept_invitation, signal_backend_acknowledge,
     signal_backend_decline_invitation, signal_backend_discover, signal_backend_forget,
     signal_backend_found, signal_backend_free, signal_backend_list_groups,
@@ -46,6 +47,9 @@ enum Seen {
     Reacted(String, Option<String>, u64, String, String, u64, u32),
     Discovered(Vec<(String, String)>),
     Linked(Vec<(String, String)>),
+    /// Id, name, created, last seen.
+    Devices(Vec<(u32, String, u64, u64)>),
+    DeviceLinked(bool),
 }
 
 type Log = Mutex<Vec<Seen>>;
@@ -265,6 +269,30 @@ extern "C" fn linked(
     ));
 }
 
+extern "C" fn devices(context: *mut c_void, devices: *const SignalDevice, count: usize) {
+    let devices = unsafe { std::slice::from_raw_parts(devices, count) };
+    log(context).lock().unwrap().push(Seen::Devices(
+        devices
+            .iter()
+            .map(|device| {
+                (
+                    device.id,
+                    string(device.name),
+                    device.created,
+                    device.last_seen,
+                )
+            })
+            .collect(),
+    ));
+}
+
+extern "C" fn device_linked(context: *mut c_void, linked: bool) {
+    log(context)
+        .lock()
+        .unwrap()
+        .push(Seen::DeviceLinked(linked));
+}
+
 fn callbacks(log: &'static Log) -> SignalBackendCallbacks {
     SignalBackendCallbacks {
         context: log as *const Log as *mut c_void,
@@ -285,6 +313,8 @@ fn callbacks(log: &'static Log) -> SignalBackendCallbacks {
         avatar: Some(avatar),
         discovered: Some(discovered),
         linked: Some(linked),
+        devices: Some(devices),
+        device_linked: Some(device_linked),
     }
 }
 
@@ -534,6 +564,35 @@ fn a_backend_without_a_store_reports_not_registered_before_free_returns() {
             Seen::SendFailed("peer".into(), 9, 0),
             Seen::SendFailed("group".into(), 11, 0),
             Seen::SendFailed("peer".into(), 15, 0)
+        ]
+    );
+}
+
+#[test]
+fn device_events_reach_the_c_callbacks() {
+    let log = new_log();
+    let events = callbacks(log);
+
+    events.devices(&[Device {
+        id: 2,
+        name: "Signal Desktop".into(),
+        created: 1_700_000_050_000,
+        last_seen: 1_700_000_090_000,
+    }]);
+    events.device_linked(true);
+    events.device_linked(false);
+
+    assert_eq!(
+        *log.lock().unwrap(),
+        vec![
+            Seen::Devices(vec![(
+                2,
+                "Signal Desktop".into(),
+                1_700_000_050_000,
+                1_700_000_090_000
+            )]),
+            Seen::DeviceLinked(true),
+            Seen::DeviceLinked(false),
         ]
     );
 }

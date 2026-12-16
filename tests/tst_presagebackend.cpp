@@ -265,6 +265,48 @@ private Q_SLOTS:
         QCOMPARE(fake::current()->declined, std::vector<std::string>{group.toStdString()});
     }
 
+    // The account page's linked devices.
+    void reportsDevices()
+    {
+        PresageBackend backend(QStringLiteral("+358401234567"));
+        QSignalSpy listed(&backend, &Backend::devicesListed);
+        QSignalSpy linked(&backend, &Backend::deviceLinked);
+        const SignalBackendCallbacks callbacks = fake::current()->callbacks;
+        const SignalDevice devices[] = {
+            {1, "", 1700000000000, 1700000100000},
+            {2, "Signal Desktop", 1700000050000, 1700000090000},
+        };
+
+        callbacks.devices(callbacks.context, devices, 2);
+        callbacks.device_linked(callbacks.context, true);
+
+        QTRY_COMPARE(listed.count(), 1);
+        const auto entries = listed[0][0].value<QList<DeviceEntry>>();
+        QCOMPARE(entries.size(), 2);
+        QCOMPARE(entries[0].id, 1u);
+        QCOMPARE(entries[0].name, QString());
+        QCOMPARE(entries[1].id, 2u);
+        QCOMPARE(entries[1].name, QStringLiteral("Signal Desktop"));
+        QCOMPARE(entries[1].created, quint64(1700000050000));
+        QCOMPARE(entries[1].lastSeen, quint64(1700000090000));
+        QTRY_COMPARE(linked.count(), 1);
+        QCOMPARE(linked[0][0].toBool(), true);
+    }
+
+    void deviceCommandsGoThroughTheSignalBackend()
+    {
+        PresageBackend backend(QStringLiteral("+358401234567"));
+        const QString url = QStringLiteral("sgnl://linkdevice?uuid=a&pub_key=b");
+
+        backend.listDevices();
+        backend.linkDevice(url);
+        backend.unlinkDevice(2);
+
+        QCOMPARE(fake::current()->deviceLists, 1);
+        QCOMPARE(fake::current()->linking, std::vector<std::string>{url.toStdString()});
+        QCOMPARE(fake::current()->unlinked, std::vector<uint32_t>{2});
+    }
+
     void reportsExpiringSends()
     {
         PresageBackend backend(QStringLiteral("+358401234567"));
