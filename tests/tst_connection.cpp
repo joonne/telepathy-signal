@@ -22,6 +22,8 @@
 
 #include "backend.h"
 #include "discovery.h"
+#include "handles.h"
+#include "messageparts.h"
 #include "protocol.h"
 #include "fakehistoryservice.h"
 #include "fakemissioncontrol.h"
@@ -564,6 +566,59 @@ private Q_SLOTS:
 
         Q_EMIT m_backend->messageReceived(messageFrom(Alice, 1764250000123, QStringLiteral("hi")));
         Q_EMIT m_backend->messageReceived(messageFrom(Alice, 1764250000123, QStringLiteral("hi")));
+
+        QTRY_COMPARE(recorder.channels.size(), 1);
+        QCOMPARE(pendingMessages(recorder.channels.first()).size(), 1);
+    }
+
+    // Our message sent on Signal Desktop: in the peer's chat, from us, under
+    // the token our own messages there have, so their receipts find it.
+    void messageSentElsewhereIsOursInThePeersChat()
+    {
+        connectAndGoOnline();
+        ChannelRecorder recorder;
+        QVERIFY(recordNewChannels(&recorder));
+
+        Q_EMIT m_backend->sentElsewhere(messageFrom(Alice, 1764250000123, QStringLiteral("On my way")));
+
+        QTRY_COMPARE(recorder.channels.size(), 1);
+        QCOMPARE(recorder.channels.first().properties.value(channelKey("TargetID")).toString(), Alice);
+        const Tp::MessagePartListList pending = pendingMessages(recorder.channels.first());
+        QCOMPARE(pending.size(), 1);
+        const Tp::MessagePart header = pending.first().value(0);
+        QCOMPARE(header.value(QStringLiteral("message-sender")).variant().toUInt(), uint(Handles::Self));
+        QCOMPARE(header.value(QStringLiteral("message-sender-id")).variant(),
+                 QVariant(QStringLiteral("+358401234567")));
+        QCOMPARE(header.value(QStringLiteral("message-token")).variant(),
+                 QVariant(messageToken(Alice, 1764250000123)));
+        QCOMPARE(pending.first().value(1).value(QStringLiteral("content")).variant(),
+                 QVariant(QStringLiteral("On my way")));
+    }
+
+    void groupMessageSentElsewhereIsOursInTheRoom()
+    {
+        connectAndGoOnline();
+        ChannelRecorder recorder;
+        QVERIFY(recordNewChannels(&recorder));
+
+        Q_EMIT m_backend->sentElsewhere(groupMessageFrom(Bob, 1764250000123, QStringLiteral("See you all")));
+
+        QTRY_COMPARE(recorder.channels.size(), 1);
+        QCOMPARE(recorder.channels.first().properties.value(channelKey("TargetID")).toString(), Group);
+        const Tp::MessagePart header = pendingMessages(recorder.channels.first()).value(0).value(0);
+        QCOMPARE(header.value(QStringLiteral("message-sender")).variant().toUInt(), uint(Handles::Self));
+        QCOMPARE(header.value(QStringLiteral("message-token")).variant(),
+                 QVariant(messageToken(Group, 1764250000123)));
+    }
+
+    void messageSentElsewhereIsNotShownTwice()
+    {
+        connectAndGoOnline();
+        ChannelRecorder recorder;
+        QVERIFY(recordNewChannels(&recorder));
+
+        Q_EMIT m_backend->sentElsewhere(messageFrom(Alice, 1764250000123, QStringLiteral("On my way")));
+        Q_EMIT m_backend->sentElsewhere(messageFrom(Alice, 1764250000123, QStringLiteral("On my way")));
 
         QTRY_COMPARE(recorder.channels.size(), 1);
         QCOMPARE(pendingMessages(recorder.channels.first()).size(), 1);

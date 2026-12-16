@@ -158,6 +158,9 @@ impl<E: Events> Events for Linked<E> {
     fn message_received(&self, message: &Incoming) {
         self.events.message_received(&self.incoming(message));
     }
+    fn sent_elsewhere(&self, message: &Incoming) {
+        self.events.sent_elsewhere(&self.incoming(message));
+    }
     fn send_failed(&self, recipient: &str, sent_at: u64, failure: SendFailure) {
         self.events
             .send_failed(&self.chat(recipient), sent_at, failure);

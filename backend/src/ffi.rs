@@ -24,18 +24,7 @@ pub struct SignalBackendCallbacks {
     pub context: *mut c_void,
     pub connected: Option<extern "C" fn(*mut c_void)>,
     pub failed: Option<extern "C" fn(*mut c_void, i32)>,
-    pub message_received: Option<
-        extern "C" fn(
-            *mut c_void,
-            *const c_char,
-            *const c_char,
-            u64,
-            *const c_char,
-            u32,
-            *const SignalSavedFile,
-            usize,
-        ),
-    >,
+    pub message_received: Option<MessageCallback>,
     pub send_failed: Option<extern "C" fn(*mut c_void, *const c_char, u64, i32)>,
     pub receipt: Option<extern "C" fn(*mut c_void, *const c_char, u64, i32)>,
     pub named: Option<extern "C" fn(*mut c_void, *const c_char, *const c_char, *const c_char)>,
@@ -66,6 +55,51 @@ pub struct SignalBackendCallbacks {
         Option<extern "C" fn(*mut c_void, *const *const c_char, *const *const c_char, usize)>,
     pub devices: Option<extern "C" fn(*mut c_void, *const SignalDevice, usize)>,
     pub device_linked: Option<extern "C" fn(*mut c_void, bool)>,
+    pub sent_elsewhere: Option<MessageCallback>,
+}
+
+/// A callback given a message: context, sender, group (or null), sent at,
+/// text, disappearing timer, and the saved files.
+pub type MessageCallback = extern "C" fn(
+    *mut c_void,
+    *const c_char,
+    *const c_char,
+    u64,
+    *const c_char,
+    u32,
+    *const SignalSavedFile,
+    usize,
+);
+
+/// Hands the message to the callback, its strings alive for the call.
+fn call_with(callback: MessageCallback, context: *mut c_void, message: &Incoming) {
+    let sender = c_string(&message.sender);
+    let group = message.group.as_deref().map(c_string);
+    let text = c_string(&message.text);
+    let strings: Vec<(CString, CString)> = message
+        .files
+        .iter()
+        .map(|file| (c_string(&file.path), c_string(&file.content_type)))
+        .collect();
+    let files: Vec<SignalSavedFile> = strings
+        .iter()
+        .map(|(path, content_type)| SignalSavedFile {
+            path: path.as_ptr(),
+            content_type: content_type.as_ptr(),
+        })
+        .collect();
+    callback(
+        context,
+        sender.as_ptr(),
+        group
+            .as_ref()
+            .map_or(std::ptr::null(), |group| group.as_ptr()),
+        message.sent_at,
+        text.as_ptr(),
+        message.expire_timer,
+        files.as_ptr(),
+        files.len(),
+    );
 }
 
 /// SignalFile in signal_backend.h.
@@ -123,34 +157,14 @@ impl Events for SignalBackendCallbacks {
     }
 
     fn message_received(&self, message: &Incoming) {
-        if let Some(message_received) = self.message_received {
-            let sender = c_string(&message.sender);
-            let group = message.group.as_deref().map(c_string);
-            let text = c_string(&message.text);
-            let strings: Vec<(CString, CString)> = message
-                .files
-                .iter()
-                .map(|file| (c_string(&file.path), c_string(&file.content_type)))
-                .collect();
-            let files: Vec<SignalSavedFile> = strings
-                .iter()
-                .map(|(path, content_type)| SignalSavedFile {
-                    path: path.as_ptr(),
-                    content_type: content_type.as_ptr(),
-                })
-                .collect();
-            message_received(
-                self.context,
-                sender.as_ptr(),
-                group
-                    .as_ref()
-                    .map_or(std::ptr::null(), |group| group.as_ptr()),
-                message.sent_at,
-                text.as_ptr(),
-                message.expire_timer,
-                files.as_ptr(),
-                files.len(),
-            );
+        if let Some(callback) = self.message_received {
+            call_with(callback, self.context, message);
+        }
+    }
+
+    fn sent_elsewhere(&self, message: &Incoming) {
+        if let Some(callback) = self.sent_elsewhere {
+            call_with(callback, self.context, message);
         }
     }
 

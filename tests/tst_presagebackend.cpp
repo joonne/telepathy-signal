@@ -177,6 +177,32 @@ private Q_SLOTS:
         QCOMPARE(saved[0].contentType, QStringLiteral("image/jpeg"));
     }
 
+    // Our message sent on Signal Desktop, to a peer or a group.
+    void deliversMessagesSentElsewhere()
+    {
+        PresageBackend backend(QStringLiteral("+358401234567"));
+        QSignalSpy sent(&backend, &Backend::sentElsewhere);
+        QSignalSpy received(&backend, &Backend::messageReceived);
+        const SignalBackendCallbacks callbacks = fake::current()->callbacks;
+        const QByteArray group = QByteArray("0123456789abcdef").repeated(4);
+
+        callbacks.sent_elsewhere(callbacks.context, "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a",
+                                 nullptr, 1700000000123, "On my way", 0, nullptr, 0);
+        callbacks.sent_elsewhere(callbacks.context, "5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9",
+                                 group.constData(), 1700000000456, "See you all", 60, nullptr, 0);
+
+        QTRY_COMPARE(sent.count(), 2);
+        const IncomingMessage toPeer = sent[0][0].value<IncomingMessage>();
+        QCOMPARE(toPeer.sender, QStringLiteral("0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a"));
+        QVERIFY(toPeer.group.isEmpty());
+        QCOMPARE(toPeer.text, QStringLiteral("On my way"));
+        const IncomingMessage toGroup = sent[1][0].value<IncomingMessage>();
+        QCOMPARE(toGroup.group, QString::fromLatin1(group));
+        QCOMPARE(toGroup.sentAt, quint64(1700000000456));
+        QCOMPARE(toGroup.expireTimer, 60u);
+        QCOMPARE(received.count(), 0);
+    }
+
     void oneToOneMessagesHaveNoGroup()
     {
         PresageBackend backend(QStringLiteral("+358401234567"));

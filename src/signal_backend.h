@@ -130,6 +130,12 @@ typedef struct {
     void (*devices)(void *context, const SignalDevice *devices, size_t count);
     // After signal_backend_link_device(): whether the device is now linked.
     void (*device_linked)(void *context, bool linked);
+    // Our message sent on another of our devices, such as Signal Desktop, as
+    // message_received gives one: sender is the peer it went to (an ACI or a
+    // PNI), or our own ACI for a message to the group.
+    void (*sent_elsewhere)(void *context, const char *sender, const char *group,
+                           uint64_t sent_at, const char *text, uint32_t expire_timer,
+                           const SignalSavedFile *files, size_t count);
 } SignalBackendCallbacks;
 
 // account is the registered phone number in E.164 form.

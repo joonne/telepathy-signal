@@ -184,6 +184,9 @@ Q_SIGNALS:
     // Each linked ID (a PNI or an ACI) to the chat it is kept under, every
     // link: before connected if there are any, and whenever a link changes.
     void linked(const QMap<QString, QString> &chats);
+    // Our message sent on another of our devices, such as Signal Desktop:
+    // message.sender is the peer it went to; a group's has message.group.
+    void sentElsewhere(const IncomingMessage &message);
     void devicesListed(const QList<DeviceEntry> &devices);
     void deviceLinked(bool linked);
 };

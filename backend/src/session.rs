@@ -31,7 +31,9 @@ use crate::group::{
     GroupInfo, Ids, Membership, StoredGroup, group_id, group_outgoing, master_key, membership,
     title,
 };
-use crate::incoming::{Incoming, SavedFile, compose, incoming};
+use crate::incoming::{
+    Incoming, SavedFile, compose, incoming, message as message_of, sent_elsewhere,
+};
 use crate::linked::{LinkBook, Linked};
 use crate::lookups::{Lookup, Lookups};
 use crate::outgoing::{self, SendFailure};
@@ -95,6 +97,9 @@ pub trait Events {
     /// Each linked ID that is not its chat's, with the chat's ID: told before
     /// connecting if there are any, and whenever a link changes.
     fn linked(&self, chats: &[(String, String)]);
+    /// Our message sent on another of our devices: `message.sender` is the
+    /// peer it went to, or for a group (`message.group`) our own account.
+    fn sent_elsewhere(&self, message: &Incoming);
     /// The devices on our account, this phone included.
     fn devices(&self, devices: &[Device]);
     /// Whether the device whose link was given is now linked.
@@ -657,6 +662,7 @@ async fn receive(
     }
     // The titles announced on this connection, by group.
     let titles = Titles::default();
+    let own = ServiceId::parse_from_service_id_string(&signal.own_ids().aci);
     loop {
         while let Some(content) = messages.next().await {
             // A reply to our message at their phone number identity proves
@@ -700,6 +706,19 @@ async fn receive(
             if let Some(reaction) = reaction(&content) {
                 events.reacted(&reaction);
             }
+            if let Some(own) = &own
+                && let Some(sent) = sent_elsewhere(&content, own)
+                && let Some(ours) = message_of(&sent)
+            {
+                if ours.expire_timer > 0 {
+                    let chat = ours.group.as_ref().unwrap_or(&ours.sender);
+                    events.expiring(chat, ours.sent_at, ours.expire_timer);
+                }
+                let events = events.clone();
+                deliver(&signal, &sent, ours, home.clone(), move |message| {
+                    events.sent_elsewhere(message)
+                });
+            }
             let message = incoming(&content);
             // Messages shows a group sender's name under their line: their
             // first line waits for it; a slow profile names them later.
@@ -714,27 +733,12 @@ async fn receive(
                 ));
                 let _ = tokio::time::timeout(NAME_WAIT, naming).await;
             }
-            if let Some(message) = &message {
-                let (attached, body) = attachments(&content);
-                let quote = quoted(&content);
-                if attached.is_empty() && quote.is_none() {
-                    events.message_received(message);
-                } else {
-                    tokio::task::spawn_local(deliver_composed(
-                        signal.clone(),
-                        events.clone(),
-                        Incoming {
-                            sender: message.sender.clone(),
-                            group: message.group.clone(),
-                            sent_at: message.sent_at,
-                            text: body.unwrap_or_default().to_owned(),
-                            expire_timer: message.expire_timer,
-                            files: Vec::new(),
-                        },
-                        (attached.to_vec(), quote),
-                        home.clone(),
-                    ));
-                }
+            let shown = message.is_some();
+            if let Some(message) = message {
+                let events = events.clone();
+                deliver(&signal, &content, message, home.clone(), move |message| {
+                    events.message_received(message)
+                });
             }
             // Presage has stored the group as this message left it.
             if let Some(key) = master_key(&content)
@@ -753,7 +757,7 @@ async fn receive(
                     titles.clone(),
                     key.to_vec(),
                     group,
-                    message.is_none(),
+                    !shown,
                 ));
             }
             if let Some(change) = timer_change(&content) {
@@ -818,16 +822,42 @@ async fn picture_peer(mut signal: impl Signal, events: Rc<impl Events>, peer: Se
     }
 }
 
+/// Delivers the content's message at once, or once its attachments are saved
+/// and its quote is put above it.
+fn deliver(
+    signal: &(impl Signal + 'static),
+    content: &Content,
+    message: Incoming,
+    home: Option<PathBuf>,
+    delivered: impl FnOnce(&Incoming) + 'static,
+) {
+    let (attached, body) = attachments(content);
+    let quote = quoted(content);
+    if attached.is_empty() && quote.is_none() {
+        return delivered(&message);
+    }
+    tokio::task::spawn_local(deliver_composed(
+        signal.clone(),
+        Incoming {
+            text: body.unwrap_or_default().to_owned(),
+            ..message
+        },
+        (attached.to_vec(), quote),
+        home,
+        delivered,
+    ));
+}
+
 /// Delivers the message once its attachments are saved, each told by a line
 /// of its own, and the message it quotes, if any, is put above it. A
 /// disappearing message's attachments are not saved: the copy would outlive
 /// it.
 async fn deliver_composed(
     mut signal: impl Signal,
-    events: Rc<impl Events>,
     mut message: Incoming,
     (attachments, quote): (Vec<AttachmentPointer>, Option<Quoted>),
     home: Option<PathBuf>,
+    delivered: impl FnOnce(&Incoming),
 ) {
     let mut lines = Vec::new();
     for (index, attachment) in attachments.iter().enumerate() {
@@ -855,7 +885,7 @@ async fn deliver_composed(
         let author = quote_author(&mut signal, &quote.author).await;
         message.text = quoted_text(&author, &quote, &message.text);
     }
-    events.message_received(&message);
+    delivered(&message);
 }
 
 /// Tells of the edit once the message it quotes, if any, is put above it.

@@ -6,12 +6,13 @@ use futures_util::stream::{self, LocalBoxStream, StreamExt};
 use presage::libsignal_service::Profile;
 use presage::libsignal_service::content::{
     AttachmentPointer, Content, ContentBody, DataMessage, EditMessage, GroupContextV2, Metadata,
-    ReceiptMessage,
+    ReceiptMessage, SyncMessage,
 };
 use presage::libsignal_service::prelude::Uuid;
 use presage::libsignal_service::profile_name::ProfileName;
 use presage::libsignal_service::proto::data_message::{Delete, Quote, Reaction as ReactionProto};
 use presage::libsignal_service::proto::receipt_message::Type;
+use presage::libsignal_service::proto::sync_message::{Content as SyncContent, Sent};
 use presage::libsignal_service::protocol::{Aci, DeviceId, Pni, ServiceId};
 use presage::libsignal_service::sender::AttachmentSpec;
 use signal_backend::attachment::OutgoingFile;
@@ -142,6 +143,8 @@ enum Seen {
     Linked(Vec<(String, String)>),
     Devices(Vec<Device>),
     DeviceLinked(bool),
+    /// Our message sent on another of our devices.
+    SentElsewhere(Incoming),
 }
 
 #[derive(Clone, Default)]
@@ -232,6 +235,16 @@ impl Events for Recorder {
     }
     fn linked(&self, chats: &[(String, String)]) {
         self.0.borrow_mut().push(Seen::Linked(chats.to_vec()));
+    }
+    fn sent_elsewhere(&self, message: &Incoming) {
+        self.0.borrow_mut().push(Seen::SentElsewhere(Incoming {
+            sender: message.sender.clone(),
+            group: message.group.clone(),
+            sent_at: message.sent_at,
+            text: message.text.clone(),
+            expire_timer: message.expire_timer,
+            files: message.files.clone(),
+        }));
     }
     fn devices(&self, devices: &[Device]) {
         self.0.borrow_mut().push(Seen::Devices(devices.to_vec()));
@@ -2632,4 +2645,194 @@ fn unlinking_a_device_lists_the_devices_again() {
 
     assert_eq!(*signal.unlinked.borrow(), vec![2]);
     assert_eq!(seen.last(), Some(&Seen::Devices(our_devices())));
+}
+
+/// What Signal gives this phone when we send a message on another of our
+/// devices (Signal Desktop): a sync message from our own account with a
+/// transcript of what was sent, and to whom.
+fn sent_on_desktop(from: &str, destination: Option<&str>, sent: Sent) -> Content {
+    let mut content = from_peer(
+        sent.timestamp.unwrap_or_default(),
+        ContentBody::SynchronizeMessage(SyncMessage {
+            content: Some(SyncContent::Sent(Sent {
+                destination_service_id: destination.map(str::to_owned),
+                ..sent
+            })),
+            ..Default::default()
+        }),
+    );
+    content.metadata.sender = aci(from);
+    content.metadata.destination = aci(ME);
+    content
+}
+
+fn transcript(sent_at: u64, message: DataMessage) -> Sent {
+    Sent {
+        timestamp: Some(sent_at),
+        message: Some(DataMessage {
+            timestamp: Some(sent_at),
+            ..message
+        }),
+        ..Default::default()
+    }
+}
+
+fn ours(chat: &str, group: Option<String>, sent_at: u64, text: &str, timer: u32) -> Seen {
+    Seen::SentElsewhere(Incoming {
+        sender: chat.into(),
+        group,
+        sent_at,
+        text: text.into(),
+        expire_timer: timer,
+        files: Vec::new(),
+    })
+}
+
+fn text(body: &str) -> DataMessage {
+    DataMessage {
+        body: Some(body.into()),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn a_message_sent_on_desktop_shows_as_ours_in_its_chat() {
+    let signal = FakeSignal {
+        arriving: vec![sent_on_desktop(
+            ME,
+            Some(PEER),
+            transcript(1_700_000_200_000, text("On my way")),
+        )],
+        ..Default::default()
+    };
+
+    let seen = session(FakeOpener::Opens(signal), vec![Command::Start]);
+
+    assert!(seen.contains(&ours(PEER, None, 1_700_000_200_000, "On my way", 0)));
+    assert!(!seen.iter().any(|seen| matches!(seen, Seen::Message(_))));
+}
+
+#[test]
+fn a_message_sent_to_a_group_on_desktop_shows_in_the_group() {
+    let signal = FakeSignal {
+        arriving: vec![sent_on_desktop(
+            ME,
+            None,
+            transcript(
+                1_700_000_200_000,
+                DataMessage {
+                    group_v2: Some(GroupContextV2 {
+                        master_key: Some(GROUP_KEY.to_vec()),
+                        revision: Some(5),
+                        ..Default::default()
+                    }),
+                    ..text("See you all")
+                },
+            ),
+        )],
+        ..Default::default()
+    };
+
+    let seen = session(FakeOpener::Opens(signal), vec![Command::Start]);
+
+    assert!(seen.contains(&ours(
+        ME,
+        Some(group_id(&GROUP_KEY).unwrap()),
+        1_700_000_200_000,
+        "See you all",
+        0
+    )));
+}
+
+// A chat begun at a phone number identity keeps our messages under it.
+#[test]
+fn a_message_sent_on_desktop_to_a_number_identity_stays_in_its_chat() {
+    let signal = FakeSignal {
+        arriving: vec![sent_on_desktop(
+            ME,
+            Some(OUR_PNI),
+            transcript(1_700_000_200_000, text("Hello")),
+        )],
+        ..Default::default()
+    };
+
+    let seen = session(FakeOpener::Opens(signal), vec![Command::Start]);
+
+    assert!(seen.contains(&ours(OUR_PNI, None, 1_700_000_200_000, "Hello", 0)));
+}
+
+// Our copy of a disappearing message disappears on the phone too.
+#[test]
+fn a_disappearing_message_sent_on_desktop_expires_here_too() {
+    let signal = FakeSignal {
+        arriving: vec![sent_on_desktop(
+            ME,
+            Some(PEER),
+            transcript(
+                1_700_000_200_000,
+                DataMessage {
+                    expire_timer: Some(3600),
+                    ..text("Secret")
+                },
+            ),
+        )],
+        ..Default::default()
+    };
+
+    let seen = session(FakeOpener::Opens(signal), vec![Command::Start]);
+
+    assert!(seen.contains(&ours(PEER, None, 1_700_000_200_000, "Secret", 3600)));
+    assert!(seen.contains(&Seen::Expiring(PEER.into(), 1_700_000_200_000, 3600)));
+}
+
+// Only our own devices tell us what we sent; a group's recipient update
+// repeats a message already told.
+#[test]
+fn other_transcripts_are_not_ours_to_show() {
+    let signal = FakeSignal {
+        arriving: vec![
+            sent_on_desktop(
+                PEER,
+                Some(PEER),
+                transcript(1_700_000_200_000, text("Not mine")),
+            ),
+            sent_on_desktop(
+                ME,
+                Some(PEER),
+                Sent {
+                    is_recipient_update: Some(true),
+                    ..transcript(1_700_000_300_000, text("Again"))
+                },
+            ),
+        ],
+        ..Default::default()
+    };
+
+    let seen = session(FakeOpener::Opens(signal), vec![Command::Start]);
+
+    assert!(
+        !seen
+            .iter()
+            .any(|seen| matches!(seen, Seen::SentElsewhere(_)))
+    );
+}
+
+// Newer clients, Signal Desktop among them, name the recipient in binary only.
+#[test]
+fn a_message_sent_on_desktop_to_a_binary_recipient_shows_in_its_chat() {
+    let signal = FakeSignal {
+        arriving: vec![sent_on_desktop(
+            ME,
+            None,
+            Sent {
+                destination_service_id_binary: Some(aci(PEER).service_id_binary()),
+                ..transcript(1_700_000_200_000, text("On my way"))
+            },
+        )],
+        ..Default::default()
+    };
+
+    let seen = session(FakeOpener::Opens(signal), vec![Command::Start]);
+
+    assert!(seen.contains(&ours(PEER, None, 1_700_000_200_000, "On my way", 0)));
 }

@@ -50,6 +50,8 @@ enum Seen {
     /// Id, name, created, last seen.
     Devices(Vec<(u32, String, u64, u64)>),
     DeviceLinked(bool),
+    /// Chat, group, sent at, text, timer.
+    SentElsewhere(String, Option<String>, u64, String, u32),
 }
 
 type Log = Mutex<Vec<Seen>>;
@@ -293,6 +295,27 @@ extern "C" fn device_linked(context: *mut c_void, linked: bool) {
         .push(Seen::DeviceLinked(linked));
 }
 
+#[allow(clippy::too_many_arguments)]
+extern "C" fn sent_elsewhere(
+    context: *mut c_void,
+    chat: *const c_char,
+    group: *const c_char,
+    sent_at: u64,
+    text: *const c_char,
+    timer: u32,
+    _files: *const SignalSavedFile,
+    _count: usize,
+) {
+    let group = (!group.is_null()).then(|| string(group));
+    log(context).lock().unwrap().push(Seen::SentElsewhere(
+        string(chat),
+        group,
+        sent_at,
+        string(text),
+        timer,
+    ));
+}
+
 fn callbacks(log: &'static Log) -> SignalBackendCallbacks {
     SignalBackendCallbacks {
         context: log as *const Log as *mut c_void,
@@ -315,6 +338,7 @@ fn callbacks(log: &'static Log) -> SignalBackendCallbacks {
         linked: Some(linked),
         devices: Some(devices),
         device_linked: Some(device_linked),
+        sent_elsewhere: Some(sent_elsewhere),
     }
 }
 
@@ -594,5 +618,31 @@ fn device_events_reach_the_c_callbacks() {
             Seen::DeviceLinked(true),
             Seen::DeviceLinked(false),
         ]
+    );
+}
+
+#[test]
+fn messages_sent_elsewhere_reach_their_c_callback() {
+    let log = new_log();
+    let events = callbacks(log);
+
+    events.sent_elsewhere(&Incoming {
+        sender: "peer".into(),
+        group: Some("group".into()),
+        sent_at: 21,
+        text: "On my way".into(),
+        expire_timer: 60,
+        files: Vec::new(),
+    });
+
+    assert_eq!(
+        *log.lock().unwrap(),
+        vec![Seen::SentElsewhere(
+            "peer".into(),
+            Some("group".into()),
+            21,
+            "On my way".into(),
+            60
+        )]
     );
 }

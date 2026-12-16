@@ -35,6 +35,12 @@ struct LoadedFile
 // content. commhistoryd keeps them with the message.
 Tp::MessagePartList withFiles(Tp::MessagePartList parts, const QList<LoadedFile> &files);
 
+// Our message sent on another of our devices, in the shape commhistoryd
+// stores as ours: from the self handle, under the token our messages in the
+// chat (the peer's, or the group's) have.
+Tp::MessagePartList sentElsewhereParts(const IncomingMessage &message, uint selfHandle,
+                                       const QString &selfId, const QDateTime &receivedAt);
+
 // An edit of a Signal message, as Telepathy gives one: silent, superseding the
 // message with the original's token, which commhistoryd edits in place.
 Tp::MessagePartList editParts(const IncomingMessage &edit, uint senderHandle,

@@ -41,6 +41,7 @@ private:
     void onBackendFailed(Backend::Failure failure);
     void onDisconnectRequested();
     void onMessageReceived(const IncomingMessage &message);
+    void onSentElsewhere(const IncomingMessage &message);
     void onMessageEdited(const IncomingMessage &edit);
     void awaitReading(const IncomingMessage &message);
     void onSendFailed(const QString &recipient, quint64 sentAt, Backend::SendFailure failure);
@@ -104,6 +105,8 @@ private:
     // Signal identifies a message by its sender and timestamp. Presage does not
     // replay acknowledged messages, so remembering this connection's is enough.
     QSet<QPair<QString, quint64>> m_delivered;
+    // The tokens of our messages from other devices shown this connection.
+    QSet<QString> m_sentElsewhere;
     // Received messages the client has not stored yet, by message token.
     QHash<QString, QPair<QString, quint64>> m_unacknowledged;
     QHash<uint, PeerName> m_names;

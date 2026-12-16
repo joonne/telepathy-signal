@@ -46,17 +46,34 @@ std::optional<IncomingMessage> incomingFrom(const char *sender, const char *grou
     return message;
 }
 
+// The message with its saved files; none when its sender or group is not valid.
+std::optional<IncomingMessage> messageFrom(const char *sender, const char *group, uint64_t sentAt,
+                                           const char *text, uint32_t expireTimer,
+                                           const SignalSavedFile *files, size_t count)
+{
+    std::optional<IncomingMessage> message = incomingFrom(sender, group, sentAt, text, expireTimer);
+    if (!message)
+        return std::nullopt;
+    for (size_t i = 0; i < count; ++i)
+        message->files << SavedFile{QString::fromUtf8(files[i].path),
+                                    QString::fromUtf8(files[i].content_type)};
+    return message;
+}
+
 void onMessageReceived(void *context, const char *sender, const char *group, uint64_t sentAt,
                        const char *text, uint32_t expireTimer, const SignalSavedFile *files,
                        size_t count)
 {
-    std::optional<IncomingMessage> message = incomingFrom(sender, group, sentAt, text, expireTimer);
-    if (!message)
-        return;
-    for (size_t i = 0; i < count; ++i)
-        message->files << SavedFile{QString::fromUtf8(files[i].path),
-                                    QString::fromUtf8(files[i].content_type)};
-    Q_EMIT backendFor(context)->messageReceived(*message);
+    if (const auto message = messageFrom(sender, group, sentAt, text, expireTimer, files, count))
+        Q_EMIT backendFor(context)->messageReceived(*message);
+}
+
+void onSentElsewhere(void *context, const char *sender, const char *group, uint64_t sentAt,
+                     const char *text, uint32_t expireTimer, const SignalSavedFile *files,
+                     size_t count)
+{
+    if (const auto message = messageFrom(sender, group, sentAt, text, expireTimer, files, count))
+        Q_EMIT backendFor(context)->sentElsewhere(*message);
 }
 
 // Any code but a temporary failure is final.
@@ -277,7 +294,8 @@ SignalBackendCallbacks callbacksFor(PresageBackend *backend)
     return {backend,    onConnected,    onFailed,        onMessageReceived, onSendFailed,
             onReceipt,  onNamed,        onListed,        onTitled,          onGroups,
             onExpiring, onTimerChanged, onMessageEdited, onMessageDeleted,  onReacted,
-            onAvatar,   onDiscovered,   onLinked,        onDevices,         onDeviceLinked};
+            onAvatar,   onDiscovered,   onLinked,        onDevices,         onDeviceLinked,
+            onSentElsewhere};
 }
 
 } // namespace

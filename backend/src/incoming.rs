@@ -1,4 +1,5 @@
-use presage::libsignal_service::content::{Content, ContentBody};
+use presage::libsignal_service::content::{Content, ContentBody, SyncMessage};
+use presage::libsignal_service::proto::sync_message::{Content as SyncContent, Sent};
 use presage::libsignal_service::protocol::ServiceId;
 
 use presage::libsignal_service::content::AttachmentPointer;
@@ -30,10 +31,62 @@ pub struct SavedFile {
     pub content_type: String,
 }
 
+/// A peer's message: peers write from their account (ACI).
 pub fn incoming(content: &Content) -> Option<Incoming> {
-    let ServiceId::Aci(sender) = content.metadata.sender else {
+    let ServiceId::Aci(_) = content.metadata.sender else {
         return None;
     };
+    message(content)
+}
+
+/// Our message sent on another of our devices, such as Signal Desktop, from
+/// the transcript Signal gives this one: as a message whose sender is the
+/// chat it went to (a peer's service ID; for a group, our own account, with
+/// the group in its message). Transcripts from anyone but our own account,
+/// and a group's recipient updates, which repeat a message, are none.
+pub fn sent_elsewhere(content: &Content, own: &ServiceId) -> Option<Content> {
+    if content.metadata.sender != *own {
+        return None;
+    }
+    let ContentBody::SynchronizeMessage(SyncMessage {
+        content: Some(SyncContent::Sent(sent)),
+        ..
+    }) = &content.body
+    else {
+        return None;
+    };
+    if sent.is_recipient_update() {
+        return None;
+    }
+    let message = sent.message.clone()?;
+    let chat = match (&message.group_v2, sent.destination_service_id.as_deref()) {
+        (Some(_), _) => *own,
+        (None, _) => recipient(sent)?,
+    };
+    let mut metadata = content.metadata.clone();
+    metadata.sender = chat;
+    Some(Content {
+        metadata,
+        body: ContentBody::DataMessage(message),
+    })
+}
+
+/// Whom a transcript's message went to, given as text or, by newer clients,
+/// in binary.
+fn recipient(sent: &Sent) -> Option<ServiceId> {
+    match (
+        sent.destination_service_id.as_deref(),
+        sent.destination_service_id_binary.as_deref(),
+    ) {
+        (Some(text), _) => ServiceId::parse_from_service_id_string(text),
+        (None, Some(bytes)) => ServiceId::parse_from_service_id_binary(bytes),
+        (None, None) => None,
+    }
+}
+
+/// The message a content holds, from its sender.
+pub fn message(content: &Content) -> Option<Incoming> {
+    let sender = content.metadata.sender;
     let ContentBody::DataMessage(message) = &content.body else {
         return None;
     };

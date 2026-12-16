@@ -238,6 +238,7 @@ SignalConnection::SignalConnection(const QDBusConnection &dbusConnection, const 
     connect(m_backend.get(), &Backend::failed, this, &SignalConnection::onBackendFailed);
     connect(m_backend.get(), &Backend::messageReceived, this,
             &SignalConnection::onMessageReceived);
+    connect(m_backend.get(), &Backend::sentElsewhere, this, &SignalConnection::onSentElsewhere);
     connect(m_backend.get(), &Backend::sendFailed, this, &SignalConnection::onSendFailed);
     connect(m_backend.get(), &Backend::receiptReceived, this, &SignalConnection::onReceipt);
     connect(m_backend.get(), &Backend::peerNamed, this, &SignalConnection::onPeerNamed);
@@ -442,6 +443,23 @@ void SignalConnection::onMessageReceived(const IncomingMessage &message)
     m_unacknowledged.insert(messageToken(message.sender, message.sentAt), key);
     m_readReceipts->received(messageToken(message.sender, message.sentAt), message.sender, message.sentAt);
     awaitReading(message);
+}
+
+// Our message sent on another device shows as ours, as if sent here.
+void SignalConnection::onSentElsewhere(const IncomingMessage &message)
+{
+    const Tp::MessagePartList parts =
+        sentElsewhereParts(message, selfHandle(), selfID(), QDateTime::currentDateTimeUtc());
+    const QString token = parts[0].value(QStringLiteral("message-token")).variant().toString();
+    if (m_sentElsewhere.contains(token))
+        return;
+    TextChannel *channel = message.group.isEmpty()
+        ? channelWith(m_handles.ensure(message.sender))
+        : roomWith(m_rooms.ensure(message.group), selfHandle());
+    if (!channel)
+        return;
+    channel->receive(withFiles(parts, loaded(message.files)));
+    m_sentElsewhere.insert(token);
 }
 
 // A disappearing message's timer starts once it is read.

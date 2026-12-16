@@ -49,6 +49,16 @@ Tp::MessagePartList withFiles(Tp::MessagePartList parts, const QList<LoadedFile>
     return parts;
 }
 
+Tp::MessagePartList sentElsewhereParts(const IncomingMessage &message, uint selfHandle,
+                                       const QString &selfId, const QDateTime &receivedAt)
+{
+    Tp::MessagePartList parts = incomingParts(message, selfHandle, receivedAt);
+    const QString chat = message.group.isEmpty() ? message.sender : message.group;
+    parts[0][QStringLiteral("message-token")] = QDBusVariant(messageToken(chat, message.sentAt));
+    parts[0][QStringLiteral("message-sender-id")] = QDBusVariant(selfId);
+    return parts;
+}
+
 Tp::MessagePartList editParts(const IncomingMessage &edit, uint senderHandle,
                               const QDateTime &receivedAt, const QString &senderNickname)
 {
