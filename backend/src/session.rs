@@ -119,7 +119,8 @@ pub trait Signal: Clone {
     ) -> Result<(), SendFailure>;
     /// Tells the peer its message sent at `sent_at` was delivered.
     async fn acknowledge(&mut self, peer: ServiceId, sent_at: u64) -> Result<(), SendFailure>;
-    /// Tells the peer we read their message sent at `sent_at`.
+    /// Tells the peer we read their message sent at `sent_at`, and our other
+    /// devices that it is read.
     async fn mark_read(&mut self, peer: ServiceId, sent_at: u64) -> Result<(), SendFailure>;
     /// The peer's profile, if their profile key is known.
     async fn profile(&mut self, peer: &ServiceId) -> Option<Profile>;

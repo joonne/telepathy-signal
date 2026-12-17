@@ -32,6 +32,7 @@ use crate::contact::Name;
 use crate::device::Device;
 use crate::group::{Ids, StoredGroup};
 use crate::outgoing::{SendFailure, send_failure};
+use crate::receipt::read_sync;
 use crate::session::{Chat, Failure, Opener, Signal};
 
 /// The account's store: `<data home>/telepathy-signal/<account>/store.db3`, as
@@ -174,8 +175,13 @@ impl Signal for Manager<SqliteStore, Registered> {
         send_receipt(self, Type::Delivery, peer, sent_at).await
     }
 
+    // The peer gets a read receipt; our other devices mark the message read.
     async fn mark_read(&mut self, peer: ServiceId, sent_at: u64) -> Result<(), SendFailure> {
-        send_receipt(self, Type::Read, peer, sent_at).await
+        let receipt = send_receipt(self, Type::Read, peer, sent_at).await;
+        if let Some(sync) = read_sync(&peer, sent_at) {
+            let _ = self.send_sync_message(sync).await;
+        }
+        receipt
     }
 
     async fn profile(&mut self, peer: &ServiceId) -> Option<Profile> {

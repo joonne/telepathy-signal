@@ -1,5 +1,6 @@
-use presage::libsignal_service::content::{Content, ContentBody};
+use presage::libsignal_service::content::{Content, ContentBody, SyncMessage};
 use presage::libsignal_service::proto::receipt_message::Type;
+use presage::libsignal_service::proto::sync_message::Read;
 use presage::libsignal_service::protocol::ServiceId;
 
 /// What became of our messages; the values of SIGNAL_RECEIPT_* in signal_backend.h.
@@ -37,5 +38,22 @@ pub fn receipt(content: &Content) -> Option<Receipt> {
         peer: peer.service_id_string(),
         kind,
         sent_at: receipt.timestamp.clone(),
+    })
+}
+
+/// What tells our other devices that the user read this message from its
+/// author here; none for an author known only by phone number identity, as
+/// Signal names the author by account (ACI).
+pub fn read_sync(author: &ServiceId, sent_at: u64) -> Option<SyncMessage> {
+    let ServiceId::Aci(_) = author else {
+        return None;
+    };
+    Some(SyncMessage {
+        read: vec![Read {
+            sender_aci: Some(author.service_id_string()),
+            timestamp: Some(sent_at),
+            ..Default::default()
+        }],
+        ..Default::default()
     })
 }

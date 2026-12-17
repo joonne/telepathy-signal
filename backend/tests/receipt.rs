@@ -1,9 +1,11 @@
 use chrono::{TimeZone, Utc};
+use presage::libsignal_service::content::SyncMessage;
 use presage::libsignal_service::content::{Content, ContentBody, Metadata, ReceiptMessage};
 use presage::libsignal_service::prelude::Uuid;
 use presage::libsignal_service::proto::receipt_message::Type;
+use presage::libsignal_service::proto::sync_message::Read;
 use presage::libsignal_service::protocol::{Aci, DeviceId, ServiceId};
-use signal_backend::receipt::{Kind, Receipt, receipt};
+use signal_backend::receipt::{Kind, Receipt, read_sync, receipt};
 
 const PEER: &str = "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a";
 const ME: &str = "5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9";
@@ -66,4 +68,31 @@ fn viewed_receipts_are_left_out() {
     let content = receipt_from(aci(PEER), Some(Type::Viewed), &[1_700_000_000_123]);
 
     assert_eq!(receipt(&content), None);
+}
+
+// Our other devices, Signal Desktop among them, mark the message read too.
+#[test]
+fn reading_a_message_tells_our_other_devices() {
+    let sync = read_sync(&aci(PEER), 1_700_000_000_123).unwrap();
+
+    assert_eq!(
+        sync,
+        SyncMessage {
+            read: vec![Read {
+                sender_aci: Some(PEER.into()),
+                timestamp: Some(1_700_000_000_123),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }
+    );
+}
+
+// A read sync names the author by account; a phone number identity is none.
+#[test]
+fn a_message_from_a_number_identity_tells_no_other_device() {
+    let pni = ServiceId::parse_from_service_id_string("PNI:1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d")
+        .unwrap();
+
+    assert_eq!(read_sync(&pni, 1_700_000_000_123), None);
 }
