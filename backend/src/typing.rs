@@ -1,8 +1,10 @@
 //! Typing: a peer tells when they start and stop writing to a chat.
 
-use presage::libsignal_service::content::{Content, ContentBody};
+use presage::libsignal_service::content::{Content, ContentBody, TypingMessage};
 use presage::libsignal_service::proto::typing_message::Action;
 use presage::libsignal_service::protocol::ServiceId;
+
+use crate::group::group_identifier;
 
 /// A peer started or stopped typing.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,4 +36,21 @@ pub fn typing(content: &Content) -> Option<Typing> {
 /// knows it in hex.
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// Our typing, started or stopped at `at`, to a peer or, given its master
+/// key, in a group.
+pub fn typing_message(started: bool, at: u64, master_key: Option<&[u8]>) -> TypingMessage {
+    TypingMessage {
+        timestamp: Some(at),
+        action: Some(
+            if started {
+                Action::Started
+            } else {
+                Action::Stopped
+            }
+            .into(),
+        ),
+        group_id: master_key.and_then(group_identifier),
+    }
 }

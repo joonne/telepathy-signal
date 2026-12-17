@@ -37,6 +37,7 @@ struct SignalBackend
     int deviceLists = 0;
     std::vector<std::string> linking;
     std::vector<uint32_t> unlinked;
+    std::vector<std::pair<std::string, bool>> typed;
 };
 
 namespace fake {

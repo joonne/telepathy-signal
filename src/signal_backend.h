@@ -201,6 +201,9 @@ void signal_backend_list_devices(SignalBackend *backend);
 void signal_backend_link_device(SignalBackend *backend, const char *url);
 // Unlink the device with this id; the devices callback then reports the rest.
 void signal_backend_unlink_device(SignalBackend *backend, uint32_t id);
+// The user started or stopped typing in the chat: a peer's ACI or a group's
+// public identifier. Sent only to devices online now; not told if it fails.
+void signal_backend_send_typing(SignalBackend *backend, const char *chat, bool started);
 // No callback runs after this returns.
 void signal_backend_free(SignalBackend *backend);
 

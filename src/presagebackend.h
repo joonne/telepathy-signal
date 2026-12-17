@@ -29,6 +29,7 @@ public:
     void listDevices() override;
     void linkDevice(const QString &url) override;
     void unlinkDevice(uint id) override;
+    void sendTyping(const QString &chat, bool started) override;
 
 private:
     SignalBackend *m_backend;

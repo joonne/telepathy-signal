@@ -154,6 +154,9 @@ public:
     virtual void linkDevice(const QString &url) = 0;
     // Unlink the device; devicesListed() then reports the rest.
     virtual void unlinkDevice(uint id) = 0;
+    // The user started or stopped typing in the chat: a peer's ACI or a
+    // group's public identifier.
+    virtual void sendTyping(const QString &chat, bool started) = 0;
 
 Q_SIGNALS:
     void connected();

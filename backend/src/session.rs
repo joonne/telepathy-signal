@@ -128,6 +128,9 @@ pub trait Signal: Clone {
     ) -> Result<(), SendFailure>;
     /// Tells the peer its message sent at `sent_at` was delivered.
     async fn acknowledge(&mut self, peer: ServiceId, sent_at: u64) -> Result<(), SendFailure>;
+    /// Tells the chat we started or stopped typing; for devices online now
+    /// only, and nothing is told if it fails.
+    async fn send_typing(&mut self, to: Chat, started: bool);
     /// Tells the peer we read their message sent at `sent_at`, and our other
     /// devices that it is read.
     async fn mark_read(&mut self, peer: ServiceId, sent_at: u64) -> Result<(), SendFailure>;
@@ -210,6 +213,12 @@ pub enum Command {
     Acknowledge {
         sender: String,
         sent_at: u64,
+    },
+    /// The user started or stopped typing in the chat: a peer's ACI, or a
+    /// group's public identifier.
+    Typing {
+        chat: String,
+        started: bool,
     },
     /// The user read the peer's message sent at `sent_at`.
     MarkRead {
@@ -484,6 +493,16 @@ pub async fn run(
                     let mut signal = connection.signal.clone();
                     tokio::task::spawn_local(async move {
                         let _ = signal.acknowledge(peer, sent_at).await;
+                    });
+                }
+            }
+            Command::Typing { chat, started } => {
+                if let Some(connection) = &connection
+                    && let Some(to) = typing_chat(&connection.groups.borrow(), &chat)
+                {
+                    let mut signal = connection.signal.clone();
+                    tokio::task::spawn_local(async move {
+                        signal.send_typing(to, started).await;
                     });
                 }
             }
@@ -1136,4 +1155,13 @@ async fn send(
         signal.send(peer, message, sent_at).await.map(|()| timer)
     };
     report(&*events, &recipient, sent_at, sent.await);
+}
+
+/// The chat typing goes to: a stored group by its public identifier, or a
+/// peer by ACI; none for anything else.
+fn typing_chat(groups: &HashMap<String, Vec<u8>>, chat: &str) -> Option<Chat> {
+    match groups.get(chat) {
+        Some(key) => Some(Chat::Group(key.clone())),
+        None => Uuid::parse_str(chat).ok().map(Chat::Peer),
+    }
 }

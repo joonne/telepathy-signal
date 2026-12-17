@@ -572,6 +572,24 @@ pub unsafe extern "C" fn signal_backend_mark_read(
     });
 }
 
+/// The user started or stopped typing in the chat: a peer's ACI or a
+/// group's public identifier.
+///
+/// # Safety
+/// `backend` comes from signal_backend_new() and is not freed; `chat` is a
+/// NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn signal_backend_send_typing(
+    backend: *mut SignalBackend,
+    chat: *const c_char,
+    started: bool,
+) {
+    unsafe { &*backend }.command(Command::Typing {
+        chat: rust_string(chat),
+        started,
+    });
+}
+
 /// Sets our profile name from the account's display name; a display name
 /// that is the account's number is ignored.
 ///

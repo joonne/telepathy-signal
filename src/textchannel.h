@@ -4,6 +4,7 @@
 
 #include <functional>
 
+#include "owntyping.h"
 #include "typists.h"
 
 // A Signal chat as a Telepathy Text channel: 1:1 with a contact, or a group
@@ -16,13 +17,15 @@ public:
     using Sender = std::function<QString(const QString &text)>;
     // Told the token of each received message the client has stored.
     using Acknowledged = std::function<void(const QString &token)>;
+    // Told when we start or stop typing here.
+    using Typed = std::function<void(bool started)>;
 
     // Registers on the connection's bus; BaseChannel::create() would always
     // use the session bus.
     TextChannel(Tp::BaseConnection *connection, Tp::HandleType targetType, uint targetHandle,
                 const QString &targetID,
                 uint initiatorHandle, const QString &initiatorID, Sender sender,
-                Acknowledged acknowledged);
+                Acknowledged acknowledged, Typed typed);
 
     void receive(const Tp::MessagePartList &parts);
     // The contact started or stopped typing here: their chat state.
@@ -43,12 +46,14 @@ public:
 private:
     QString sendMessage(const Tp::MessagePartList &parts, uint flags, Tp::DBusError *error);
     void onAcknowledged(QString token);
+    void setChatState(uint state, Tp::DBusError *error);
 
     Tp::BaseChannelTextTypePtr m_text;
     Tp::BaseChannelRoomConfigInterfacePtr m_roomConfig;
     Tp::BaseChannelMessagesInterfacePtr m_messages;
     Tp::BaseChannelChatStateInterfacePtr m_chatState;
     Typists *m_typists;
+    OwnTyping m_ownTyping;
     Sender m_sender;
     Acknowledged m_acknowledged;
 };

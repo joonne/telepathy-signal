@@ -117,6 +117,11 @@ void signal_backend_unlink_device(SignalBackend *backend, uint32_t id)
     backend->unlinked.push_back(id);
 }
 
+void signal_backend_send_typing(SignalBackend *backend, const char *chat, bool started)
+{
+    backend->typed.emplace_back(chat, started);
+}
+
 void signal_backend_free(SignalBackend *backend)
 {
     if (backend == s_current)

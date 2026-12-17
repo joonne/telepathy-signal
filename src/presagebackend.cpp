@@ -473,6 +473,11 @@ void PresageBackend::unlinkDevice(uint id)
     signal_backend_unlink_device(m_backend, id);
 }
 
+void PresageBackend::sendTyping(const QString &chat, bool started)
+{
+    signal_backend_send_typing(m_backend, chat.toUtf8().constData(), started);
+}
+
 void PresageBackend::send(const OutgoingMessage &message)
 {
     if (!message.group.isEmpty()) {

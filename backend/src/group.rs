@@ -4,13 +4,22 @@ use presage::libsignal_service::prelude::{GroupMasterKey, GroupSecretParams};
 /// The group's public identifier, in hex. Telepathy and commhistory know a
 /// group by it; the master key, which admits to the group, stays in Presage.
 pub fn group_id(master_key: &[u8]) -> Option<String> {
-    let master_key = GroupMasterKey::new(master_key.try_into().ok()?);
-    let identifier = GroupSecretParams::derive_from_master_key(master_key).get_group_identifier();
     Some(
-        identifier
+        group_identifier(master_key)?
             .iter()
             .map(|byte| format!("{byte:02x}"))
             .collect(),
+    )
+}
+
+/// The group's public identifier, in bytes, as Signal's typing messages
+/// name a group.
+pub fn group_identifier(master_key: &[u8]) -> Option<Vec<u8>> {
+    let master_key = GroupMasterKey::new(master_key.try_into().ok()?);
+    Some(
+        GroupSecretParams::derive_from_master_key(master_key)
+            .get_group_identifier()
+            .to_vec(),
     )
 }
 

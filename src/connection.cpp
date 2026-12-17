@@ -518,7 +518,8 @@ Tp::BaseChannelPtr SignalConnection::channelFor(const QVariantMap &request, Tp::
     return Tp::BaseChannelPtr(new TextChannel(
         this, Tp::HandleTypeContact, target, targetID, initiator, idFor(initiator),
         [this, targetID](const QString &text) { return send(targetID, text); },
-        [this](const QString &token) { onAcknowledged(token); }));
+        [this](const QString &token) { onAcknowledged(token); },
+        [this, targetID](bool started) { m_backend->sendTyping(targetID, started); }));
 }
 
 Tp::BaseChannelPtr SignalConnection::roomFor(const QVariantMap &request, Tp::DBusError *error)
@@ -538,7 +539,8 @@ Tp::BaseChannelPtr SignalConnection::roomFor(const QVariantMap &request, Tp::DBu
     auto channel = new TextChannel(
         this, Tp::HandleTypeRoom, room, group, initiator, idFor(initiator),
         [this, group](const QString &text) { return sendToGroup(group, text); },
-        [this](const QString &token) { onAcknowledged(token); });
+        [this](const QString &token) { onAcknowledged(token); },
+        [this, group](bool started) { m_backend->sendTyping(group, started); });
     channel->setTitle(m_titles.value(group));
     return Tp::BaseChannelPtr(channel);
 }

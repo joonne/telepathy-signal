@@ -72,12 +72,14 @@ public:
     void listDevices() override { ++deviceLists; }
     void linkDevice(const QString &url) override { linking << url; }
     void unlinkDevice(uint id) override { unlinked << id; }
+    void sendTyping(const QString &chat, bool started) override { typed << qMakePair(chat, started); }
 
     int starts = 0;
     int stops = 0;
     QList<OutgoingMessage> sent;
     QList<QPair<QString, quint64>> acknowledged;
     QList<QPair<QString, quint64>> markedRead;
+    QList<QPair<QString, bool>> typed;
     QStringList profileNames;
     int groupLists = 0;
     QList<QStringList> discovering;
@@ -613,6 +615,30 @@ private Q_SLOTS:
         QTRY_COMPARE(states.states,
                      (QList<QPair<uint, uint>>{{handleOf(Alice), uint(Tp::ChannelChatStateComposing)},
                                                {handleOf(Alice), uint(Tp::ChannelChatStateActive)}}));
+    }
+
+    // A client composing in a chat tells the peer we are typing, and stops.
+    void ourTypingGoesToThePeer()
+    {
+        connectAndGoOnline();
+        const QDBusObjectPath chat =
+            ensureTextChannel(Alice).arguments().value(1).value<QDBusObjectPath>();
+
+        QCOMPARE(setChatState(chat, Tp::ChannelChatStateComposing).errorName(), QString());
+        QCOMPARE(setChatState(chat, Tp::ChannelChatStateActive).errorName(), QString());
+
+        QCOMPARE(m_backend->typed,
+                 (QList<QPair<QString, bool>>{{Alice, true}, {Alice, false}}));
+    }
+
+    void ourTypingInARoomGoesToTheGroup()
+    {
+        connectAndGoOnline();
+        const QDBusObjectPath room = ensureRoom(Group).arguments().value(1).value<QDBusObjectPath>();
+
+        setChatState(room, Tp::ChannelChatStateComposing);
+
+        QCOMPARE(m_backend->typed, (QList<QPair<QString, bool>>{{Group, true}}));
     }
 
     // Typing is no message: it opens no conversation.
@@ -2131,6 +2157,15 @@ private:
                                            TP_QT_IFACE_CHANNEL_INTERFACE_MESSAGES,
                                            QStringLiteral("MessageReceived"), recorder,
                                            SLOT(messageReceived(QDBusMessage)));
+    }
+
+    QDBusMessage setChatState(const QDBusObjectPath &channel, Tp::ChannelChatState state)
+    {
+        QDBusMessage set = QDBusMessage::createMethodCall(
+            m_connection->busName(), channel.path(), TP_QT_IFACE_CHANNEL_INTERFACE_CHAT_STATE,
+            QStringLiteral("SetChatState"));
+        set << uint(state);
+        return m_bus->connection().call(set);
     }
 
     QDBusMessage sendText(const QDBusObjectPath &channel, const QString &text)

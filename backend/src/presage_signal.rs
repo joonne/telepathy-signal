@@ -34,6 +34,7 @@ use crate::group::{Ids, StoredGroup};
 use crate::outgoing::{SendFailure, send_failure};
 use crate::receipt::read_sync;
 use crate::session::{Chat, Failure, Opener, Signal};
+use crate::typing::typing_message;
 
 /// The account's store: `<data home>/telepathy-signal/<account>/store.db3`, as
 /// signal-register's `paths::store_root` and `prepare_store` lay it out.
@@ -173,6 +174,26 @@ impl Signal for Manager<SqliteStore, Registered> {
 
     async fn acknowledge(&mut self, peer: ServiceId, sent_at: u64) -> Result<(), SendFailure> {
         send_receipt(self, Type::Delivery, peer, sent_at).await
+    }
+
+    async fn send_typing(&mut self, to: Chat, started: bool) {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |since| since.as_millis() as u64);
+        let _ = match to {
+            Chat::Peer(peer) => self
+                .send_message(
+                    ServiceId::Aci(peer.into()),
+                    typing_message(started, now, None),
+                    now,
+                )
+                .await
+                .map(drop),
+            Chat::Group(key) => self
+                .send_message_to_group(&key, typing_message(started, now, Some(&key)), now)
+                .await
+                .map(drop),
+        };
     }
 
     // The peer gets a read receipt; our other devices mark the message read.

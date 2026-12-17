@@ -377,10 +377,14 @@ private Q_SLOTS:
         backend.listDevices();
         backend.linkDevice(url);
         backend.unlinkDevice(2);
+        backend.sendTyping(QStringLiteral("0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a"), true);
 
         QCOMPARE(fake::current()->deviceLists, 1);
         QCOMPARE(fake::current()->linking, std::vector<std::string>{url.toStdString()});
         QCOMPARE(fake::current()->unlinked, std::vector<uint32_t>{2});
+        QCOMPARE(fake::current()->typed,
+                 (std::vector<std::pair<std::string, bool>>{
+                     {"0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a", true}}));
     }
 
     void reportsExpiringSends()

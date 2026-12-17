@@ -301,6 +301,8 @@ struct FakeSignal {
     sent: Rc<RefCell<Vec<(ServiceId, DataMessage, u64)>>>,
     acknowledged: Rc<RefCell<Vec<(ServiceId, u64)>>>,
     read: Rc<RefCell<Vec<(ServiceId, u64)>>>,
+    /// Our typing sent: to whom, and whether started.
+    typed: Rc<RefCell<Vec<(Chat, bool)>>>,
     /// Every peer's profile.
     profile: Option<Rc<Profile>>,
     /// The peers' profile picture.
@@ -410,6 +412,10 @@ impl Signal for FakeSignal {
     async fn mark_read(&mut self, peer: ServiceId, sent_at: u64) -> Result<(), SendFailure> {
         self.read.borrow_mut().push((peer, sent_at));
         Ok(())
+    }
+
+    async fn send_typing(&mut self, to: Chat, started: bool) {
+        self.typed.borrow_mut().push((to, started));
     }
 
     async fn acknowledge(&mut self, peer: ServiceId, sent_at: u64) -> Result<(), SendFailure> {
@@ -3046,4 +3052,73 @@ fn a_peer_typing_reaches_telepathy_signal() {
         group: None,
         started: true,
     })));
+}
+
+#[test]
+fn our_typing_goes_to_the_peer() {
+    let signal = FakeSignal::default();
+
+    session(
+        FakeOpener::Opens(signal.clone()),
+        vec![
+            Command::Start,
+            Command::Typing {
+                chat: PEER.into(),
+                started: true,
+            },
+        ],
+    );
+
+    assert_eq!(
+        *signal.typed.borrow(),
+        vec![(Chat::Peer(Uuid::parse_str(PEER).unwrap()), true)]
+    );
+}
+
+#[test]
+fn our_typing_goes_to_a_stored_group() {
+    let signal = FakeSignal {
+        group: Some(book_club()),
+        group_keys: vec![GROUP_KEY.to_vec()],
+        ..Default::default()
+    };
+
+    session(
+        FakeOpener::Opens(signal.clone()),
+        vec![
+            Command::Start,
+            Command::Typing {
+                chat: group_id(&GROUP_KEY).unwrap(),
+                started: false,
+            },
+        ],
+    );
+
+    assert_eq!(
+        *signal.typed.borrow(),
+        vec![(Chat::Group(GROUP_KEY.to_vec()), false)]
+    );
+}
+
+// Typing is no message to keep: offline, or to a chat not known, it is dropped.
+#[test]
+fn our_typing_to_an_unknown_chat_goes_nowhere() {
+    let signal = FakeSignal::default();
+
+    session(
+        FakeOpener::Opens(signal.clone()),
+        vec![
+            Command::Typing {
+                chat: PEER.into(),
+                started: true,
+            },
+            Command::Start,
+            Command::Typing {
+                chat: group_id(&GROUP_KEY).unwrap(),
+                started: true,
+            },
+        ],
+    );
+
+    assert!(signal.typed.borrow().is_empty());
 }

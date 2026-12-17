@@ -8,11 +8,13 @@
 TextChannel::TextChannel(Tp::BaseConnection *connection, Tp::HandleType targetType,
                          uint targetHandle, const QString &targetID, uint initiatorHandle,
                          const QString &initiatorID, Sender sender,
-                         Acknowledged acknowledged)
+                         Acknowledged acknowledged, Typed typed)
     : Tp::BaseChannel(connection->dbusConnection(), connection, TP_QT_IFACE_CHANNEL_TYPE_TEXT,
                       targetType, targetHandle)
     , m_sender(std::move(sender))
     , m_acknowledged(std::move(acknowledged))
+    , m_ownTyping(std::move(typed),
+                  [] { return QDateTime::currentMSecsSinceEpoch(); })
 {
     setTargetID(targetID);
     setInitiatorHandle(initiatorHandle);
@@ -26,6 +28,7 @@ TextChannel::TextChannel(Tp::BaseConnection *connection, Tp::HandleType targetTy
     m_messages->setSendMessageCallback(Tp::memFun(this, &TextChannel::sendMessage));
     plugInterface(m_messages);
     m_chatState = Tp::BaseChannelChatStateInterface::create();
+    m_chatState->setSetChatStateCallback(Tp::memFun(this, &TextChannel::setChatState));
     plugInterface(m_chatState);
     // Signal clients repeat "started" every few seconds; after 15 s without
     // one the typing is over, as Signal's own apps take it.
@@ -47,6 +50,13 @@ TextChannel::TextChannel(Tp::BaseConnection *connection, Tp::HandleType targetTy
 void TextChannel::announceSent(const Tp::MessagePartList &parts, const QString &token)
 {
     m_messages->messageSent(parts, 0, token);
+}
+
+// Our own state, as any member's, is told to the channel's clients.
+void TextChannel::setChatState(uint state, Tp::DBusError *)
+{
+    m_ownTyping.set(state);
+    m_chatState->chatStateChanged(connection()->selfHandle(), state);
 }
 
 void TextChannel::typing(uint contact, bool started)
