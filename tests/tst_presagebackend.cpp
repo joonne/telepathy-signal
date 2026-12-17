@@ -203,6 +203,21 @@ private Q_SLOTS:
         QCOMPARE(received.count(), 0);
     }
 
+    void reportsMessagesReadElsewhere()
+    {
+        PresageBackend backend(QStringLiteral("+358401234567"));
+        QSignalSpy read(&backend, &Backend::readElsewhere);
+        const SignalBackendCallbacks callbacks = fake::current()->callbacks;
+
+        callbacks.read_elsewhere(callbacks.context, "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a",
+                                 1700000000123);
+        callbacks.read_elsewhere(callbacks.context, "not an id", 1700000000456);
+
+        QTRY_COMPARE(read.count(), 1);
+        QCOMPARE(read[0][0].toString(), QStringLiteral("0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a"));
+        QCOMPARE(read[0][1].toULongLong(), quint64(1700000000123));
+    }
+
     void oneToOneMessagesHaveNoGroup()
     {
         PresageBackend backend(QStringLiteral("+358401234567"));

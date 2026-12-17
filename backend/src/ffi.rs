@@ -56,6 +56,7 @@ pub struct SignalBackendCallbacks {
     pub devices: Option<extern "C" fn(*mut c_void, *const SignalDevice, usize)>,
     pub device_linked: Option<extern "C" fn(*mut c_void, bool)>,
     pub sent_elsewhere: Option<MessageCallback>,
+    pub read_elsewhere: Option<extern "C" fn(*mut c_void, *const c_char, u64)>,
 }
 
 /// A callback given a message: context, sender, group (or null), sent at,
@@ -159,6 +160,13 @@ impl Events for SignalBackendCallbacks {
     fn message_received(&self, message: &Incoming) {
         if let Some(callback) = self.message_received {
             call_with(callback, self.context, message);
+        }
+    }
+
+    fn read_elsewhere(&self, author: &str, sent_at: u64) {
+        if let Some(read_elsewhere) = self.read_elsewhere {
+            let author = c_string(author);
+            read_elsewhere(self.context, author.as_ptr(), sent_at);
         }
     }
 

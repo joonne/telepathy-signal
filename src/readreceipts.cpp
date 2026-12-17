@@ -23,6 +23,11 @@ void ReadReceipts::relink(const QString &id, const QString &chat)
     m_unread = unread;
 }
 
+void ReadReceipts::readElsewhere(const QString &token)
+{
+    m_unread.remove(token);
+}
+
 void ReadReceipts::check()
 {
     for (auto it = m_unread.begin(); it != m_unread.end();) {

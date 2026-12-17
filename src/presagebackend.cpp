@@ -289,13 +289,19 @@ void onDeviceLinked(void *context, bool linked)
     Q_EMIT backendFor(context)->deviceLinked(linked);
 }
 
+void onReadElsewhere(void *context, const char *author, uint64_t sentAt)
+{
+    if (const std::optional<QString> id = parsePeer(QString::fromUtf8(author)))
+        Q_EMIT backendFor(context)->readElsewhere(*id, sentAt);
+}
+
 SignalBackendCallbacks callbacksFor(PresageBackend *backend)
 {
     return {backend,    onConnected,    onFailed,        onMessageReceived, onSendFailed,
             onReceipt,  onNamed,        onListed,        onTitled,          onGroups,
             onExpiring, onTimerChanged, onMessageEdited, onMessageDeleted,  onReacted,
             onAvatar,   onDiscovered,   onLinked,        onDevices,         onDeviceLinked,
-            onSentElsewhere};
+            onSentElsewhere, onReadElsewhere};
 }
 
 } // namespace

@@ -46,6 +46,23 @@ QVariantList devicesVariant(const QList<DeviceEntry> &devices);
 
 // The account page's view of the devices on the account: Signal Desktop and
 // others link to this phone, the primary, by the QR code they show.
+// What was read on another device, for the history to mark read: the
+// interface commhistoryd hears from any connection manager.
+class ReadAdaptor : public QDBusAbstractAdaptor
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "io.github.sailfish_telepathy.Read")
+
+public:
+    explicit ReadAdaptor(QObject *object);
+
+    void announce(const QString &token) { Q_EMIT ReadElsewhere(token); }
+
+Q_SIGNALS:
+    // The user read the chat up to the message with this token.
+    void ReadElsewhere(const QString &token);
+};
+
 class DevicesAdaptor : public QDBusAbstractAdaptor
 {
     Q_OBJECT

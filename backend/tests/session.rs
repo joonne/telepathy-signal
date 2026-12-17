@@ -12,7 +12,7 @@ use presage::libsignal_service::prelude::Uuid;
 use presage::libsignal_service::profile_name::ProfileName;
 use presage::libsignal_service::proto::data_message::{Delete, Quote, Reaction as ReactionProto};
 use presage::libsignal_service::proto::receipt_message::Type;
-use presage::libsignal_service::proto::sync_message::{Content as SyncContent, Sent};
+use presage::libsignal_service::proto::sync_message::{Content as SyncContent, Read, Sent};
 use presage::libsignal_service::protocol::{Aci, DeviceId, Pni, ServiceId};
 use presage::libsignal_service::sender::AttachmentSpec;
 use signal_backend::attachment::OutgoingFile;
@@ -145,6 +145,8 @@ enum Seen {
     DeviceLinked(bool),
     /// Our message sent on another of our devices.
     SentElsewhere(Incoming),
+    /// A message read on another of our devices: its author and sent at.
+    ReadElsewhere(String, u64),
 }
 
 #[derive(Clone, Default)]
@@ -245,6 +247,11 @@ impl Events for Recorder {
             expire_timer: message.expire_timer,
             files: message.files.clone(),
         }));
+    }
+    fn read_elsewhere(&self, author: &str, sent_at: u64) {
+        self.0
+            .borrow_mut()
+            .push(Seen::ReadElsewhere(author.into(), sent_at));
     }
     fn devices(&self, devices: &[Device]) {
         self.0.borrow_mut().push(Seen::Devices(devices.to_vec()));
@@ -2835,4 +2842,70 @@ fn a_message_sent_on_desktop_to_a_binary_recipient_shows_in_its_chat() {
     let seen = session(FakeOpener::Opens(signal), vec![Command::Start]);
 
     assert!(seen.contains(&ours(PEER, None, 1_700_000_200_000, "On my way", 0)));
+}
+
+/// What Signal gives this phone when we read messages on another of our
+/// devices: a sync message from our own account naming each message read.
+fn read_on_desktop(from: &str, read: Vec<Read>) -> Content {
+    let mut content = from_peer(
+        1_700_000_900_000,
+        ContentBody::SynchronizeMessage(SyncMessage {
+            read,
+            ..Default::default()
+        }),
+    );
+    content.metadata.sender = aci(from);
+    content.metadata.destination = aci(ME);
+    content
+}
+
+#[test]
+fn messages_read_on_desktop_are_read_here() {
+    let signal = FakeSignal {
+        arriving: vec![read_on_desktop(
+            ME,
+            vec![
+                Read {
+                    sender_aci: Some(PEER.into()),
+                    timestamp: Some(1_700_000_100_000),
+                    ..Default::default()
+                },
+                // Newer clients name the author in binary only.
+                Read {
+                    sender_aci_binary: Some(aci(PEER).service_id_binary()),
+                    timestamp: Some(1_700_000_200_000),
+                    ..Default::default()
+                },
+            ],
+        )],
+        ..Default::default()
+    };
+
+    let seen = session(FakeOpener::Opens(signal), vec![Command::Start]);
+
+    assert!(seen.contains(&Seen::ReadElsewhere(PEER.into(), 1_700_000_100_000)));
+    assert!(seen.contains(&Seen::ReadElsewhere(PEER.into(), 1_700_000_200_000)));
+}
+
+#[test]
+fn only_our_own_devices_tell_what_was_read() {
+    let signal = FakeSignal {
+        arriving: vec![read_on_desktop(
+            PEER,
+            vec![Read {
+                sender_aci: Some(PEER.into()),
+                timestamp: Some(1_700_000_100_000),
+                ..Default::default()
+            }],
+        )],
+        ..Default::default()
+    };
+
+    let seen = session(FakeOpener::Opens(signal), vec![Command::Start]);
+
+    assert!(
+        !seen
+            .iter()
+            .any(|seen| matches!(seen, Seen::ReadElsewhere(..)))
+    );
 }

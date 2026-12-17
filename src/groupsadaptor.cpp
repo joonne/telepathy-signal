@@ -63,6 +63,11 @@ QVariantList devicesVariant(const QList<DeviceEntry> &devices)
     return list;
 }
 
+ReadAdaptor::ReadAdaptor(QObject *object)
+    : QDBusAbstractAdaptor(object)
+{
+}
+
 DevicesAdaptor::DevicesAdaptor(QObject *object, Backend *backend)
     : QDBusAbstractAdaptor(object)
     , m_backend(backend)

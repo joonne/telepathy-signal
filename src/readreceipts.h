@@ -20,6 +20,8 @@ public:
     void received(const QString &token, const QString &sender, quint64 sentAt);
     // A link gives the messages made under the linked ID the chat's tokens.
     void relink(const QString &id, const QString &chat);
+    // The user read the message on another device, which tells the sender.
+    void readElsewhere(const QString &token);
     // Sends a read receipt for each waiting message the history has as read.
     void check();
 

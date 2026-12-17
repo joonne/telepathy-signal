@@ -210,6 +210,17 @@ public Q_SLOTS:
 };
 
 // Records the Devices interface's D-Bus signals.
+class ReadRecorder : public QObject
+{
+    Q_OBJECT
+
+public:
+    QStringList tokens;
+
+public Q_SLOTS:
+    void onReadElsewhere(const QString &token) { tokens << token; }
+};
+
 class DevicesRecorder : public QObject
 {
     Q_OBJECT
@@ -569,6 +580,22 @@ private Q_SLOTS:
 
         QTRY_COMPARE(recorder.channels.size(), 1);
         QCOMPARE(pendingMessages(recorder.channels.first()).size(), 1);
+    }
+
+    // Messages read on Signal Desktop: commhistoryd marks the chat read up to
+    // the message with the token, as for telepathy-haze.
+    void messageReadElsewhereIsAnnouncedByItsToken()
+    {
+        connectAndGoOnline();
+        ReadRecorder recorder;
+        QVERIFY(m_bus->connection().connect(
+            m_connection->busName(), QStringLiteral("/io/github/sailfish_telepathy/Signal/358401234567"),
+            QStringLiteral("io.github.sailfish_telepathy.Read"), QStringLiteral("ReadElsewhere"),
+            &recorder, SLOT(onReadElsewhere(QString))));
+
+        Q_EMIT m_backend->readElsewhere(Alice, 1764250000123);
+
+        QTRY_COMPARE(recorder.tokens, QStringList{messageToken(Alice, 1764250000123)});
     }
 
     // Our message sent on Signal Desktop: in the peer's chat, from us, under

@@ -52,6 +52,7 @@ enum Seen {
     DeviceLinked(bool),
     /// Chat, group, sent at, text, timer.
     SentElsewhere(String, Option<String>, u64, String, u32),
+    ReadElsewhere(String, u64),
 }
 
 type Log = Mutex<Vec<Seen>>;
@@ -316,6 +317,13 @@ extern "C" fn sent_elsewhere(
     ));
 }
 
+extern "C" fn read_elsewhere(context: *mut c_void, author: *const c_char, sent_at: u64) {
+    log(context)
+        .lock()
+        .unwrap()
+        .push(Seen::ReadElsewhere(string(author), sent_at));
+}
+
 fn callbacks(log: &'static Log) -> SignalBackendCallbacks {
     SignalBackendCallbacks {
         context: log as *const Log as *mut c_void,
@@ -339,6 +347,7 @@ fn callbacks(log: &'static Log) -> SignalBackendCallbacks {
         devices: Some(devices),
         device_linked: Some(device_linked),
         sent_elsewhere: Some(sent_elsewhere),
+        read_elsewhere: Some(read_elsewhere),
     }
 }
 
@@ -644,5 +653,18 @@ fn messages_sent_elsewhere_reach_their_c_callback() {
             "On my way".into(),
             60
         )]
+    );
+}
+
+#[test]
+fn messages_read_elsewhere_reach_their_c_callback() {
+    let log = new_log();
+    let events = callbacks(log);
+
+    events.read_elsewhere("peer", 21);
+
+    assert_eq!(
+        *log.lock().unwrap(),
+        vec![Seen::ReadElsewhere("peer".into(), 21)]
     );
 }

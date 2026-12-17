@@ -166,6 +166,13 @@ SignalConnection::SignalConnection(const QDBusConnection &dbusConnection, const 
     m_groups = new QObject(this);
     new GroupsAdaptor(m_groups, m_backend.get());
     new DevicesAdaptor(m_groups, m_backend.get());
+    auto *read = new ReadAdaptor(m_groups);
+    connect(m_backend.get(), &Backend::readElsewhere, this,
+            [this, read](const QString &author, quint64 sentAt) {
+                const QString token = messageToken(author, sentAt);
+                m_readReceipts->readElsewhere(token);
+                read->announce(token);
+            });
     new ShareAdaptor(m_groups, [this](const QString &chat, const QVariantMap &configuration,
                                       const QString &caption) {
         return shareFiles(chat, configuration, caption);

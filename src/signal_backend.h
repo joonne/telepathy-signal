@@ -136,6 +136,9 @@ typedef struct {
     void (*sent_elsewhere)(void *context, const char *sender, const char *group,
                            uint64_t sent_at, const char *text, uint32_t expire_timer,
                            const SignalSavedFile *files, size_t count);
+    // The user read the author's (an ACI or a PNI) message sent at sent_at on
+    // another of our devices.
+    void (*read_elsewhere)(void *context, const char *author, uint64_t sent_at);
 } SignalBackendCallbacks;
 
 // account is the registered phone number in E.164 form.

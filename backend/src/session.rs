@@ -39,7 +39,7 @@ use crate::lookups::{Lookup, Lookups};
 use crate::outgoing::{self, SendFailure};
 use crate::quote::{Quoted, author_name, quoted, quoted_text};
 use crate::reaction::{Reaction, reaction};
-use crate::receipt::{Kind, receipt};
+use crate::receipt::{Kind, read_elsewhere, receipt};
 use crate::revision::{Edit, Revision, revision};
 use crate::storage::keep_storage;
 use crate::timer::{TimerChange, timer_change};
@@ -100,6 +100,9 @@ pub trait Events {
     /// Our message sent on another of our devices: `message.sender` is the
     /// peer it went to, or for a group (`message.group`) our own account.
     fn sent_elsewhere(&self, message: &Incoming);
+    /// The user read the author's message sent at `sent_at` on another of
+    /// our devices.
+    fn read_elsewhere(&self, author: &str, sent_at: u64);
     /// The devices on our account, this phone included.
     fn devices(&self, devices: &[Device]);
     /// Whether the device whose link was given is now linked.
@@ -719,6 +722,11 @@ async fn receive(
                 deliver(&signal, &sent, ours, home.clone(), move |message| {
                     events.sent_elsewhere(message)
                 });
+            }
+            if let Some(own) = &own {
+                for (author, sent_at) in read_elsewhere(&content, own) {
+                    events.read_elsewhere(&author, sent_at);
+                }
             }
             let message = incoming(&content);
             // Messages shows a group sender's name under their line: their

@@ -187,6 +187,8 @@ Q_SIGNALS:
     // Our message sent on another of our devices, such as Signal Desktop:
     // message.sender is the peer it went to; a group's has message.group.
     void sentElsewhere(const IncomingMessage &message);
+    // The user read the author's message sent at sentAt on another device.
+    void readElsewhere(const QString &author, quint64 sentAt);
     void devicesListed(const QList<DeviceEntry> &devices);
     void deviceLinked(bool linked);
 };

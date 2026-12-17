@@ -158,6 +158,9 @@ impl<E: Events> Events for Linked<E> {
     fn message_received(&self, message: &Incoming) {
         self.events.message_received(&self.incoming(message));
     }
+    fn read_elsewhere(&self, author: &str, sent_at: u64) {
+        self.events.read_elsewhere(&self.chat(author), sent_at);
+    }
     fn sent_elsewhere(&self, message: &Incoming) {
         self.events.sent_elsewhere(&self.incoming(message));
     }

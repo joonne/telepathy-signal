@@ -57,6 +57,21 @@ private Q_SLOTS:
         QCOMPARE(m_sent, (QList<QPair<QString, quint64>>{qMakePair(Alice, quint64(1))}));
     }
 
+    // The device the user read it on tells the sender; the phone does not
+    // tell them again once the history has it read.
+    void aMessageReadOnAnotherDeviceGetsNoReceiptFromHere()
+    {
+        ReadReceipts receipts = make();
+        receipts.received(token(1), Alice, 1);
+        receipts.received(token(2), Alice, 2);
+
+        receipts.readElsewhere(token(1));
+        m_read << token(1) << token(2);
+        receipts.check();
+
+        QCOMPARE(m_sent, (QList<QPair<QString, quint64>>{qMakePair(Alice, quint64(2))}));
+    }
+
 private:
     ReadReceipts make()
     {

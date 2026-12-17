@@ -3,6 +3,8 @@ use presage::libsignal_service::proto::receipt_message::Type;
 use presage::libsignal_service::proto::sync_message::Read;
 use presage::libsignal_service::protocol::ServiceId;
 
+use crate::quote::aci_of;
+
 /// What became of our messages; the values of SIGNAL_RECEIPT_* in signal_backend.h.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(i32)]
@@ -56,4 +58,28 @@ pub fn read_sync(author: &ServiceId, sent_at: u64) -> Option<SyncMessage> {
         }],
         ..Default::default()
     })
+}
+
+/// The messages the user read on another of our devices, as each one's
+/// author (ACI) and Signal timestamp, from a read sync; none from anyone but
+/// our own account.
+pub fn read_elsewhere(content: &Content, own: &ServiceId) -> Vec<(String, u64)> {
+    if content.metadata.sender != *own {
+        return Vec::new();
+    }
+    let ContentBody::SynchronizeMessage(sync) = &content.body else {
+        return Vec::new();
+    };
+    sync.read
+        .iter()
+        .filter_map(|read| {
+            Some((
+                aci_of(
+                    read.sender_aci.as_deref(),
+                    read.sender_aci_binary.as_deref(),
+                )?,
+                read.timestamp?,
+            ))
+        })
+        .collect()
 }
