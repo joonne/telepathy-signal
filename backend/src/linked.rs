@@ -132,6 +132,14 @@ impl<E: Events> Linked<E> {
         self.book.chat(id)
     }
 
+    fn reaction(&self, reaction: &Reaction) -> Reaction {
+        Reaction {
+            sender: self.chat(&reaction.sender),
+            target_author: self.chat(&reaction.target_author),
+            ..reaction.clone()
+        }
+    }
+
     fn incoming(&self, message: &Incoming) -> Incoming {
         Incoming {
             sender: self.chat(&message.sender),
@@ -200,11 +208,10 @@ impl<E: Events> Events for Linked<E> {
         self.events.deleted(&self.chat(sender), sent_at);
     }
     fn reacted(&self, reaction: &Reaction) {
-        self.events.reacted(&Reaction {
-            sender: self.chat(&reaction.sender),
-            target_author: self.chat(&reaction.target_author),
-            ..reaction.clone()
-        });
+        self.events.reacted(&self.reaction(reaction));
+    }
+    fn reacted_elsewhere(&self, reaction: &Reaction) {
+        self.events.reacted_elsewhere(&self.reaction(reaction));
     }
     fn discovered(&self, found: &[(String, String)]) {
         let found: Vec<(String, String)> = found

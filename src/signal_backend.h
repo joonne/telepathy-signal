@@ -139,6 +139,11 @@ typedef struct {
     // The user read the author's (an ACI or a PNI) message sent at sent_at on
     // another of our devices.
     void (*read_elsewhere)(void *context, const char *author, uint64_t sent_at);
+    // Our reaction made on another of our devices, as reacted gives one:
+    // sender is the peer's chat it was made in, or our own ACI in a group.
+    void (*reacted_elsewhere)(void *context, const char *sender, const char *group,
+                              uint64_t sent_at, const char *emoji, const char *target_author,
+                              uint64_t target_sent_at, uint32_t expire_timer);
 } SignalBackendCallbacks;
 
 // account is the registered phone number in E.164 form.

@@ -203,6 +203,25 @@ private Q_SLOTS:
         QCOMPARE(received.count(), 0);
     }
 
+    void reportsReactionsMadeElsewhere()
+    {
+        PresageBackend backend(QStringLiteral("+358401234567"));
+        QSignalSpy reacted(&backend, &Backend::reactedElsewhere);
+        QSignalSpy peers(&backend, &Backend::reacted);
+        const SignalBackendCallbacks callbacks = fake::current()->callbacks;
+
+        callbacks.reacted_elsewhere(callbacks.context, "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a",
+                                    nullptr, 1700000000124, "👍",
+                                    "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a", 1700000000123, 0);
+
+        QTRY_COMPARE(reacted.count(), 1);
+        const Reaction reaction = reacted[0][0].value<Reaction>();
+        QCOMPARE(reaction.sender, QStringLiteral("0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a"));
+        QCOMPARE(reaction.emoji, QStringLiteral("👍"));
+        QCOMPARE(reaction.targetSentAt, quint64(1700000000123));
+        QCOMPARE(peers.count(), 0);
+    }
+
     void reportsMessagesReadElsewhere()
     {
         PresageBackend backend(QStringLiteral("+358401234567"));

@@ -25,12 +25,20 @@ pub struct Reaction {
     pub expire_timer: u32,
 }
 
-/// The reaction the content brings; None for anything else. A removed
-/// reaction has no emoji.
+/// The reaction the content brings from a peer, who reacts from their
+/// account (ACI); None for anything else. A removed reaction has no emoji.
 pub fn reaction(content: &Content) -> Option<Reaction> {
-    let ServiceId::Aci(sender) = content.metadata.sender else {
+    let ServiceId::Aci(_) = content.metadata.sender else {
         return None;
     };
+    reaction_of(content)
+}
+
+/// The reaction the content brings, its sender as the content's: for our
+/// reaction from another device, the chat it was made in (see
+/// `incoming::sent_elsewhere`).
+pub fn reaction_of(content: &Content) -> Option<Reaction> {
+    let sender = content.metadata.sender;
     let ContentBody::DataMessage(message) = &content.body else {
         return None;
     };

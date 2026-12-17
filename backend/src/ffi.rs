@@ -36,18 +36,7 @@ pub struct SignalBackendCallbacks {
     pub message_edited:
         Option<extern "C" fn(*mut c_void, *const c_char, *const c_char, u64, *const c_char, u32)>,
     pub message_deleted: Option<extern "C" fn(*mut c_void, *const c_char, u64)>,
-    pub reacted: Option<
-        extern "C" fn(
-            *mut c_void,
-            *const c_char,
-            *const c_char,
-            u64,
-            *const c_char,
-            *const c_char,
-            u64,
-            u32,
-        ),
-    >,
+    pub reacted: Option<ReactionCallback>,
     pub avatar: Option<extern "C" fn(*mut c_void, *const c_char, *const c_char, *const u8, usize)>,
     pub discovered:
         Option<extern "C" fn(*mut c_void, *const *const c_char, *const *const c_char, usize)>,
@@ -57,6 +46,40 @@ pub struct SignalBackendCallbacks {
     pub device_linked: Option<extern "C" fn(*mut c_void, bool)>,
     pub sent_elsewhere: Option<MessageCallback>,
     pub read_elsewhere: Option<extern "C" fn(*mut c_void, *const c_char, u64)>,
+    pub reacted_elsewhere: Option<ReactionCallback>,
+}
+
+/// A callback given a reaction: context, sender, group (or null), sent at,
+/// emoji, the reacted message's author and sent at, disappearing timer.
+pub type ReactionCallback = extern "C" fn(
+    *mut c_void,
+    *const c_char,
+    *const c_char,
+    u64,
+    *const c_char,
+    *const c_char,
+    u64,
+    u32,
+);
+
+/// Hands the reaction to the callback, its strings alive for the call.
+fn react_with(callback: ReactionCallback, context: *mut c_void, reaction: &Reaction) {
+    let sender = c_string(&reaction.sender);
+    let group = reaction.group.as_deref().map(c_string);
+    let emoji = c_string(&reaction.emoji);
+    let target_author = c_string(&reaction.target_author);
+    callback(
+        context,
+        sender.as_ptr(),
+        group
+            .as_ref()
+            .map_or(std::ptr::null(), |group| group.as_ptr()),
+        reaction.sent_at,
+        emoji.as_ptr(),
+        target_author.as_ptr(),
+        reaction.target_sent_at,
+        reaction.expire_timer,
+    );
 }
 
 /// A callback given a message: context, sender, group (or null), sent at,
@@ -315,23 +338,14 @@ impl Events for SignalBackendCallbacks {
     }
 
     fn reacted(&self, reaction: &Reaction) {
-        if let Some(reacted) = self.reacted {
-            let sender = c_string(&reaction.sender);
-            let group = reaction.group.as_deref().map(c_string);
-            let emoji = c_string(&reaction.emoji);
-            let target_author = c_string(&reaction.target_author);
-            reacted(
-                self.context,
-                sender.as_ptr(),
-                group
-                    .as_ref()
-                    .map_or(std::ptr::null(), |group| group.as_ptr()),
-                reaction.sent_at,
-                emoji.as_ptr(),
-                target_author.as_ptr(),
-                reaction.target_sent_at,
-                reaction.expire_timer,
-            );
+        if let Some(callback) = self.reacted {
+            react_with(callback, self.context, reaction);
+        }
+    }
+
+    fn reacted_elsewhere(&self, reaction: &Reaction) {
+        if let Some(callback) = self.reacted_elsewhere {
+            react_with(callback, self.context, reaction);
         }
     }
 

@@ -237,16 +237,17 @@ void onMessageDeleted(void *context, const char *sender, uint64_t sentAt)
     Q_EMIT backendFor(context)->messageDeleted(*id, sentAt);
 }
 
-void onReacted(void *context, const char *sender, const char *group, uint64_t sentAt,
-               const char *emoji, const char *targetAuthor, uint64_t targetSentAt,
-               uint32_t expireTimer)
+// A reaction from the backend; none when an ID in it is not valid.
+std::optional<Reaction> reactionFrom(const char *sender, const char *group, uint64_t sentAt,
+                                     const char *emoji, const char *targetAuthor,
+                                     uint64_t targetSentAt, uint32_t expireTimer)
 {
     const std::optional<QString> id = parsePeer(QString::fromUtf8(sender));
     const std::optional<QString> author = parsePeer(QString::fromUtf8(targetAuthor));
     const std::optional<QString> groupId =
         group ? parseGroupId(QString::fromUtf8(group)) : std::optional<QString>(QString());
     if (!id || !author || !groupId)
-        return;
+        return std::nullopt;
     Reaction reaction;
     reaction.sender = *id;
     reaction.group = *groupId;
@@ -255,7 +256,25 @@ void onReacted(void *context, const char *sender, const char *group, uint64_t se
     reaction.targetAuthor = *author;
     reaction.targetSentAt = targetSentAt;
     reaction.expireTimer = expireTimer;
-    Q_EMIT backendFor(context)->reacted(reaction);
+    return reaction;
+}
+
+void onReacted(void *context, const char *sender, const char *group, uint64_t sentAt,
+               const char *emoji, const char *targetAuthor, uint64_t targetSentAt,
+               uint32_t expireTimer)
+{
+    if (const auto reaction =
+            reactionFrom(sender, group, sentAt, emoji, targetAuthor, targetSentAt, expireTimer))
+        Q_EMIT backendFor(context)->reacted(*reaction);
+}
+
+void onReactedElsewhere(void *context, const char *sender, const char *group, uint64_t sentAt,
+                        const char *emoji, const char *targetAuthor, uint64_t targetSentAt,
+                        uint32_t expireTimer)
+{
+    if (const auto reaction =
+            reactionFrom(sender, group, sentAt, emoji, targetAuthor, targetSentAt, expireTimer))
+        Q_EMIT backendFor(context)->reactedElsewhere(*reaction);
 }
 
 void onAvatar(void *context, const char *peer, const char *token, const uint8_t *data,
@@ -301,7 +320,7 @@ SignalBackendCallbacks callbacksFor(PresageBackend *backend)
             onReceipt,  onNamed,        onListed,        onTitled,          onGroups,
             onExpiring, onTimerChanged, onMessageEdited, onMessageDeleted,  onReacted,
             onAvatar,   onDiscovered,   onLinked,        onDevices,         onDeviceLinked,
-            onSentElsewhere, onReadElsewhere};
+            onSentElsewhere, onReadElsewhere, onReactedElsewhere};
 }
 
 } // namespace

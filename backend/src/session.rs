@@ -38,7 +38,7 @@ use crate::linked::{LinkBook, Linked};
 use crate::lookups::{Lookup, Lookups};
 use crate::outgoing::{self, SendFailure};
 use crate::quote::{Quoted, author_name, quoted, quoted_text};
-use crate::reaction::{Reaction, reaction};
+use crate::reaction::{Reaction, reaction, reaction_of};
 use crate::receipt::{Kind, read_elsewhere, receipt};
 use crate::revision::{Edit, Revision, revision};
 use crate::storage::keep_storage;
@@ -100,6 +100,9 @@ pub trait Events {
     /// Our message sent on another of our devices: `message.sender` is the
     /// peer it went to, or for a group (`message.group`) our own account.
     fn sent_elsewhere(&self, message: &Incoming);
+    /// Our reaction made on another of our devices: `reaction.sender` is the
+    /// peer's chat it was made in, or for a group our own account.
+    fn reacted_elsewhere(&self, reaction: &Reaction);
     /// The user read the author's message sent at `sent_at` on another of
     /// our devices.
     fn read_elsewhere(&self, author: &str, sent_at: u64);
@@ -712,16 +715,20 @@ async fn receive(
             }
             if let Some(own) = &own
                 && let Some(sent) = sent_elsewhere(&content, own)
-                && let Some(ours) = message_of(&sent)
             {
-                if ours.expire_timer > 0 {
-                    let chat = ours.group.as_ref().unwrap_or(&ours.sender);
-                    events.expiring(chat, ours.sent_at, ours.expire_timer);
+                if let Some(reaction) = reaction_of(&sent) {
+                    events.reacted_elsewhere(&reaction);
                 }
-                let events = events.clone();
-                deliver(&signal, &sent, ours, home.clone(), move |message| {
-                    events.sent_elsewhere(message)
-                });
+                if let Some(ours) = message_of(&sent) {
+                    if ours.expire_timer > 0 {
+                        let chat = ours.group.as_ref().unwrap_or(&ours.sender);
+                        events.expiring(chat, ours.sent_at, ours.expire_timer);
+                    }
+                    let events = events.clone();
+                    deliver(&signal, &sent, ours, home.clone(), move |message| {
+                        events.sent_elsewhere(message)
+                    });
+                }
             }
             if let Some(own) = &own {
                 for (author, sent_at) in read_elsewhere(&content, own) {

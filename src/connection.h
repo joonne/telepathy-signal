@@ -56,6 +56,9 @@ private:
                                                    Tp::DBusError *error);
     void onTimerChanged(const TimerChange &change);
     void onReacted(const Reaction &reaction);
+    void onReactedElsewhere(const Reaction &reaction);
+    Tp::MessagePartList reactionParts(const Reaction &reaction, const QString &token, uint sender,
+                                      const QString &senderId) const;
     void onPeerNamed(const QString &peer, const PeerName &name);
     void onAvatarReceived(const QString &peer, const QString &token, const QByteArray &picture);
     void reportInRoom(const QString &group, quint64 sentAt, uint reporter,

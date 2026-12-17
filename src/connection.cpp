@@ -246,6 +246,8 @@ SignalConnection::SignalConnection(const QDBusConnection &dbusConnection, const 
     connect(m_backend.get(), &Backend::messageReceived, this,
             &SignalConnection::onMessageReceived);
     connect(m_backend.get(), &Backend::sentElsewhere, this, &SignalConnection::onSentElsewhere);
+    connect(m_backend.get(), &Backend::reactedElsewhere, this,
+            &SignalConnection::onReactedElsewhere);
     connect(m_backend.get(), &Backend::sendFailed, this, &SignalConnection::onSendFailed);
     connect(m_backend.get(), &Backend::receiptReceived, this, &SignalConnection::onReceipt);
     connect(m_backend.get(), &Backend::peerNamed, this, &SignalConnection::onPeerNamed);
@@ -834,6 +836,32 @@ void SignalConnection::onReacted(const Reaction &reaction)
         : roomWith(m_rooms.ensure(reaction.group), sender);
     if (!channel)
         return;
+    channel->receive(reactionParts(reaction, messageToken(reaction.sender, reaction.sentAt),
+                                   sender, reaction.sender));
+    m_delivered.insert(key);
+}
+
+// Our reaction made on another device, from us under our token in the chat;
+// commhistoryd keeps it as ours and adds no line.
+void SignalConnection::onReactedElsewhere(const Reaction &reaction)
+{
+    const QString token = messageToken(
+        reaction.group.isEmpty() ? reaction.sender : reaction.group, reaction.sentAt);
+    if (m_sentElsewhere.contains(token))
+        return;
+    TextChannel *channel = reaction.group.isEmpty()
+        ? channelWith(m_handles.ensure(reaction.sender))
+        : roomWith(m_rooms.ensure(reaction.group), selfHandle());
+    if (!channel)
+        return;
+    channel->receive(reactionParts(reaction, token, selfHandle(), selfID()));
+    m_sentElsewhere.insert(token);
+}
+
+// A reaction's line, on the message as the history keeps it.
+Tp::MessagePartList SignalConnection::reactionParts(const Reaction &reaction, const QString &token,
+                                                    uint sender, const QString &senderId) const
+{
     const QStringList targets = reactionTargets(reaction);
     QString target = targets.value(0);
     QString quoted;
@@ -845,12 +873,10 @@ void SignalConnection::onReacted(const Reaction &reaction)
             break;
         }
     }
-    channel->receive(withReaction(noticeParts(messageToken(reaction.sender, reaction.sentAt),
-                                              sender, reaction.sender, reaction.sentAt,
-                                              reactionText(reaction.emoji, quoted),
-                                              QDateTime::currentDateTimeUtc()),
-                                  target, reaction.emoji));
-    m_delivered.insert(key);
+    return withReaction(noticeParts(token, sender, senderId, reaction.sentAt,
+                                    reactionText(reaction.emoji, quoted),
+                                    QDateTime::currentDateTimeUtc()),
+                        target, reaction.emoji);
 }
 
 void SignalConnection::onAvatarReceived(const QString &peer, const QString &token,

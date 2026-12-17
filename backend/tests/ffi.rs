@@ -53,6 +53,8 @@ enum Seen {
     /// Chat, group, sent at, text, timer.
     SentElsewhere(String, Option<String>, u64, String, u32),
     ReadElsewhere(String, u64),
+    /// Sender, group, emoji, target author, target sent at.
+    ReactedElsewhere(String, Option<String>, String, String, u64),
 }
 
 type Log = Mutex<Vec<Seen>>;
@@ -324,6 +326,27 @@ extern "C" fn read_elsewhere(context: *mut c_void, author: *const c_char, sent_a
         .push(Seen::ReadElsewhere(string(author), sent_at));
 }
 
+#[allow(clippy::too_many_arguments)]
+extern "C" fn reacted_elsewhere(
+    context: *mut c_void,
+    sender: *const c_char,
+    group: *const c_char,
+    _sent_at: u64,
+    emoji: *const c_char,
+    target_author: *const c_char,
+    target_sent_at: u64,
+    _timer: u32,
+) {
+    let group = (!group.is_null()).then(|| string(group));
+    log(context).lock().unwrap().push(Seen::ReactedElsewhere(
+        string(sender),
+        group,
+        string(emoji),
+        string(target_author),
+        target_sent_at,
+    ));
+}
+
 fn callbacks(log: &'static Log) -> SignalBackendCallbacks {
     SignalBackendCallbacks {
         context: log as *const Log as *mut c_void,
@@ -348,6 +371,7 @@ fn callbacks(log: &'static Log) -> SignalBackendCallbacks {
         device_linked: Some(device_linked),
         sent_elsewhere: Some(sent_elsewhere),
         read_elsewhere: Some(read_elsewhere),
+        reacted_elsewhere: Some(reacted_elsewhere),
     }
 }
 
@@ -666,5 +690,32 @@ fn messages_read_elsewhere_reach_their_c_callback() {
     assert_eq!(
         *log.lock().unwrap(),
         vec![Seen::ReadElsewhere("peer".into(), 21)]
+    );
+}
+
+#[test]
+fn reactions_made_elsewhere_reach_their_c_callback() {
+    let log = new_log();
+    let events = callbacks(log);
+
+    events.reacted_elsewhere(&Reaction {
+        sender: "peer".into(),
+        group: None,
+        sent_at: 30,
+        emoji: "👍".into(),
+        target_author: "peer".into(),
+        target_sent_at: 21,
+        expire_timer: 0,
+    });
+
+    assert_eq!(
+        *log.lock().unwrap(),
+        vec![Seen::ReactedElsewhere(
+            "peer".into(),
+            None,
+            "👍".into(),
+            "peer".into(),
+            21
+        )]
     );
 }

@@ -147,6 +147,8 @@ enum Seen {
     SentElsewhere(Incoming),
     /// A message read on another of our devices: its author and sent at.
     ReadElsewhere(String, u64),
+    /// Our reaction made on another of our devices.
+    ReactedElsewhere(Reaction),
 }
 
 #[derive(Clone, Default)]
@@ -247,6 +249,11 @@ impl Events for Recorder {
             expire_timer: message.expire_timer,
             files: message.files.clone(),
         }));
+    }
+    fn reacted_elsewhere(&self, reaction: &Reaction) {
+        self.0
+            .borrow_mut()
+            .push(Seen::ReactedElsewhere(reaction.clone()));
     }
     fn read_elsewhere(&self, author: &str, sent_at: u64) {
         self.0
@@ -2908,4 +2915,107 @@ fn only_our_own_devices_tell_what_was_read() {
             .iter()
             .any(|seen| matches!(seen, Seen::ReadElsewhere(..)))
     );
+}
+
+fn reacting(emoji: &str, author: &str, target_sent_at: u64, remove: bool) -> DataMessage {
+    DataMessage {
+        reaction: Some(ReactionProto {
+            emoji: Some(emoji.into()),
+            remove: Some(remove),
+            target_author_aci: Some(author.into()),
+            target_sent_timestamp: Some(target_sent_at),
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+}
+
+// Our reaction made on Signal Desktop, in the peer's chat: its sender is the
+// chat, as for a message sent there.
+#[test]
+fn a_reaction_made_on_desktop_is_ours_in_its_chat() {
+    let signal = FakeSignal {
+        arriving: vec![sent_on_desktop(
+            ME,
+            Some(PEER),
+            transcript(
+                1_700_000_300_000,
+                reacting("👍", PEER, 1_700_000_100_000, false),
+            ),
+        )],
+        ..Default::default()
+    };
+
+    let seen = session(FakeOpener::Opens(signal), vec![Command::Start]);
+
+    assert!(seen.contains(&Seen::ReactedElsewhere(Reaction {
+        sender: PEER.into(),
+        group: None,
+        sent_at: 1_700_000_300_000,
+        emoji: "👍".into(),
+        target_author: PEER.into(),
+        target_sent_at: 1_700_000_100_000,
+        expire_timer: 0,
+    })));
+    assert!(
+        !seen
+            .iter()
+            .any(|seen| matches!(seen, Seen::Reacted(_) | Seen::SentElsewhere(_)))
+    );
+}
+
+#[test]
+fn a_reaction_made_on_desktop_in_a_group_is_ours_in_the_group() {
+    let signal = FakeSignal {
+        arriving: vec![sent_on_desktop(
+            ME,
+            None,
+            transcript(
+                1_700_000_300_000,
+                DataMessage {
+                    group_v2: Some(GroupContextV2 {
+                        master_key: Some(GROUP_KEY.to_vec()),
+                        revision: Some(5),
+                        ..Default::default()
+                    }),
+                    ..reacting("❤️", ME, 1_700_000_100_000, false)
+                },
+            ),
+        )],
+        ..Default::default()
+    };
+
+    let seen = session(FakeOpener::Opens(signal), vec![Command::Start]);
+
+    assert!(seen.contains(&Seen::ReactedElsewhere(Reaction {
+        sender: ME.into(),
+        group: Some(group_id(&GROUP_KEY).unwrap()),
+        sent_at: 1_700_000_300_000,
+        emoji: "❤️".into(),
+        target_author: ME.into(),
+        target_sent_at: 1_700_000_100_000,
+        expire_timer: 0,
+    })));
+}
+
+#[test]
+fn a_reaction_taken_away_on_desktop_has_no_emoji() {
+    let signal = FakeSignal {
+        arriving: vec![sent_on_desktop(
+            ME,
+            Some(PEER),
+            transcript(
+                1_700_000_300_000,
+                reacting("👍", PEER, 1_700_000_100_000, true),
+            ),
+        )],
+        ..Default::default()
+    };
+
+    let seen = session(FakeOpener::Opens(signal), vec![Command::Start]);
+
+    assert!(seen.iter().any(|seen| matches!(
+        seen,
+        Seen::ReactedElsewhere(reaction) if reaction.emoji.is_empty()
+    )));
 }

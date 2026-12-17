@@ -1726,6 +1726,61 @@ private Q_SLOTS:
         QCOMPARE(header.value(QStringLiteral("x-reaction")).variant(), QVariant(QStringLiteral("👍")));
     }
 
+    // Our reaction made on Signal Desktop: from us, in the chat it was made
+    // in, on the message it names; commhistoryd keeps it as ours.
+    void aReactionMadeElsewhereIsOursInTheChat()
+    {
+        QVERIFY(storeFromAlice(1700000000407, QStringLiteral("Dinner?")) > 0);
+        connectAndGoOnline();
+        ChannelRecorder recorder;
+        QVERIFY(recordNewChannels(&recorder));
+        Reaction reaction;
+        reaction.sender = Alice;
+        reaction.sentAt = 1700000000408;
+        reaction.emoji = QStringLiteral("👍");
+        reaction.targetAuthor = Alice;
+        reaction.targetSentAt = 1700000000407;
+
+        Q_EMIT m_backend->reactedElsewhere(reaction);
+        Q_EMIT m_backend->reactedElsewhere(reaction);
+
+        QTRY_COMPARE(recorder.channels.size(), 1);
+        QCOMPARE(recorder.channels[0].properties.value(channelKey("TargetID")).toString(), Alice);
+        const Tp::MessagePartListList chat = pendingMessages(recorder.channels[0]);
+        QCOMPARE(chat.size(), 1);
+        const Tp::MessagePart header = chat[0].value(0);
+        QCOMPARE(header.value(QStringLiteral("message-sender")).variant().toUInt(), uint(Handles::Self));
+        QCOMPARE(header.value(QStringLiteral("message-token")).variant(),
+                 QVariant(messageToken(Alice, 1700000000408)));
+        QCOMPARE(header.value(QStringLiteral("silent")).variant(), QVariant(true));
+        QCOMPARE(header.value(QStringLiteral("x-reaction-to")).variant(),
+                 QVariant(messageToken(Alice, 1700000000407)));
+        QCOMPARE(header.value(QStringLiteral("x-reaction")).variant(), QVariant(QStringLiteral("👍")));
+    }
+
+    void aReactionMadeElsewhereInAGroupIsOursInTheRoom()
+    {
+        connectAndGoOnline();
+        ChannelRecorder recorder;
+        QVERIFY(recordNewChannels(&recorder));
+        Reaction reaction;
+        reaction.sender = Bob;
+        reaction.group = Group;
+        reaction.sentAt = 1700000000410;
+        reaction.emoji = QStringLiteral("❤️");
+        reaction.targetAuthor = Alice;
+        reaction.targetSentAt = 1700000000409;
+
+        Q_EMIT m_backend->reactedElsewhere(reaction);
+
+        QTRY_COMPARE(recorder.channels.size(), 1);
+        QCOMPARE(recorder.channels[0].properties.value(channelKey("TargetID")).toString(), Group);
+        const Tp::MessagePart header = pendingMessages(recorder.channels[0]).value(0).value(0);
+        QCOMPARE(header.value(QStringLiteral("message-sender")).variant().toUInt(), uint(Handles::Self));
+        QCOMPARE(header.value(QStringLiteral("x-reaction-to")).variant(),
+                 QVariant(messageToken(Alice, 1700000000409)));
+    }
+
     // Quoting would keep a disappearing message's text past its timer.
     void aReactionInADisappearingChatQuotesNothing()
     {
