@@ -144,6 +144,9 @@ typedef struct {
     void (*reacted_elsewhere)(void *context, const char *sender, const char *group,
                               uint64_t sent_at, const char *emoji, const char *target_author,
                               uint64_t target_sent_at, uint32_t expire_timer);
+    // The sender started or stopped typing, in the group (NULL for a 1:1
+    // chat).
+    void (*typing)(void *context, const char *sender, const char *group, bool started);
 } SignalBackendCallbacks;
 
 // account is the registered phone number in E.164 form.

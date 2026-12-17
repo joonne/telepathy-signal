@@ -43,6 +43,7 @@ use crate::receipt::{Kind, read_elsewhere, receipt};
 use crate::revision::{Edit, Revision, revision};
 use crate::storage::keep_storage;
 use crate::timer::{TimerChange, timer_change};
+use crate::typing::{Typing, typing};
 
 /// A conversation in Presage's store.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -100,6 +101,8 @@ pub trait Events {
     /// Our message sent on another of our devices: `message.sender` is the
     /// peer it went to, or for a group (`message.group`) our own account.
     fn sent_elsewhere(&self, message: &Incoming);
+    /// A peer started or stopped typing to us or in a group.
+    fn typing(&self, typing: &Typing);
     /// Our reaction made on another of our devices: `reaction.sender` is the
     /// peer's chat it was made in, or for a group our own account.
     fn reacted_elsewhere(&self, reaction: &Reaction);
@@ -712,6 +715,9 @@ async fn receive(
             }
             if let Some(reaction) = reaction(&content) {
                 events.reacted(&reaction);
+            }
+            if let Some(typing) = typing(&content) {
+                events.typing(&typing);
             }
             if let Some(own) = &own
                 && let Some(sent) = sent_elsewhere(&content, own)

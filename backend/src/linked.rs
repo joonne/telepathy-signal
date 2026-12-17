@@ -19,6 +19,7 @@ use crate::reaction::Reaction;
 use crate::receipt::Kind;
 use crate::session::{Command, Events, Failure};
 use crate::timer::TimerChange;
+use crate::typing::Typing;
 
 type OnChange = Box<dyn Fn(&[(String, String)])>;
 
@@ -209,6 +210,12 @@ impl<E: Events> Events for Linked<E> {
     }
     fn reacted(&self, reaction: &Reaction) {
         self.events.reacted(&self.reaction(reaction));
+    }
+    fn typing(&self, typing: &Typing) {
+        self.events.typing(&Typing {
+            sender: self.chat(&typing.sender),
+            ..typing.clone()
+        });
     }
     fn reacted_elsewhere(&self, reaction: &Reaction) {
         self.events.reacted_elsewhere(&self.reaction(reaction));

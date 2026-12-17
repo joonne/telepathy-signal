@@ -222,6 +222,22 @@ private Q_SLOTS:
         QCOMPARE(peers.count(), 0);
     }
 
+    void reportsTyping()
+    {
+        PresageBackend backend(QStringLiteral("+358401234567"));
+        QSignalSpy typing(&backend, &Backend::typing);
+        const SignalBackendCallbacks callbacks = fake::current()->callbacks;
+        const QByteArray group = QByteArray("0123456789abcdef").repeated(4);
+
+        callbacks.typing(callbacks.context, "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a", group.constData(),
+                         true);
+
+        QTRY_COMPARE(typing.count(), 1);
+        QCOMPARE(typing[0][0].toString(), QStringLiteral("0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a"));
+        QCOMPARE(typing[0][1].toString(), QString::fromLatin1(group));
+        QCOMPARE(typing[0][2].toBool(), true);
+    }
+
     void reportsMessagesReadElsewhere()
     {
         PresageBackend backend(QStringLiteral("+358401234567"));

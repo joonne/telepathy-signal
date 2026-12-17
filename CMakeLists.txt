@@ -22,6 +22,7 @@ add_library(signal-cm STATIC
     src/groupsadaptor.cpp
     src/disappearing.cpp
     src/readreceipts.cpp
+    src/typists.cpp
     src/expirer.cpp
     src/expiry.cpp
     src/historyeraser.cpp
@@ -65,7 +66,7 @@ install(FILES data/telepathy-signal.privileges
         DESTINATION ${CMAKE_INSTALL_DATADIR}/mapplauncherd/privileges.d)
 
 enable_testing()
-foreach(test protocol connection handles messageparts peername accountname expiry expirer disappearing readreceipts discovery)
+foreach(test protocol connection handles messageparts peername accountname expiry expirer disappearing readreceipts discovery typists)
     add_executable(tst_${test} tests/tst_${test}.cpp)
     target_link_libraries(tst_${test} PRIVATE signal-cm Qt5::Test)
     target_compile_definitions(tst_${test} PRIVATE

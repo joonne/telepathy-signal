@@ -210,6 +210,17 @@ public Q_SLOTS:
 };
 
 // Records the Devices interface's D-Bus signals.
+class ChatStateRecorder : public QObject
+{
+    Q_OBJECT
+
+public:
+    QList<QPair<uint, uint>> states;
+
+public Q_SLOTS:
+    void onChatStateChanged(uint contact, uint state) { states << qMakePair(contact, state); }
+};
+
 class ReadRecorder : public QObject
 {
     Q_OBJECT
@@ -580,6 +591,45 @@ private Q_SLOTS:
 
         QTRY_COMPARE(recorder.channels.size(), 1);
         QCOMPARE(pendingMessages(recorder.channels.first()).size(), 1);
+    }
+
+    // A peer typing shows in the chat Telepathy's way, as Haze does for Telegram.
+    void aPeerTypingIsTheirChatState()
+    {
+        connectAndGoOnline();
+        ChannelRecorder recorder;
+        QVERIFY(recordNewChannels(&recorder));
+        Q_EMIT m_backend->messageReceived(messageFrom(Alice, 1764250000123, QStringLiteral("hi")));
+        QTRY_COMPARE(recorder.channels.size(), 1);
+        ChatStateRecorder states;
+        QVERIFY(m_bus->connection().connect(
+            m_connection->busName(), recorder.channels[0].channel.path(),
+            TP_QT_IFACE_CHANNEL_INTERFACE_CHAT_STATE, QStringLiteral("ChatStateChanged"), &states,
+            SLOT(onChatStateChanged(uint, uint))));
+
+        Q_EMIT m_backend->typing(Alice, QString(), true);
+        Q_EMIT m_backend->typing(Alice, QString(), false);
+
+        QTRY_COMPARE(states.states,
+                     (QList<QPair<uint, uint>>{{handleOf(Alice), uint(Tp::ChannelChatStateComposing)},
+                                               {handleOf(Alice), uint(Tp::ChannelChatStateActive)}}));
+    }
+
+    // Typing is no message: it opens no conversation.
+    void typingInAChatNotOpenOpensNone()
+    {
+        connectAndGoOnline();
+        ChannelRecorder recorder;
+        QVERIFY(recordNewChannels(&recorder));
+
+        Q_EMIT m_backend->typing(Alice, QString(), true);
+        Q_EMIT m_backend->typing(Bob, Group, true);
+        Q_EMIT m_backend->messageReceived(messageFrom(Bob, 1764250000123, QStringLiteral("hi")));
+
+        QTRY_COMPARE(recorder.channels.size(), 1);
+        QTest::qWait(100);
+        QCOMPARE(recorder.channels.size(), 1);
+        QCOMPARE(recorder.channels[0].properties.value(channelKey("TargetID")).toString(), Bob);
     }
 
     // Messages read on Signal Desktop: commhistoryd marks the chat read up to

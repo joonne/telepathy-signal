@@ -248,6 +248,7 @@ SignalConnection::SignalConnection(const QDBusConnection &dbusConnection, const 
     connect(m_backend.get(), &Backend::sentElsewhere, this, &SignalConnection::onSentElsewhere);
     connect(m_backend.get(), &Backend::reactedElsewhere, this,
             &SignalConnection::onReactedElsewhere);
+    connect(m_backend.get(), &Backend::typing, this, &SignalConnection::onTyping);
     connect(m_backend.get(), &Backend::sendFailed, this, &SignalConnection::onSendFailed);
     connect(m_backend.get(), &Backend::receiptReceived, this, &SignalConnection::onReceipt);
     connect(m_backend.get(), &Backend::peerNamed, this, &SignalConnection::onPeerNamed);
@@ -856,6 +857,22 @@ void SignalConnection::onReactedElsewhere(const Reaction &reaction)
         return;
     channel->receive(reactionParts(reaction, token, selfHandle(), selfID()));
     m_sentElsewhere.insert(token);
+}
+
+// Typing shows only in a chat already open: it opens none.
+void SignalConnection::onTyping(const QString &sender, const QString &group, bool started)
+{
+    const uint contact = m_handles.ensure(sender);
+    const bool room = !group.isEmpty();
+    const QVariantMap request{
+        {channelKey("ChannelType"), TP_QT_IFACE_CHANNEL_TYPE_TEXT},
+        {channelKey("TargetHandleType"), uint(room ? Tp::HandleTypeRoom : Tp::HandleTypeContact)},
+        {channelKey("TargetHandle"), room ? m_rooms.ensure(group) : contact},
+    };
+    Tp::DBusError error;
+    const Tp::BaseChannelPtr channel = getExistingChannel(request, &error);
+    if (channel)
+        static_cast<TextChannel *>(channel.data())->typing(contact, started);
 }
 
 // A reaction's line, on the message as the history keeps it.

@@ -6,7 +6,7 @@ use futures_util::stream::{self, LocalBoxStream, StreamExt};
 use presage::libsignal_service::Profile;
 use presage::libsignal_service::content::{
     AttachmentPointer, Content, ContentBody, DataMessage, EditMessage, GroupContextV2, Metadata,
-    ReceiptMessage, SyncMessage,
+    ReceiptMessage, SyncMessage, TypingMessage,
 };
 use presage::libsignal_service::prelude::Uuid;
 use presage::libsignal_service::profile_name::ProfileName;
@@ -26,6 +26,7 @@ use signal_backend::reaction::Reaction;
 use signal_backend::receipt::Kind;
 use signal_backend::session::{Chat, Command, Events, Failure, Opener, Signal, backoff, run};
 use signal_backend::timer::TimerChange;
+use signal_backend::typing::Typing;
 use tokio::sync::mpsc;
 
 const OUR_KEY: [u8; 32] = [9; 32];
@@ -149,6 +150,7 @@ enum Seen {
     ReadElsewhere(String, u64),
     /// Our reaction made on another of our devices.
     ReactedElsewhere(Reaction),
+    Typing(Typing),
 }
 
 #[derive(Clone, Default)]
@@ -249,6 +251,9 @@ impl Events for Recorder {
             expire_timer: message.expire_timer,
             files: message.files.clone(),
         }));
+    }
+    fn typing(&self, typing: &Typing) {
+        self.0.borrow_mut().push(Seen::Typing(typing.clone()));
     }
     fn reacted_elsewhere(&self, reaction: &Reaction) {
         self.0
@@ -3018,4 +3023,27 @@ fn a_reaction_taken_away_on_desktop_has_no_emoji() {
         seen,
         Seen::ReactedElsewhere(reaction) if reaction.emoji.is_empty()
     )));
+}
+
+#[test]
+fn a_peer_typing_reaches_telepathy_signal() {
+    let signal = FakeSignal {
+        arriving: vec![from_peer(
+            1_700_000_400_000,
+            ContentBody::TypingMessage(TypingMessage {
+                timestamp: Some(1_700_000_400_000),
+                action: Some(0),
+                group_id: None,
+            }),
+        )],
+        ..Default::default()
+    };
+
+    let seen = session(FakeOpener::Opens(signal), vec![Command::Start]);
+
+    assert!(seen.contains(&Seen::Typing(Typing {
+        sender: PEER.into(),
+        group: None,
+        started: true,
+    })));
 }

@@ -19,6 +19,7 @@ use signal_backend::reaction::Reaction;
 use signal_backend::receipt::Kind;
 use signal_backend::session::{Events, Failure};
 use signal_backend::timer::TimerChange;
+use signal_backend::typing::Typing;
 
 #[derive(Debug, PartialEq, Eq)]
 enum Seen {
@@ -55,6 +56,7 @@ enum Seen {
     ReadElsewhere(String, u64),
     /// Sender, group, emoji, target author, target sent at.
     ReactedElsewhere(String, Option<String>, String, String, u64),
+    Typing(String, Option<String>, bool),
 }
 
 type Log = Mutex<Vec<Seen>>;
@@ -347,6 +349,19 @@ extern "C" fn reacted_elsewhere(
     ));
 }
 
+extern "C" fn typing(
+    context: *mut c_void,
+    sender: *const c_char,
+    group: *const c_char,
+    started: bool,
+) {
+    let group = (!group.is_null()).then(|| string(group));
+    log(context)
+        .lock()
+        .unwrap()
+        .push(Seen::Typing(string(sender), group, started));
+}
+
 fn callbacks(log: &'static Log) -> SignalBackendCallbacks {
     SignalBackendCallbacks {
         context: log as *const Log as *mut c_void,
@@ -372,6 +387,7 @@ fn callbacks(log: &'static Log) -> SignalBackendCallbacks {
         sent_elsewhere: Some(sent_elsewhere),
         read_elsewhere: Some(read_elsewhere),
         reacted_elsewhere: Some(reacted_elsewhere),
+        typing: Some(typing),
     }
 }
 
@@ -717,5 +733,22 @@ fn reactions_made_elsewhere_reach_their_c_callback() {
             "peer".into(),
             21
         )]
+    );
+}
+
+#[test]
+fn typing_reaches_its_c_callback() {
+    let log = new_log();
+    let events = callbacks(log);
+
+    events.typing(&Typing {
+        sender: "peer".into(),
+        group: Some("group".into()),
+        started: true,
+    });
+
+    assert_eq!(
+        *log.lock().unwrap(),
+        vec![Seen::Typing("peer".into(), Some("group".into()), true)]
     );
 }

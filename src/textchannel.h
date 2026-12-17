@@ -4,6 +4,8 @@
 
 #include <functional>
 
+#include "typists.h"
+
 // A Signal chat as a Telepathy Text channel: 1:1 with a contact, or a group
 // as a room.
 class TextChannel : public Tp::BaseChannel
@@ -23,6 +25,8 @@ public:
                 Acknowledged acknowledged);
 
     void receive(const Tp::MessagePartList &parts);
+    // The contact started or stopped typing here: their chat state.
+    void typing(uint contact, bool started);
     // A room's title, which Messages shows as the conversation's name.
     void setTitle(const QString &title);
     // Tells that we sent a message on another way than this channel's
@@ -43,6 +47,8 @@ private:
     Tp::BaseChannelTextTypePtr m_text;
     Tp::BaseChannelRoomConfigInterfacePtr m_roomConfig;
     Tp::BaseChannelMessagesInterfacePtr m_messages;
+    Tp::BaseChannelChatStateInterfacePtr m_chatState;
+    Typists *m_typists;
     Sender m_sender;
     Acknowledged m_acknowledged;
 };

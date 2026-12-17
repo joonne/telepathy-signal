@@ -16,6 +16,7 @@ use crate::reaction::Reaction;
 use crate::receipt::Kind;
 use crate::session::{self, Command, Events, Failure, Opener};
 use crate::timer::TimerChange;
+use crate::typing::Typing;
 
 /// SignalBackendCallbacks in signal_backend.h.
 #[repr(C)]
@@ -47,6 +48,7 @@ pub struct SignalBackendCallbacks {
     pub sent_elsewhere: Option<MessageCallback>,
     pub read_elsewhere: Option<extern "C" fn(*mut c_void, *const c_char, u64)>,
     pub reacted_elsewhere: Option<ReactionCallback>,
+    pub typing: Option<extern "C" fn(*mut c_void, *const c_char, *const c_char, bool)>,
 }
 
 /// A callback given a reaction: context, sender, group (or null), sent at,
@@ -340,6 +342,21 @@ impl Events for SignalBackendCallbacks {
     fn reacted(&self, reaction: &Reaction) {
         if let Some(callback) = self.reacted {
             react_with(callback, self.context, reaction);
+        }
+    }
+
+    fn typing(&self, typing: &Typing) {
+        if let Some(callback) = self.typing {
+            let sender = c_string(&typing.sender);
+            let group = typing.group.as_deref().map(c_string);
+            callback(
+                self.context,
+                sender.as_ptr(),
+                group
+                    .as_ref()
+                    .map_or(std::ptr::null(), |group| group.as_ptr()),
+                typing.started,
+            );
         }
     }
 

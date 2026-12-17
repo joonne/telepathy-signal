@@ -57,6 +57,7 @@ private:
     void onTimerChanged(const TimerChange &change);
     void onReacted(const Reaction &reaction);
     void onReactedElsewhere(const Reaction &reaction);
+    void onTyping(const QString &sender, const QString &group, bool started);
     Tp::MessagePartList reactionParts(const Reaction &reaction, const QString &token, uint sender,
                                       const QString &senderId) const;
     void onPeerNamed(const QString &peer, const PeerName &name);

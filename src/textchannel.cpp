@@ -25,6 +25,16 @@ TextChannel::TextChannel(Tp::BaseConnection *connection, Tp::HandleType targetTy
         m_text.data(), {QStringLiteral("text/plain")}, {Tp::ChannelTextMessageTypeNormal}, 0, 0);
     m_messages->setSendMessageCallback(Tp::memFun(this, &TextChannel::sendMessage));
     plugInterface(m_messages);
+    m_chatState = Tp::BaseChannelChatStateInterface::create();
+    plugInterface(m_chatState);
+    // Signal clients repeat "started" every few seconds; after 15 s without
+    // one the typing is over, as Signal's own apps take it.
+    m_typists = new Typists(
+        [this](uint contact, bool typing) {
+            m_chatState->chatStateChanged(
+                contact, typing ? Tp::ChannelChatStateComposing : Tp::ChannelChatStateActive);
+        },
+        15000, this);
     if (targetType == Tp::HandleTypeRoom) {
         // commhistoryd reads the title only from a channel with both.
         plugInterface(Tp::BaseChannelRoomInterface::create(targetID, QString(), QString(), 0,
@@ -37,6 +47,11 @@ TextChannel::TextChannel(Tp::BaseConnection *connection, Tp::HandleType targetTy
 void TextChannel::announceSent(const Tp::MessagePartList &parts, const QString &token)
 {
     m_messages->messageSent(parts, 0, token);
+}
+
+void TextChannel::typing(uint contact, bool started)
+{
+    m_typists->typing(contact, started);
 }
 
 void TextChannel::setTitle(const QString &title)

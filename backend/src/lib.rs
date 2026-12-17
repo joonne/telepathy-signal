@@ -20,3 +20,4 @@ pub mod scripted;
 pub mod session;
 pub mod storage;
 pub mod timer;
+pub mod typing;

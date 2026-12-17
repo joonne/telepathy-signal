@@ -187,6 +187,9 @@ Q_SIGNALS:
     // Our message sent on another of our devices, such as Signal Desktop:
     // message.sender is the peer it went to; a group's has message.group.
     void sentElsewhere(const IncomingMessage &message);
+    // The sender started or stopped typing in the group (empty for a 1:1
+    // chat).
+    void typing(const QString &sender, const QString &group, bool started);
     // Our reaction made on another device: reaction.sender is the peer's
     // chat it was made in; a group's has reaction.group.
     void reactedElsewhere(const Reaction &reaction);

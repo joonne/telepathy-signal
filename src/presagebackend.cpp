@@ -314,13 +314,22 @@ void onReadElsewhere(void *context, const char *author, uint64_t sentAt)
         Q_EMIT backendFor(context)->readElsewhere(*id, sentAt);
 }
 
+void onTyping(void *context, const char *sender, const char *group, bool started)
+{
+    const std::optional<QString> id = parsePeer(QString::fromUtf8(sender));
+    const std::optional<QString> groupId =
+        group ? parseGroupId(QString::fromUtf8(group)) : std::optional<QString>(QString());
+    if (id && groupId)
+        Q_EMIT backendFor(context)->typing(*id, *groupId, started);
+}
+
 SignalBackendCallbacks callbacksFor(PresageBackend *backend)
 {
     return {backend,    onConnected,    onFailed,        onMessageReceived, onSendFailed,
             onReceipt,  onNamed,        onListed,        onTitled,          onGroups,
             onExpiring, onTimerChanged, onMessageEdited, onMessageDeleted,  onReacted,
             onAvatar,   onDiscovered,   onLinked,        onDevices,         onDeviceLinked,
-            onSentElsewhere, onReadElsewhere, onReactedElsewhere};
+            onSentElsewhere, onReadElsewhere, onReactedElsewhere, onTyping};
 }
 
 } // namespace
