@@ -298,10 +298,11 @@ private Q_SLOTS:
             QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation), Account));
         m_protocol = Tp::SharedPtr<SignalProtocol>(new SignalProtocol(
             m_bus->connection(), QStringLiteral("signal"),
-            [this](const QString &account) {
+            [this](const QString &account, bool saveToGallery) {
                 auto backend = std::make_unique<FakeBackend>();
                 m_backend = backend.get();
                 m_account = account;
+                m_saveToGallery = saveToGallery;
                 return std::unique_ptr<Backend>(std::move(backend));
             },
             [this] { return m_book; }));
@@ -1040,6 +1041,37 @@ private Q_SLOTS:
         QCOMPARE(parts[2].value(QStringLiteral("content-type")).variant(),
                  QVariant(QStringLiteral("image/jpeg")));
         QCOMPARE(parts[2].value(QStringLiteral("content")).variant().toByteArray(), QByteArray("jpeg"));
+    }
+
+    // Not saved to the gallery, a file goes with its message and is then
+    // gone: commhistoryd keeps its own copy.
+    void filesKeptPrivatelyAreGoneOnceTheyGoWithTheirMessage()
+    {
+        m_connection.reset();
+        Tp::DBusError error;
+        m_connection = m_protocol->createConnection(
+            {{QStringLiteral("account"), Account}, {QStringLiteral("save-to-gallery"), false}}, &error);
+        QVERIFY(m_connection->registerObject(&error));
+        QVERIFY(!m_saveToGallery);
+        connectAndGoOnline();
+        ChannelRecorder recorder;
+        QVERIFY(recordNewChannels(&recorder));
+        QTemporaryDir dir;
+        const QString path = dir.path() + QStringLiteral("/view.jpg");
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("jpeg");
+        file.close();
+        IncomingMessage message = messageFrom(Alice, 1764250000126, QStringLiteral("[image]"));
+        message.files = {SavedFile{path, QStringLiteral("image/jpeg")}};
+
+        Q_EMIT m_backend->messageReceived(message);
+
+        QTRY_COMPARE(recorder.channels.size(), 1);
+        const Tp::MessagePartList parts = pendingMessages(recorder.channels.first()).value(0);
+        QCOMPARE(parts.size(), 3);
+        QCOMPARE(parts[2].value(QStringLiteral("content")).variant().toByteArray(), QByteArray("jpeg"));
+        QVERIFY(!QFile::exists(path));
     }
 
     // commhistoryd acknowledges a message once it is in the history; only
@@ -2336,6 +2368,7 @@ private:
     Tp::BaseConnectionPtr m_connection;
     FakeBackend *m_backend = nullptr;
     QString m_account;
+    bool m_saveToGallery = true;
     QList<BookEntry> m_book;
 };
 

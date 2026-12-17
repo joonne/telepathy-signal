@@ -150,7 +150,10 @@ typedef struct {
 } SignalBackendCallbacks;
 
 // account is the registered phone number in E.164 form.
-SignalBackend *signal_backend_new(const char *account, SignalBackendCallbacks callbacks);
+// With save_to_gallery, received attachments are saved where the phone's own
+// apps look; without, they are kept privately, only to go with their message.
+SignalBackend *signal_backend_new(const char *account, SignalBackendCallbacks callbacks,
+                                  bool save_to_gallery);
 void signal_backend_start(SignalBackend *backend);
 void signal_backend_stop(SignalBackend *backend);
 void signal_backend_send(SignalBackend *backend, const char *recipient, uint64_t sent_at,

@@ -334,8 +334,8 @@ SignalBackendCallbacks callbacksFor(PresageBackend *backend)
 
 } // namespace
 
-PresageBackend::PresageBackend(const QString &account)
-    : m_backend(signal_backend_new(account.toUtf8().constData(), callbacksFor(this)))
+PresageBackend::PresageBackend(const QString &account, bool saveToGallery)
+    : m_backend(signal_backend_new(account.toUtf8().constData(), callbacksFor(this), saveToGallery))
 {
     // Callbacks emit on a Presage thread; receivers here get them queued.
     qRegisterMetaType<IncomingMessage>();

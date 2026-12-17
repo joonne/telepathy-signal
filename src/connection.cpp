@@ -1,4 +1,5 @@
 #include "connection.h"
+#include "protocol.h"
 
 #include <algorithm>
 #include <iterator>
@@ -25,14 +26,17 @@ Q_LOGGING_CATEGORY(lcConnection, "telepathy.signal.connection", QtInfoMsg)
 
 namespace {
 
-// The saved files that can still be read, to go with their message.
-QList<LoadedFile> loaded(const QList<SavedFile> &files)
+// The files' contents, to go with their message. Files kept privately (not
+// in the gallery) are then removed: commhistoryd keeps its own copy.
+QList<LoadedFile> loaded(const QList<SavedFile> &files, bool keep)
 {
     QList<LoadedFile> contents;
     for (const SavedFile &saved : files) {
         QFile file(saved.path);
         if (file.open(QIODevice::ReadOnly))
             contents << LoadedFile{QFileInfo(saved.path).fileName(), saved.contentType, file.readAll()};
+        if (!keep)
+            file.remove();
     }
     return contents;
 }
@@ -117,6 +121,7 @@ SignalConnection::SignalConnection(const QDBusConnection &dbusConnection, const 
     : Tp::BaseConnection(dbusConnection, cmName, protocolName, parameters)
     , m_account(account)
     , m_backend(std::move(backend))
+    , m_saveToGallery(saveToGallery(parameters))
 {
     // The account's name in Settings is our Signal profile name.
     auto accountName = new AccountName(dbusConnection, account, this);
@@ -448,7 +453,7 @@ void SignalConnection::onMessageReceived(const IncomingMessage &message)
         return;
     channel->receive(withFiles(
         incomingParts(message, sender, QDateTime::currentDateTimeUtc(), nameOf(sender)),
-        loaded(message.files)));
+        loaded(message.files, m_saveToGallery)));
     m_delivered.insert(key);
     m_unacknowledged.insert(messageToken(message.sender, message.sentAt), key);
     m_readReceipts->received(messageToken(message.sender, message.sentAt), message.sender, message.sentAt);
@@ -468,7 +473,7 @@ void SignalConnection::onSentElsewhere(const IncomingMessage &message)
         : roomWith(m_rooms.ensure(message.group), selfHandle());
     if (!channel)
         return;
-    channel->receive(withFiles(parts, loaded(message.files)));
+    channel->receive(withFiles(parts, loaded(message.files, m_saveToGallery)));
     m_sentElsewhere.insert(token);
 }
 

@@ -422,7 +422,7 @@ impl SignalBackend {
         opener: impl Opener + Send + 'static,
         callbacks: SignalBackendCallbacks,
         account: String,
-        home: Option<std::path::PathBuf>,
+        media: Option<crate::attachment::Media>,
         links: Option<std::path::PathBuf>,
     ) -> *mut SignalBackend {
         let (commands, receiver) = mpsc::unbounded_channel();
@@ -437,7 +437,7 @@ impl SignalBackend {
             // Dropping the LocalSet cancels any send still in flight.
             local.block_on(
                 &runtime,
-                session::run(opener, callbacks, receiver, home, links),
+                session::run(opener, callbacks, receiver, media, links),
             );
         });
         Box::into_raw(Box::new(SignalBackend {
@@ -460,11 +460,14 @@ fn rust_string(text: *const c_char) -> String {
 }
 
 /// # Safety
-/// `account` is a NUL-terminated string.
+/// `account` is a NUL-terminated string. With `save_to_gallery`, received
+/// attachments are saved where the phone's own apps look; without, they are
+/// kept in a private folder only to go with their message.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn signal_backend_new(
     account: *const c_char,
     callbacks: SignalBackendCallbacks,
+    save_to_gallery: bool,
 ) -> *mut SignalBackend {
     let account = rust_string(account);
     // Without a home there is no store, and the session reports NotRegistered.
@@ -474,8 +477,11 @@ pub unsafe extern "C" fn signal_backend_new(
         &account,
     )
     .unwrap_or_default();
-    // Attachments go where the phone's own apps look, under the home folder.
-    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    let media = media_for(
+        save_to_gallery,
+        std::env::var_os("XDG_CACHE_HOME"),
+        std::env::var_os("HOME"),
+    );
     // Linked chats are kept beside the store, in the account's folder.
     let links = store.parent().map(|folder| folder.join("links"));
     // Built for the end-to-end tests: the script beside the store stands in
@@ -489,7 +495,25 @@ pub unsafe extern "C" fn signal_backend_new(
     };
     #[cfg(not(feature = "scripted"))]
     let opener = crate::presage_signal::PresageOpener::new(store);
-    SignalBackend::spawn(opener, callbacks, account, home, links)
+    SignalBackend::spawn(opener, callbacks, account, media, links)
+}
+
+/// Where received attachments go: the gallery's folders under the home
+/// folder, or the private media folder in the cache; none without a home.
+pub fn media_for(
+    save_to_gallery: bool,
+    xdg_cache_home: Option<std::ffi::OsString>,
+    home: Option<std::ffi::OsString>,
+) -> Option<crate::attachment::Media> {
+    use crate::attachment::Media;
+    let home = std::path::PathBuf::from(home?);
+    if save_to_gallery {
+        return Some(Media::Gallery(home));
+    }
+    let cache = xdg_cache_home
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| home.join(".cache"));
+    Some(Media::Private(cache.join("telepathy-signal/media")))
 }
 
 /// # Safety

@@ -18,6 +18,7 @@ struct SignalBackend
 {
     std::string account;
     SignalBackendCallbacks callbacks;
+    bool saveToGallery = true;
     int starts = 0;
     int stops = 0;
     std::vector<FakeSent> sent;

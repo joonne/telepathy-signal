@@ -15,7 +15,7 @@ Tp::SharedPtr<SignalProtocol> makeProtocol()
 {
     return Tp::SharedPtr<SignalProtocol>(new SignalProtocol(
         QDBusConnection::sessionBus(), QStringLiteral("signal"),
-        [](const QString &) { return std::unique_ptr<Backend>(); },
+        [](const QString &, bool) { return std::unique_ptr<Backend>(); },
         [] { return QList<BookEntry>(); }));
 }
 
@@ -60,10 +60,24 @@ private Q_SLOTS:
     {
         const Tp::ProtocolParameterList parameters = makeProtocol()->parameters();
 
-        QCOMPARE(parameters.size(), 1);
+        QCOMPARE(parameters.size(), 2);
         QCOMPARE(parameters.first().name(), QStringLiteral("account"));
         QCOMPARE(parameters.first().dbusSignature().signature(), QStringLiteral("s"));
         QVERIFY(parameters.first().isRequired());
+        QVERIFY(!parameters.last().isRequired());
+    }
+
+    // Received media are saved to the gallery unless the account says not.
+    void savesMediaToTheGalleryUnlessTold()
+    {
+        const Tp::ProtocolParameterList parameters = makeProtocol()->parameters();
+        QCOMPARE(parameters.last().name(), QStringLiteral("save-to-gallery"));
+        QCOMPARE(parameters.last().dbusSignature().signature(), QStringLiteral("b"));
+        QCOMPARE(parameters.last().defaultValue(), QVariant(true));
+
+        QVERIFY(saveToGallery({{QStringLiteral("account"), QStringLiteral("+358401234567")}}));
+        QVERIFY(!saveToGallery({{QStringLiteral("account"), QStringLiteral("+358401234567")},
+                                {QStringLiteral("save-to-gallery"), false}}));
     }
 
     void refusesAccountsThatAreNotE164_data()

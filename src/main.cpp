@@ -18,8 +18,8 @@ int main(int argc, char *argv[])
     Tp::BaseProtocolPtr protocol(
         new SignalProtocol(
             QDBusConnection::sessionBus(), name,
-            [](const QString &account) {
-                return std::unique_ptr<Backend>(new PresageBackend(account));
+            [](const QString &account, bool saveToGallery) {
+                return std::unique_ptr<Backend>(new PresageBackend(account, saveToGallery));
             },
             &readAddressBook));
     Tp::BaseConnectionManagerPtr manager = Tp::BaseConnectionManager::create(name);

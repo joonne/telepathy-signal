@@ -111,6 +111,8 @@ private:
     QSet<QPair<QString, quint64>> m_delivered;
     // The tokens of our messages from other devices shown this connection.
     QSet<QString> m_sentElsewhere;
+    // Received media are in the gallery, not kept privately.
+    bool m_saveToGallery = true;
     // Received messages the client has not stored yet, by message token.
     QHash<QString, QPair<QString, quint64>> m_unacknowledged;
     QHash<uint, PeerName> m_names;

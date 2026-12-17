@@ -15,6 +15,14 @@ private Q_SLOTS:
         PresageBackend backend(QStringLiteral("+358401234567"));
 
         QCOMPARE(fake::current()->account, std::string("+358401234567"));
+        QVERIFY(fake::current()->saveToGallery);
+    }
+
+    void keepsMediaPrivatelyWhenTold()
+    {
+        PresageBackend backend(QStringLiteral("+358401234567"), false);
+
+        QVERIFY(!fake::current()->saveToGallery);
     }
 
     void startsTheSignalBackend()

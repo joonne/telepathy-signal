@@ -15,9 +15,10 @@ int fake::freed()
     return s_freed;
 }
 
-SignalBackend *signal_backend_new(const char *account, SignalBackendCallbacks callbacks)
+SignalBackend *signal_backend_new(const char *account, SignalBackendCallbacks callbacks,
+                                  bool save_to_gallery)
 {
-    s_current = new SignalBackend{account, callbacks};
+    s_current = new SignalBackend{account, callbacks, save_to_gallery};
     return s_current;
 }
 

@@ -214,4 +214,7 @@ Q_DECLARE_METATYPE(Backend::Failure)
 Q_DECLARE_METATYPE(Backend::SendFailure)
 Q_DECLARE_METATYPE(Backend::Receipt)
 
-using BackendFactory = std::function<std::unique_ptr<Backend>(const QString &account)>;
+// A backend for the account; with saveToGallery, received media are saved
+// where the phone's own apps look.
+using BackendFactory =
+    std::function<std::unique_ptr<Backend>(const QString &account, bool saveToGallery)>;

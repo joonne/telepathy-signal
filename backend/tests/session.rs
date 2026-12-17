@@ -15,7 +15,7 @@ use presage::libsignal_service::proto::receipt_message::Type;
 use presage::libsignal_service::proto::sync_message::{Content as SyncContent, Read, Sent};
 use presage::libsignal_service::protocol::{Aci, DeviceId, Pni, ServiceId};
 use presage::libsignal_service::sender::AttachmentSpec;
-use signal_backend::attachment::OutgoingFile;
+use signal_backend::attachment::{Media, OutgoingFile};
 use signal_backend::avatar::avatar_token;
 use signal_backend::contact::Name;
 use signal_backend::device::Device;
@@ -637,7 +637,21 @@ fn session_saving_to(
     commands: Vec<Command>,
     home: Option<std::path::PathBuf>,
 ) -> Vec<Seen> {
-    session_with(opener, commands, home, None)
+    session_with(opener, commands, home.map(Media::Gallery), None)
+}
+
+/// As session(), keeping attachments in `dir` only to go with their message.
+fn session_keeping_privately(
+    opener: FakeOpener,
+    commands: Vec<Command>,
+    dir: &std::path::Path,
+) -> Vec<Seen> {
+    session_with(
+        opener,
+        commands,
+        Some(Media::Private(dir.to_path_buf())),
+        None,
+    )
 }
 
 /// As session(), keeping the chats linked to accounts in `links`.
@@ -652,10 +666,10 @@ fn session_linking(
 fn session_with(
     opener: FakeOpener,
     commands: Vec<Command>,
-    home: Option<std::path::PathBuf>,
+    media: Option<Media>,
     links: Option<std::path::PathBuf>,
 ) -> Vec<Seen> {
-    session_on(false, opener, commands, home, links)
+    session_on(false, opener, commands, media, links)
 }
 
 /// A runtime whose clock, when `paused`, jumps ahead whenever all is waiting.
@@ -672,13 +686,13 @@ fn session_on(
     paused: bool,
     opener: FakeOpener,
     commands: Vec<Command>,
-    home: Option<std::path::PathBuf>,
+    media: Option<Media>,
     links: Option<std::path::PathBuf>,
 ) -> Vec<Seen> {
     let events = Recorder::default();
     let local = tokio::task::LocalSet::new();
     let (sender, receiver) = mpsc::unbounded_channel();
-    let session = local.spawn_local(run(opener, events.clone(), receiver, home, links));
+    let session = local.spawn_local(run(opener, events.clone(), receiver, media, links));
     let runtime = runtime(paused);
     local.block_on(&runtime, async {
         for command in commands {
@@ -1385,6 +1399,39 @@ fn a_saved_attachment_goes_with_its_message() {
             content_type: "image/jpeg".into(),
         }]]
     );
+}
+
+// Not saved to the gallery: the file only goes with its message, which
+// commhistoryd keeps, and the line names its kind alone.
+#[test]
+fn an_attachment_kept_privately_only_goes_with_its_message() {
+    let dir = tempfile::tempdir().unwrap();
+    let signal = FakeSignal {
+        arriving: vec![image_from_peer(Some("Katso"), 3, None)],
+        attachment: Some(b"jpg".to_vec()),
+        ..Default::default()
+    };
+
+    let seen =
+        session_keeping_privately(FakeOpener::Opens(signal), vec![Command::Start], dir.path());
+
+    assert_eq!(texts(&seen), vec!["Katso\n[image]"]);
+    let kept = dir.path().join("signal-1700000000007-0.jpg");
+    let files: Vec<_> = seen
+        .iter()
+        .filter_map(|seen| match seen {
+            Seen::Message(message) => Some(message.files.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        files,
+        vec![vec![SavedFile {
+            path: kept.to_string_lossy().into_owned(),
+            content_type: "image/jpeg".into(),
+        }]]
+    );
+    assert_eq!(std::fs::read(kept).unwrap(), b"jpg");
 }
 
 #[test]

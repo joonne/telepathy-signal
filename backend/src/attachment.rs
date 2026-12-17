@@ -52,10 +52,39 @@ pub fn folder(kind: Kind) -> &'static str {
     }
 }
 
+/// Where received attachments go: the gallery's folders under the home
+/// folder, or a private folder, only to go with their message (which
+/// commhistoryd keeps).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Media {
+    Gallery(std::path::PathBuf),
+    Private(std::path::PathBuf),
+}
+
+impl Media {
+    /// The folder an attachment of this kind is written to.
+    pub fn folder_for(&self, kind: Kind) -> std::path::PathBuf {
+        match self {
+            Media::Gallery(home) => home.join(folder(kind)),
+            Media::Private(dir) => dir.clone(),
+        }
+    }
+
+    /// What became of an attachment written there.
+    pub fn outcome(&self) -> Outcome {
+        match self {
+            Media::Gallery(_) => Outcome::Saved,
+            Media::Private(_) => Outcome::Attached,
+        }
+    }
+}
+
 /// What became of an attachment.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
     Saved,
+    /// Kept only to go with its message.
+    Attached,
     TooLarge,
     Failed,
     /// Not saved: the chat's messages disappear, and a saved copy would not.
@@ -67,6 +96,7 @@ pub fn note(kind: Kind, outcome: &Outcome) -> String {
     let what = placeholder(kind);
     match outcome {
         Outcome::Saved => format!("{what} saved in {}", folder(kind)),
+        Outcome::Attached => what.to_owned(),
         Outcome::TooLarge => format!("{what} too large to download"),
         Outcome::Failed => format!("{what} could not be downloaded"),
         Outcome::Disappearing => format!("{what} not saved: disappearing message"),

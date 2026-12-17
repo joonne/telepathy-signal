@@ -20,7 +20,7 @@ use tokio::sync::{Notify, mpsc};
 use url::Url;
 
 use crate::attachment::{
-    LARGEST_DOWNLOAD, Outcome, OutgoingFile, attachments, file_name, folder, kind, note, spec,
+    LARGEST_DOWNLOAD, Media, Outcome, OutgoingFile, attachments, file_name, kind, note, spec,
     unused_path,
 };
 use crate::avatar::avatar_token;
@@ -288,9 +288,8 @@ pub async fn run(
     opener: impl Opener,
     events: impl Events + 'static,
     mut commands: mpsc::UnboundedReceiver<Command>,
-    // Attachments are saved under this folder's Pictures, Videos, Music and
-    // Documents; without one they are not downloaded.
-    home: Option<PathBuf>,
+    // Where attachments are written; without it they are not downloaded.
+    media: Option<Media>,
     // Chats begun at a phone number identity, linked to the accounts that
     // answered them; without a file the links last only this session.
     links: Option<PathBuf>,
@@ -324,7 +323,7 @@ pub async fn run(
                         profile_name.clone(),
                         groups.clone(),
                         Shared {
-                            home: home.clone(),
+                            media: media.clone(),
                             book: book.clone(),
                             lookups: lookups.clone(),
                         },
@@ -610,7 +609,7 @@ fn answer<S: Signal + 'static>(
 /// What a session's connections share: where attachments are saved, the
 /// chats linked to accounts, and the address book lookups.
 struct Shared {
-    home: Option<PathBuf>,
+    media: Option<Media>,
     book: Rc<LinkBook>,
     lookups: Rc<Lookups>,
 }
@@ -650,7 +649,7 @@ async fn receive(
     storage: Rc<Notify>,
 ) {
     let Shared {
-        home,
+        media,
         book,
         lookups,
     } = shared;
@@ -750,7 +749,7 @@ async fn receive(
                         events.expiring(chat, ours.sent_at, ours.expire_timer);
                     }
                     let events = events.clone();
-                    deliver(&signal, &sent, ours, home.clone(), move |message| {
+                    deliver(&signal, &sent, ours, media.clone(), move |message| {
                         events.sent_elsewhere(message)
                     });
                 }
@@ -777,7 +776,7 @@ async fn receive(
             let shown = message.is_some();
             if let Some(message) = message {
                 let events = events.clone();
-                deliver(&signal, &content, message, home.clone(), move |message| {
+                deliver(&signal, &content, message, media.clone(), move |message| {
                     events.message_received(message)
                 });
             }
@@ -869,7 +868,7 @@ fn deliver(
     signal: &(impl Signal + 'static),
     content: &Content,
     message: Incoming,
-    home: Option<PathBuf>,
+    media: Option<Media>,
     delivered: impl FnOnce(&Incoming) + 'static,
 ) {
     let (attached, body) = attachments(content);
@@ -884,7 +883,7 @@ fn deliver(
             ..message
         },
         (attached.to_vec(), quote),
-        home,
+        media,
         delivered,
     ));
 }
@@ -897,7 +896,7 @@ async fn deliver_composed(
     mut signal: impl Signal,
     mut message: Incoming,
     (attachments, quote): (Vec<AttachmentPointer>, Option<Quoted>),
-    home: Option<PathBuf>,
+    media: Option<Media>,
     delivered: impl FnOnce(&Incoming),
 ) {
     let mut lines = Vec::new();
@@ -907,13 +906,13 @@ async fn deliver_composed(
         } else if attachment.size() > LARGEST_DOWNLOAD {
             Outcome::TooLarge
         } else {
-            match save(&mut signal, attachment, &message, index, home.as_deref()).await {
+            match save(&mut signal, attachment, &message, index, media.as_ref()).await {
                 Some(path) => {
                     message.files.push(SavedFile {
                         path: path.to_string_lossy().into_owned(),
                         content_type: attachment.content_type().to_owned(),
                     });
-                    Outcome::Saved
+                    media.as_ref().map_or(Outcome::Saved, Media::outcome)
                 }
                 None => Outcome::Failed,
             }
@@ -948,19 +947,20 @@ async fn quote_author(signal: &mut impl Signal, author: &str) -> String {
     author_name(author, &own, profile.as_ref().and_then(name).as_ref())
 }
 
-/// Saves the attachment where the phone's apps for its kind look: its path,
-/// or None when it could not be downloaded or written.
+/// Writes the attachment where the media go (the gallery's folder for its
+/// kind, or the private one): its path, or None when it could not be
+/// downloaded or written.
 async fn save(
     signal: &mut impl Signal,
     attachment: &AttachmentPointer,
     message: &Incoming,
     index: usize,
-    home: Option<&std::path::Path>,
+    media: Option<&Media>,
 ) -> Option<PathBuf> {
-    let (Some(home), Some(contents)) = (home, signal.download(attachment).await) else {
+    let (Some(media), Some(contents)) = (media, signal.download(attachment).await) else {
         return None;
     };
-    let dir = home.join(folder(kind(attachment)));
+    let dir = media.folder_for(kind(attachment));
     let name = file_name(attachment, message.sent_at, index);
     let path = unused_path(&dir, &name, std::path::Path::exists);
     std::fs::create_dir_all(&dir)

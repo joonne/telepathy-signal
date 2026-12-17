@@ -5,6 +5,10 @@
 #include "backend.h"
 #include "discovery.h"
 
+// Whether the account's received media are saved to the gallery (the
+// save-to-gallery parameter, on by default).
+bool saveToGallery(const QVariantMap &parameters);
+
 class SignalProtocol : public Tp::BaseProtocol
 {
     Q_OBJECT

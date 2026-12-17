@@ -752,3 +752,27 @@ fn typing_reaches_its_c_callback() {
         vec![Seen::Typing("peer".into(), Some("group".into()), true)]
     );
 }
+
+// Saving to the gallery: the gallery's folders under the home folder.
+#[test]
+fn media_saved_to_the_gallery_go_under_home() {
+    assert_eq!(
+        signal_backend::ffi::media_for(true, Some("/c".into()), Some("/h".into())),
+        Some(signal_backend::attachment::Media::Gallery("/h".into()))
+    );
+}
+
+// Not saving: a private folder in the cache, by default under the home folder.
+#[test]
+fn media_kept_privately_go_in_the_cache() {
+    use signal_backend::attachment::Media;
+    assert_eq!(
+        signal_backend::ffi::media_for(false, Some("/c".into()), Some("/h".into())),
+        Some(Media::Private("/c/telepathy-signal/media".into()))
+    );
+    assert_eq!(
+        signal_backend::ffi::media_for(false, None, Some("/h".into())),
+        Some(Media::Private("/h/.cache/telepathy-signal/media".into()))
+    );
+    assert_eq!(signal_backend::ffi::media_for(false, None, None), None);
+}

@@ -13,6 +13,7 @@
 namespace {
 
 const QString AccountParameter = QStringLiteral("account");
+const QString SaveToGalleryParameter = QStringLiteral("save-to-gallery");
 
 // The Signal account in Settings stores the registered number in E.164.
 std::optional<QString> parseAccount(const QVariantMap &parameters)
@@ -26,6 +27,11 @@ std::optional<QString> parseAccount(const QVariantMap &parameters)
 
 } // namespace
 
+bool saveToGallery(const QVariantMap &parameters)
+{
+    return parameters.value(SaveToGalleryParameter, true).toBool();
+}
+
 SignalProtocol::SignalProtocol(const QDBusConnection &dbusConnection, const QString &name,
                                BackendFactory backendFactory, Discovery::ReadBook readBook)
     : Tp::BaseProtocol(dbusConnection, name)
@@ -34,7 +40,9 @@ SignalProtocol::SignalProtocol(const QDBusConnection &dbusConnection, const QStr
 {
     setParameters(Tp::ProtocolParameterList()
                   << Tp::ProtocolParameter(AccountParameter, QStringLiteral("s"),
-                                           Tp::ConnMgrParamFlagRequired));
+                                           Tp::ConnMgrParamFlagRequired)
+                  << Tp::ProtocolParameter(SaveToGalleryParameter, QStringLiteral("b"),
+                                           Tp::ConnMgrParamFlagHasDefault, true));
     setRequestableChannelClasses(
         Tp::RequestableChannelClassSpecList()
         << Tp::RequestableChannelClassSpec(TextChannel::requestableClass())
@@ -53,5 +61,6 @@ Tp::BaseConnectionPtr SignalProtocol::connectionFor(const QVariantMap &parameter
     }
     return Tp::BaseConnectionPtr(new SignalConnection(dbusConnection(), QStringLiteral("signal"),
                                                       name(), parameters, *account,
-                                                      m_backendFactory(*account), m_readBook));
+                                                      m_backendFactory(*account, saveToGallery(parameters)),
+                                                      m_readBook));
 }

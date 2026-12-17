@@ -9,7 +9,7 @@ class PresageBackend : public Backend
     Q_OBJECT
 
 public:
-    explicit PresageBackend(const QString &account);
+    explicit PresageBackend(const QString &account, bool saveToGallery = true);
     ~PresageBackend() override;
 
     void start() override;
