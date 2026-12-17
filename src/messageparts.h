@@ -58,6 +58,11 @@ Tp::MessagePartList deliveryReport(const QString &token, uint recipientHandle,
 // The line that tells a chat's new disappearing timer, in seconds; 0 is off.
 QString timerText(uint seconds);
 
+// The header of a silent message from the sender, telling of a change in
+// the chat; commhistoryd stores it without a notification.
+Tp::MessagePart noticeHeader(const QString &token, uint senderHandle, const QString &senderId,
+                             quint64 sentAt, const QDateTime &receivedAt);
+
 // A silent message from the sender, telling of a change in the chat:
 // commhistoryd stores it without a notification, and would drop a Notice.
 Tp::MessagePartList noticeParts(const QString &token, uint senderHandle, const QString &senderId,
@@ -67,17 +72,10 @@ Tp::MessagePartList noticeParts(const QString &token, uint senderHandle, const Q
 // file, such as "[image] view.png".
 QString sharedText(const QString &caption, const QList<SharedFile> &files);
 
-// The start of a message's text on one line, for a reaction's line: a
-// reply's quote of another message is left out, and a long text is cut.
-QString snippet(const QString &text);
-
-// The line that tells of a reaction, or of its removal when the emoji is
-// empty, quoting the start of the message reacted to when known.
-QString reactionText(const QString &emoji, const QString &snippet);
-
-// A reaction's line, naming in our extension headers the message reacted to
+// A reaction, naming in our extension headers the message reacted to
 // by its token (x-reaction-to) and the emoji (x-reaction, empty when taken
-// away): commhistoryd keeps the reaction on that message. Telepathy's
+// away): commhistoryd keeps the reaction on that message, and may tell of
+// it in a line of its own. Telepathy's
 // Messages interface has no reaction keys.
 Tp::MessagePartList withReaction(Tp::MessagePartList parts, const QString &target,
                                  const QString &emoji);

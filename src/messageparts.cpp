@@ -118,8 +118,8 @@ QString timerText(uint seconds)
     return QString();
 }
 
-Tp::MessagePartList noticeParts(const QString &token, uint senderHandle, const QString &senderId,
-                                quint64 sentAt, const QString &text, const QDateTime &receivedAt)
+Tp::MessagePart noticeHeader(const QString &token, uint senderHandle, const QString &senderId,
+                             quint64 sentAt, const QDateTime &receivedAt)
 {
     Tp::MessagePart header;
     header[QStringLiteral("message-token")] = QDBusVariant(token);
@@ -130,11 +130,16 @@ Tp::MessagePartList noticeParts(const QString &token, uint senderHandle, const Q
         QDBusVariant(qint64(receivedAt.toMSecsSinceEpoch() / 1000));
     header[QStringLiteral("message-type")] = QDBusVariant(uint(Tp::ChannelTextMessageTypeNormal));
     header[QStringLiteral("silent")] = QDBusVariant(true);
+    return header;
+}
 
+Tp::MessagePartList noticeParts(const QString &token, uint senderHandle, const QString &senderId,
+                                quint64 sentAt, const QString &text, const QDateTime &receivedAt)
+{
     Tp::MessagePart body;
     body[QStringLiteral("content-type")] = QDBusVariant(QStringLiteral("text/plain"));
     body[QStringLiteral("content")] = QDBusVariant(text);
-    return {header, body};
+    return {noticeHeader(token, senderHandle, senderId, sentAt, receivedAt), body};
 }
 
 QString sharedText(const QString &caption, const QList<SharedFile> &files)
@@ -150,25 +155,6 @@ QString sharedText(const QString &caption, const QList<SharedFile> &files)
         lines << (file.fileName.isEmpty() ? kind : kind + QLatin1Char(' ') + file.fileName);
     }
     return lines.join(QLatin1Char('\n'));
-}
-
-QString snippet(const QString &text)
-{
-    constexpr int Longest = 30;
-    QStringList lines = text.split(QLatin1Char('\n'));
-    while (!lines.isEmpty() && lines.first().startsWith(QLatin1String("> ")))
-        lines.removeFirst();
-    const QString line = lines.join(QLatin1Char(' ')).simplified();
-    return line.size() > Longest ? line.left(Longest) + QChar(0x2026) : line;
-}
-
-QString reactionText(const QString &emoji, const QString &snippet)
-{
-    const QString told = emoji.isEmpty() ? QStringLiteral("Removed a reaction")
-                                         : QStringLiteral("Reacted %1").arg(emoji);
-    if (snippet.isEmpty())
-        return told;
-    return QStringLiteral("%1 to \u201c%2\u201d").arg(told, snippet);
 }
 
 Tp::MessagePartList withReaction(Tp::MessagePartList parts, const QString &target,

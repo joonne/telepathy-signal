@@ -1753,9 +1753,9 @@ private Q_SLOTS:
         QVERIFY(storedEvent(kept).isValid());
     }
 
-    // Messages has no reaction view: a silent line from the reactor tells
-    // of it, quoting the start of the message as the history has it.
-    void aReactionIsToldInTheChat()
+    // commhistoryd tells of a reaction in its own words: it comes silent,
+    // as its header alone, with no text of ours.
+    void aReactionComesAsItsHeaderAlone()
     {
         QVERIFY(storeFromAlice(1700000000401, QStringLiteral("See you at six")) > 0);
         connectAndGoOnline();
@@ -1773,9 +1773,9 @@ private Q_SLOTS:
         QTRY_COMPARE(recorder.channels.size(), 1);
         const Tp::MessagePartListList chat = pendingMessages(recorder.channels[0]);
         QCOMPARE(chat.size(), 1);
+        QCOMPARE(chat[0].size(), 1);
         QCOMPARE(chat[0].value(0).value(QStringLiteral("silent")).variant(), QVariant(true));
-        QCOMPARE(chat[0].value(1).value(QStringLiteral("content")).variant(),
-                 QVariant(QStringLiteral("Reacted 👍 to “See you at six”")));
+        QCOMPARE(chat[0].value(0).value(QStringLiteral("x-reaction")).variant(), QVariant(QStringLiteral("👍")));
     }
 
     // commhistoryd keeps a reaction on the message it names: ours to Alice
@@ -1855,28 +1855,6 @@ private Q_SLOTS:
         QCOMPARE(header.value(QStringLiteral("message-sender")).variant().toUInt(), uint(Handles::Self));
         QCOMPARE(header.value(QStringLiteral("x-reaction-to")).variant(),
                  QVariant(messageToken(Alice, 1700000000409)));
-    }
-
-    // Quoting would keep a disappearing message's text past its timer.
-    void aReactionInADisappearingChatQuotesNothing()
-    {
-        QVERIFY(storeFromAlice(1700000000403, QStringLiteral("Gone soon")) > 0);
-        connectAndGoOnline();
-        ChannelRecorder recorder;
-        QVERIFY(recordNewChannels(&recorder));
-        Reaction reaction;
-        reaction.sender = Alice;
-        reaction.sentAt = 1700000000404;
-        reaction.emoji = QStringLiteral("❤️");
-        reaction.targetAuthor = Alice;
-        reaction.targetSentAt = 1700000000403;
-        reaction.expireTimer = 3600;
-
-        Q_EMIT m_backend->reacted(reaction);
-
-        QTRY_COMPARE(recorder.channels.size(), 1);
-        QCOMPARE(pendingMessages(recorder.channels[0])[0].value(1).value(QStringLiteral("content")).variant(),
-                 QVariant(QStringLiteral("Reacted ❤️")));
     }
 
     void filesSharedToAGroupGoToItsRoom()

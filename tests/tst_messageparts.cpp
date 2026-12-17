@@ -181,33 +181,6 @@ private Q_SLOTS:
         QVERIFY(!parts[0].contains(QStringLiteral("x-commhistory-event-id")));
     }
 
-    // A reaction's line quotes the start of the message, on one line, and
-    // never a reply's quote of another message.
-    void aSnippetIsTheStartOfTheMessageOnOneLine()
-    {
-        QCOMPARE(snippet(QStringLiteral("See you\nat six")), QStringLiteral("See you at six"));
-        QCOMPARE(snippet(QStringLiteral("> Ada wrote:\n> Coffee?\nSure, at six")),
-                 QStringLiteral("Sure, at six"));
-        QCOMPARE(snippet(QStringLiteral("A message long enough to be cut somewhere")),
-                 QStringLiteral("A message long enough to be cu…"));
-        QCOMPARE(snippet(QStringLiteral("  ")), QString());
-    }
-
-    void aReactionsLineNamesTheEmojiAndTheMessage()
-    {
-        QCOMPARE(reactionText(QStringLiteral("👍"), QStringLiteral("See you at six")),
-                 QStringLiteral("Reacted 👍 to “See you at six”"));
-        QCOMPARE(reactionText(QStringLiteral("👍"), QString()), QStringLiteral("Reacted 👍"));
-    }
-
-    // A removal adds no line in commhistoryd; its text still reads right.
-    void aRemovedReactionsLineSaysSo()
-    {
-        QCOMPARE(reactionText(QString(), QStringLiteral("See you at six")),
-                 QStringLiteral("Removed a reaction to “See you at six”"));
-        QCOMPARE(reactionText(QString(), QString()), QStringLiteral("Removed a reaction"));
-    }
-
     // The history keeps a peer's message under its author, and ours under
     // the chat we sent it to.
     // A link keeps a person's chat under one ID: tokens made under the

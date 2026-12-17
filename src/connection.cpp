@@ -877,24 +877,21 @@ void SignalConnection::onTyping(const QString &sender, const QString &group, boo
         static_cast<TextChannel *>(channel.data())->typing(contact, started);
 }
 
-// A reaction's line, on the message as the history keeps it.
+// A reaction, on the message as the history keeps it: its header alone, as
+// commhistoryd tells of it in its own words.
 Tp::MessagePartList SignalConnection::reactionParts(const Reaction &reaction, const QString &token,
                                                     uint sender, const QString &senderId) const
 {
     const QStringList targets = reactionTargets(reaction);
     QString target = targets.value(0);
-    QString quoted;
     for (const QString &token : targets) {
-        if (const std::optional<QString> text = HistoryWriter().text(token)) {
+        if (HistoryWriter().text(token)) {
             target = token;
-            if (reaction.expireTimer == 0)
-                quoted = snippet(*text);
             break;
         }
     }
-    return withReaction(noticeParts(token, sender, senderId, reaction.sentAt,
-                                    reactionText(reaction.emoji, quoted),
-                                    QDateTime::currentDateTimeUtc()),
+    return withReaction({noticeHeader(token, sender, senderId, reaction.sentAt,
+                                      QDateTime::currentDateTimeUtc())},
                         target, reaction.emoji);
 }
 
