@@ -113,6 +113,8 @@ pub trait Events {
     fn devices(&self, devices: &[Device]);
     /// Whether the device whose link was given is now linked.
     fn device_linked(&self, linked: bool);
+    /// A line for the CM's log: never an ID or content.
+    fn note(&self, line: &str);
 }
 
 /// A registered Signal account.
@@ -128,9 +130,9 @@ pub trait Signal: Clone {
     ) -> Result<(), SendFailure>;
     /// Tells the peer its message sent at `sent_at` was delivered.
     async fn acknowledge(&mut self, peer: ServiceId, sent_at: u64) -> Result<(), SendFailure>;
-    /// Tells the chat we started or stopped typing; for devices online now
-    /// only, and nothing is told if it fails.
-    async fn send_typing(&mut self, to: Chat, started: bool);
+    /// Tells the chat we started or stopped typing, for devices online now
+    /// only; what became of it is only for the log.
+    async fn send_typing(&mut self, to: Chat, started: bool) -> String;
     /// Tells the peer we read their message sent at `sent_at`, and our other
     /// devices that it is read.
     async fn mark_read(&mut self, peer: ServiceId, sent_at: u64) -> Result<(), SendFailure>;
@@ -496,13 +498,17 @@ pub async fn run(
                 }
             }
             Command::Typing { chat, started } => {
-                if let Some(connection) = &connection
-                    && let Some(to) = typing_chat(&connection.groups.borrow(), &chat)
-                {
-                    let mut signal = connection.signal.clone();
-                    tokio::task::spawn_local(async move {
-                        signal.send_typing(to, started).await;
-                    });
+                if let Some(connection) = &connection {
+                    match typing_chat(&connection.groups.borrow(), &chat) {
+                        Some(to) => {
+                            let mut signal = connection.signal.clone();
+                            let events = events.clone();
+                            tokio::task::spawn_local(async move {
+                                events.note(&signal.send_typing(to, started).await);
+                            });
+                        }
+                        None => events.note("typing: no chat"),
+                    }
                 }
             }
             Command::MarkRead { sender, sent_at } => {

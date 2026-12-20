@@ -31,7 +31,7 @@ use url::Url;
 use crate::contact::Name;
 use crate::device::Device;
 use crate::group::{Ids, StoredGroup};
-use crate::outgoing::{SendFailure, send_failure};
+use crate::outgoing::{SendFailure, send_failure, typing_outcome};
 use crate::receipt::read_sync;
 use crate::session::{Chat, Failure, Opener, Signal};
 use crate::typing::typing_message;
@@ -176,11 +176,11 @@ impl Signal for Manager<SqliteStore, Registered> {
         send_receipt(self, Type::Delivery, peer, sent_at).await
     }
 
-    async fn send_typing(&mut self, to: Chat, started: bool) {
+    async fn send_typing(&mut self, to: Chat, started: bool) -> String {
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |since| since.as_millis() as u64);
-        let _ = match to {
+        let sent = match to {
             Chat::Peer(peer) => self
                 .send_message(
                     ServiceId::Aci(peer.into()),
@@ -194,6 +194,8 @@ impl Signal for Manager<SqliteStore, Registered> {
                 .await
                 .map(drop),
         };
+        // Typing is not retried: a lost one only goes unseen, but say why.
+        typing_outcome(&sent)
     }
 
     // The peer gets a read receipt; our other devices mark the message read.

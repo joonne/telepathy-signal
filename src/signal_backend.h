@@ -147,6 +147,8 @@ typedef struct {
     // The sender started or stopped typing, in the group (NULL for a 1:1
     // chat).
     void (*typing)(void *context, const char *sender, const char *group, bool started);
+    // A line for the log, without IDs or content.
+    void (*note)(void *context, const char *line);
 } SignalBackendCallbacks;
 
 // account is the registered phone number in E.164 form.

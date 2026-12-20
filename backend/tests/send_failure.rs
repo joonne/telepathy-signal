@@ -1,7 +1,7 @@
 use presage::libsignal_service::prelude::{ServiceError, Uuid};
 use presage::libsignal_service::protocol::{Aci, ServiceId};
 use presage::libsignal_service::sender::MessageSenderError;
-use signal_backend::outgoing::{SendFailure, send_failure};
+use signal_backend::outgoing::{SendFailure, failure_kind, send_failure, typing_outcome};
 
 type Error = presage::Error<std::io::Error>;
 
@@ -101,5 +101,36 @@ fn a_store_error_is_permanent() {
             std::io::ErrorKind::TimedOut
         ))),
         SendFailure::Permanent
+    );
+}
+
+// A failure's kind is logged: its variants' names, never its contents.
+#[test]
+fn a_failure_kind_names_the_error_but_not_its_contents() {
+    let error = ServiceError::UnhandledResponseCode {
+        status: http::StatusCode::CONFLICT,
+        body: String::from("secret"),
+    };
+
+    assert_eq!(
+        failure_kind(&Error::ServiceError(error)),
+        "ServiceError/UnhandledResponseCode"
+    );
+}
+
+#[test]
+fn a_failure_kind_leaves_out_who_it_was_for() {
+    let peer = ServiceId::Aci(Aci::from(Uuid::from_u128(0x1234_5678)));
+    let error = Error::from(MessageSenderError::NotFound { service_id: peer });
+
+    assert_eq!(failure_kind(&error), "MessageSenderError/NotFound");
+}
+
+#[test]
+fn a_typing_outcome_says_whether_it_was_sent_and_why_not() {
+    assert_eq!(typing_outcome(&Ok::<(), Error>(())), "typing sent");
+    assert_eq!(
+        typing_outcome(&Err(Error::MessagePipeNotStarted)),
+        "typing not sent: MessagePipeNotStarted"
     );
 }

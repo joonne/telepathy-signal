@@ -151,6 +151,8 @@ enum Seen {
     /// Our reaction made on another of our devices.
     ReactedElsewhere(Reaction),
     Typing(Typing),
+    /// A line for the CM's log.
+    Note(String),
 }
 
 #[derive(Clone, Default)]
@@ -254,6 +256,9 @@ impl Events for Recorder {
     }
     fn typing(&self, typing: &Typing) {
         self.0.borrow_mut().push(Seen::Typing(typing.clone()));
+    }
+    fn note(&self, line: &str) {
+        self.0.borrow_mut().push(Seen::Note(line.into()));
     }
     fn reacted_elsewhere(&self, reaction: &Reaction) {
         self.0
@@ -414,8 +419,9 @@ impl Signal for FakeSignal {
         Ok(())
     }
 
-    async fn send_typing(&mut self, to: Chat, started: bool) {
+    async fn send_typing(&mut self, to: Chat, started: bool) -> String {
         self.typed.borrow_mut().push((to, started));
+        "typing sent".into()
     }
 
     async fn acknowledge(&mut self, peer: ServiceId, sent_at: u64) -> Result<(), SendFailure> {
@@ -3168,4 +3174,54 @@ fn our_typing_to_an_unknown_chat_goes_nowhere() {
     );
 
     assert!(signal.typed.borrow().is_empty());
+}
+
+// Typing is never told back, so what became of it goes to the log.
+#[test]
+fn what_became_of_our_typing_is_noted() {
+    let seen = session(
+        FakeOpener::Opens(FakeSignal::default()),
+        vec![
+            Command::Start,
+            Command::Typing {
+                chat: PEER.into(),
+                started: true,
+            },
+            Command::Typing {
+                chat: "no such chat".into(),
+                started: true,
+            },
+        ],
+    );
+
+    assert!(seen.contains(&Seen::Note("typing sent".into())));
+    assert!(seen.contains(&Seen::Note("typing: no chat".into())));
+}
+
+// Typing in the chat begun at a phone number identity goes to the account
+// that answered it, as the chat's messages do.
+#[test]
+fn our_typing_in_a_linked_chat_goes_to_its_account() {
+    let dir = tempfile::tempdir().unwrap();
+    let signal = FakeSignal {
+        arriving: vec![reply_to_our_pni_message("hi", 1_700_000_000_001)],
+        ..Default::default()
+    };
+
+    session_linking(
+        FakeOpener::Opens(signal.clone()),
+        vec![
+            Command::Start,
+            Command::Typing {
+                chat: PEER_PNI.into(),
+                started: true,
+            },
+        ],
+        &dir.path().join("links"),
+    );
+
+    assert_eq!(
+        *signal.typed.borrow(),
+        vec![(Chat::Peer(Uuid::parse_str(PEER).unwrap()), true)]
+    );
 }

@@ -129,7 +129,9 @@ impl Signal for ScriptedSignal {
         Ok(())
     }
 
-    async fn send_typing(&mut self, _to: Chat, _started: bool) {}
+    async fn send_typing(&mut self, _to: Chat, _started: bool) -> String {
+        "typing sent".into()
+    }
 
     async fn profile(&mut self, _peer: &ServiceId) -> Option<Profile> {
         None

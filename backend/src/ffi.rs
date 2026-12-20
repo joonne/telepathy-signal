@@ -49,6 +49,7 @@ pub struct SignalBackendCallbacks {
     pub read_elsewhere: Option<extern "C" fn(*mut c_void, *const c_char, u64)>,
     pub reacted_elsewhere: Option<ReactionCallback>,
     pub typing: Option<extern "C" fn(*mut c_void, *const c_char, *const c_char, bool)>,
+    pub note: Option<extern "C" fn(*mut c_void, *const c_char)>,
 }
 
 /// A callback given a reaction: context, sender, group (or null), sent at,
@@ -403,6 +404,13 @@ impl Events for SignalBackendCallbacks {
     fn device_linked(&self, linked: bool) {
         if let Some(device_linked) = self.device_linked {
             device_linked(self.context, linked);
+        }
+    }
+
+    fn note(&self, line: &str) {
+        if let Some(note) = self.note {
+            let line = c_string(line);
+            note(self.context, line.as_ptr());
         }
     }
 }

@@ -1,10 +1,14 @@
 #include "presagebackend.h"
 
+#include <QLoggingCategory>
+
 #include <vector>
 
 #include "handles.h"
 
 namespace {
+
+Q_LOGGING_CATEGORY(lcBackend, "telepathy.signal.backend", QtInfoMsg)
 
 PresageBackend *backendFor(void *context)
 {
@@ -323,13 +327,18 @@ void onTyping(void *context, const char *sender, const char *group, bool started
         Q_EMIT backendFor(context)->typing(*id, *groupId, started);
 }
 
+void onNote(void *, const char *line)
+{
+    qCInfo(lcBackend).noquote() << QString::fromUtf8(line);
+}
+
 SignalBackendCallbacks callbacksFor(PresageBackend *backend)
 {
     return {backend,    onConnected,    onFailed,        onMessageReceived, onSendFailed,
             onReceipt,  onNamed,        onListed,        onTitled,          onGroups,
             onExpiring, onTimerChanged, onMessageEdited, onMessageDeleted,  onReacted,
             onAvatar,   onDiscovered,   onLinked,        onDevices,         onDeviceLinked,
-            onSentElsewhere, onReadElsewhere, onReactedElsewhere, onTyping};
+            onSentElsewhere, onReadElsewhere, onReactedElsewhere, onTyping, onNote};
 }
 
 } // namespace

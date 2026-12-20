@@ -388,6 +388,7 @@ fn callbacks(log: &'static Log) -> SignalBackendCallbacks {
         read_elsewhere: Some(read_elsewhere),
         reacted_elsewhere: Some(reacted_elsewhere),
         typing: Some(typing),
+        note: None,
     }
 }
 

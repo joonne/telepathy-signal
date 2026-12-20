@@ -246,6 +246,15 @@ private Q_SLOTS:
         QCOMPARE(typing[0][2].toBool(), true);
     }
 
+    void logsTheBackendsNotes()
+    {
+        PresageBackend backend(QStringLiteral("+358401234567"));
+        const SignalBackendCallbacks callbacks = fake::current()->callbacks;
+
+        QTest::ignoreMessage(QtInfoMsg, "typing sent");
+        callbacks.note(callbacks.context, "typing sent");
+    }
+
     void reportsMessagesReadElsewhere()
     {
         PresageBackend backend(QStringLiteral("+358401234567"));

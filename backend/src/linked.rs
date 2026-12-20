@@ -98,6 +98,10 @@ impl LinkBook {
                 sender: self.account(&sender),
                 sent_at,
             },
+            Command::Typing { chat, started } => Command::Typing {
+                chat: self.account(&chat),
+                started,
+            },
             Command::MarkRead { sender, sent_at } => Command::MarkRead {
                 sender: self.account(&sender),
                 sent_at,
@@ -238,5 +242,8 @@ impl<E: Events> Events for Linked<E> {
     }
     fn device_linked(&self, linked: bool) {
         self.events.device_linked(linked);
+    }
+    fn note(&self, line: &str) {
+        self.events.note(line);
     }
 }

@@ -46,6 +46,28 @@ pub fn send_failure<S: std::error::Error>(error: &presage::Error<S>) -> SendFail
     }
 }
 
+/// What kind of failure an error is, to log: the names of its variants, as
+/// "ServiceError/UnhandledResponseCode". Their fields are left out, as they
+/// can hold who a message was for or what the server answered.
+pub fn failure_kind<S: std::error::Error>(error: &presage::Error<S>) -> String {
+    format!("{error:?}")
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == '(')
+        .collect::<String>()
+        .split('(')
+        .filter(|name| !name.is_empty())
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+/// What became of a typing message, to log.
+pub fn typing_outcome<S: std::error::Error>(sent: &Result<(), presage::Error<S>>) -> String {
+    match sent {
+        Ok(()) => "typing sent".to_owned(),
+        Err(error) => format!("typing not sent: {}", failure_kind(error)),
+    }
+}
+
 fn service_failure(error: &ServiceError) -> SendFailure {
     match error {
         ServiceError::Timeout { .. }
