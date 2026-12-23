@@ -117,6 +117,10 @@ impl Signal for ScriptedSignal {
         Ok(())
     }
 
+    async fn contacts_from_storage(&mut self) -> Result<usize, Failure> {
+        Ok(0)
+    }
+
     async fn chat_timer(&self, _peer: &ServiceId) -> Option<(u32, u32)> {
         None
     }

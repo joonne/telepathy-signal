@@ -33,6 +33,7 @@ use crate::group::{
 };
 use crate::incoming::{
     Incoming, SavedFile, compose, incoming, message as message_of, sent_elsewhere,
+    storage_changed_elsewhere,
 };
 use crate::linked::{LinkBook, Linked};
 use crate::lookups::{Lookup, Lookups};
@@ -137,6 +138,9 @@ pub trait Signal: Clone {
     /// Asks the main device for its contacts; they arrive as
     /// `Arrival::Contacts`.
     async fn request_contacts(&mut self) -> Result<(), Failure>;
+    /// Stores the contacts and profile keys the account's Storage Service
+    /// holds; how many keys were new.
+    async fn contacts_from_storage(&mut self) -> Result<usize, Failure>;
     /// The chat's disappearing timer and its version, if the chat has one.
     async fn chat_timer(&self, peer: &ServiceId) -> Option<(u32, u32)>;
     async fn send(
@@ -604,6 +608,38 @@ async fn discover(
     events.discovered(&found);
 }
 
+/// Learns the profile keys in the Storage Service; with new ones, the last
+/// lookup again, if it found some number only by its phone number identity:
+/// the keys now find their accounts, which join the chats begun there.
+async fn keys_from_storage(
+    mut signal: impl Signal + 'static,
+    events: Rc<impl Events + 'static>,
+    book: Rc<LinkBook>,
+    lookups: Rc<Lookups>,
+    first_lookup_by: tokio::time::Instant,
+) {
+    let Ok(new) = signal.contacts_from_storage().await else {
+        return events.note("storage not read");
+    };
+    events.note(&format!("profile keys from storage: {new} new"));
+    if new == 0 {
+        return;
+    }
+    let _ = tokio::time::timeout_at(first_lookup_by, lookups.looked_up()).await;
+    if let Some(again) = lookups.again() {
+        discover(
+            signal,
+            events,
+            book,
+            lookups,
+            again.numbers,
+            again.found,
+            Vec::new(),
+        )
+        .await;
+    }
+}
+
 /// Group titles announced on a connection, by public identifier.
 type Titles = Rc<RefCell<HashMap<String, String>>>;
 
@@ -711,6 +747,16 @@ async fn receive(
             });
         });
     }
+    // Its contacts' profile keys are in the Storage Service.
+    if signal.is_linked_device() {
+        tokio::task::spawn_local(keys_from_storage(
+            signal.clone(),
+            events.clone(),
+            book.clone(),
+            lookups.clone(),
+            first_lookup_by,
+        ));
+    }
     // Each connection names a peer once: when listed, or when they first write.
     let mut named = HashSet::new();
     for peer in stored {
@@ -800,6 +846,18 @@ async fn receive(
                 for (author, sent_at) in read_elsewhere(&content, own) {
                     events.read_elsewhere(&author, sent_at);
                 }
+            }
+            if let Some(own) = &own
+                && signal.is_linked_device()
+                && storage_changed_elsewhere(&content, own)
+            {
+                tokio::task::spawn_local(keys_from_storage(
+                    signal.clone(),
+                    events.clone(),
+                    book.clone(),
+                    lookups.clone(),
+                    first_lookup_by,
+                ));
             }
             let message = incoming(&content);
             // Messages shows a group sender's name under their line: their

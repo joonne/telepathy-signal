@@ -1,5 +1,5 @@
 use presage::libsignal_service::content::{Content, ContentBody, SyncMessage};
-use presage::libsignal_service::proto::sync_message::{Content as SyncContent, Sent};
+use presage::libsignal_service::proto::sync_message::{Content as SyncContent, Sent, fetch_latest};
 use presage::libsignal_service::protocol::ServiceId;
 
 use presage::libsignal_service::content::AttachmentPointer;
@@ -69,6 +69,22 @@ pub fn sent_elsewhere(content: &Content, own: &ServiceId) -> Option<Content> {
         metadata,
         body: ContentBody::DataMessage(message),
     })
+}
+
+/// Whether our other device says it changed the Storage Service: a main
+/// phone does, for its linked devices to read it again.
+pub fn storage_changed_elsewhere(content: &Content, own: &ServiceId) -> bool {
+    if content.metadata.sender != *own {
+        return false;
+    }
+    let ContentBody::SynchronizeMessage(sync) = &content.body else {
+        return false;
+    };
+    matches!(
+        &sync.content,
+        Some(SyncContent::FetchLatest(latest))
+            if latest.r#type == Some(fetch_latest::Type::StorageManifest as i32)
+    )
 }
 
 /// Whom a transcript's message went to, given as text or, by newer clients,

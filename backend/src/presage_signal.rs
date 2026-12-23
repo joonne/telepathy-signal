@@ -259,6 +259,12 @@ impl Signal for Manager<SqliteStore, Registered> {
             .map_err(|error| connection_failure(&error))
     }
 
+    async fn contacts_from_storage(&mut self) -> Result<usize, Failure> {
+        Manager::<SqliteStore, Registered>::contacts_from_storage(self)
+            .await
+            .map_err(|error| connection_failure(&error))
+    }
+
     async fn sync_storage(&mut self) -> Result<(), Failure> {
         Manager::sync_storage(self)
             .await

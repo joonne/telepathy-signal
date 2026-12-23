@@ -6,7 +6,7 @@ use presage::libsignal_service::prelude::Uuid;
 use presage::libsignal_service::proto::data_message::StoryContext;
 use presage::libsignal_service::protocol::{Aci, DeviceId, Pni, ServiceId};
 use signal_backend::group::group_id;
-use signal_backend::incoming::{Incoming, incoming};
+use signal_backend::incoming::{Incoming, incoming, storage_changed_elsewhere};
 
 const PEER: &str = "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a";
 const ME: &str = "5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9";
@@ -204,4 +204,41 @@ fn attachments_follow_the_text_line_by_line() {
         incoming(&message).map(|m| m.text),
         Some("Katso\n[image]\n[file]".into())
     );
+}
+
+fn fetch_latest(
+    kind: presage::libsignal_service::proto::sync_message::fetch_latest::Type,
+) -> ContentBody {
+    use presage::libsignal_service::proto::SyncMessage;
+    use presage::libsignal_service::proto::sync_message::{Content, FetchLatest};
+    ContentBody::SynchronizeMessage(SyncMessage {
+        content: Some(Content::FetchLatest(FetchLatest {
+            r#type: Some(kind as i32),
+        })),
+        ..Default::default()
+    })
+}
+
+// The main phone tells its linked devices when it changed the Storage
+// Service, where its contacts' profile keys are.
+#[test]
+fn our_other_device_changing_storage_is_told() {
+    use presage::libsignal_service::proto::sync_message::fetch_latest::Type;
+
+    assert!(storage_changed_elsewhere(
+        &content(aci(ME), fetch_latest(Type::StorageManifest)),
+        &aci(ME)
+    ));
+    assert!(!storage_changed_elsewhere(
+        &content(aci(ME), fetch_latest(Type::LocalProfile)),
+        &aci(ME)
+    ));
+    assert!(!storage_changed_elsewhere(
+        &content(aci(PEER), fetch_latest(Type::StorageManifest)),
+        &aci(ME)
+    ));
+    assert!(!storage_changed_elsewhere(
+        &content(aci(ME), ContentBody::DataMessage(text("hi"))),
+        &aci(ME)
+    ));
 }

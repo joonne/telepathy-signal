@@ -346,6 +346,12 @@ struct FakeSignal {
     /// A number Signal gives as its account to a lookup holding the
     /// account's profile key.
     revealed: Option<(String, ServiceId, [u8; 32])>,
+    /// The profile key the Storage Service holds for the revealed account,
+    /// read only once some lookup was made; set once stored.
+    storage_key: Option<[u8; 32]>,
+    stored_key: Rc<Cell<Option<[u8; 32]>>>,
+    /// How often the Storage Service's contacts were read.
+    storage_reads: Rc<Cell<usize>>,
     /// Messages arriving once the first lookup is done.
     after_lookup: Vec<Content>,
     lookup_done: Rc<tokio::sync::Notify>,
@@ -373,6 +379,18 @@ struct FakeSignal {
 impl Signal for FakeSignal {
     fn is_linked_device(&self) -> bool {
         self.linked_device
+    }
+
+    async fn contacts_from_storage(&mut self) -> Result<usize, Failure> {
+        self.storage_reads.set(self.storage_reads.get() + 1);
+        let Some(key) = self.storage_key else {
+            return Ok(0);
+        };
+        while self.discovering.borrow().is_empty() {
+            tokio::task::yield_now().await;
+        }
+        self.stored_key.set(Some(key));
+        Ok(1)
     }
 
     async fn request_contacts(&mut self) -> Result<(), Failure> {
@@ -567,7 +585,8 @@ impl Signal for FakeSignal {
             let ServiceId::Aci(aci) = account else {
                 return None;
             };
-            (at == number && known.contains(&(*aci, *key))).then_some(*account)
+            let held = known.contains(&(*aci, *key)) || self.stored_key.get() == Some(*key);
+            (at == number && held).then_some(*account)
         };
         Some(
             self.on_signal
@@ -3274,6 +3293,88 @@ fn a_linked_device_without_contacts_asks_the_main_phone_for_them() {
     assert_eq!(requested.get(), 1);
 }
 
+// The main phone keeps its contacts' profile keys in the Storage Service,
+// not in the contacts it sends: once a linked device reads them there, the
+// numbers found only by their phone number identities are looked up again
+// and found as the accounts their chats join.
+#[test]
+fn a_linked_device_finds_peoples_accounts_with_the_keys_in_storage() {
+    let dir = tempfile::tempdir().unwrap();
+    let signal = FakeSignal {
+        linked_device: true,
+        contacts: vec![Uuid::parse_str(PEER).unwrap()],
+        on_signal: vec![(PEER_NUMBER.into(), pni(PEER_PNI))],
+        revealed: Some((PEER_NUMBER.into(), aci(PEER), PEER_KEY)),
+        storage_key: Some(PEER_KEY),
+        ..Default::default()
+    };
+    let discovering = signal.discovering.clone();
+
+    let seen = session_linking(
+        FakeOpener::Opens(signal),
+        vec![
+            Command::Start,
+            Command::Discover {
+                numbers: vec!["07700 900123".into()],
+                found_before: vec![],
+            },
+        ],
+        &dir.path().join("links"),
+    );
+
+    assert_eq!(discovering.borrow().len(), 2);
+    assert!(seen.contains(&Seen::Linked(vec![(PEER.into(), PEER_PNI.into())])));
+    assert!(seen.contains(&Seen::Note("profile keys from storage: 1 new".into())));
+}
+
+#[test]
+fn a_linked_device_reads_the_storage_again_when_the_main_phone_changed_it() {
+    use presage::libsignal_service::proto::SyncMessage;
+    use presage::libsignal_service::proto::sync_message::{
+        Content as Sync, FetchLatest, fetch_latest,
+    };
+    let changed = Content {
+        body: ContentBody::SynchronizeMessage(SyncMessage {
+            content: Some(Sync::FetchLatest(FetchLatest {
+                r#type: Some(fetch_latest::Type::StorageManifest as i32),
+            })),
+            ..Default::default()
+        }),
+        ..from_peer(
+            1_700_000_000_000,
+            ContentBody::DataMessage(Default::default()),
+        )
+    };
+    let changed = Content {
+        metadata: Metadata {
+            sender: aci(ME),
+            ..changed.metadata
+        },
+        ..changed
+    };
+    let signal = FakeSignal {
+        linked_device: true,
+        contacts: vec![Uuid::parse_str(PEER).unwrap()],
+        arriving: vec![changed],
+        ..Default::default()
+    };
+    let reads = signal.storage_reads.clone();
+
+    session(FakeOpener::Opens(signal), vec![Command::Start]);
+
+    assert_eq!(reads.get(), 2);
+}
+
+#[test]
+fn a_primary_device_does_not_read_its_contacts_from_storage() {
+    let signal = FakeSignal::default();
+    let reads = signal.storage_reads.clone();
+
+    session(FakeOpener::Opens(signal), vec![Command::Start]);
+
+    assert_eq!(reads.get(), 0);
+}
+
 #[test]
 fn a_linked_device_with_contacts_does_not_ask_for_them() {
     let signal = FakeSignal {
@@ -3345,6 +3446,7 @@ fn asking_for_contacts_and_their_arrival_are_noted() {
         vec![
             "contacts from the main phone: 1 saved, complete".to_string(),
             "contacts requested".to_string(),
+            "profile keys from storage: 0 new".to_string(),
         ]
     );
 }

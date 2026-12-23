@@ -36,10 +36,9 @@ impl Lookups {
         }
     }
 
-    /// The last lookup, to repeat with `sender`'s profile key: when it
-    /// found some number only by its phone number identity, and not the
-    /// sender's account. Once per sender.
-    pub fn again_for(&self, sender: &str) -> Option<Lookup> {
+    /// The last lookup, to repeat with new profile keys: when it found some
+    /// number only by its phone number identity.
+    pub fn again(&self) -> Option<Lookup> {
         let last = self.last.borrow().clone()?;
         let pni_only = last.found.iter().any(|(_, id)| {
             matches!(
@@ -47,8 +46,15 @@ impl Lookups {
                 Some(ServiceId::Pni(_))
             )
         });
+        pni_only.then_some(last)
+    }
+
+    /// The last lookup, to repeat with `sender`'s profile key: as `again`,
+    /// when it did not find the sender's account. Once per sender.
+    pub fn again_for(&self, sender: &str) -> Option<Lookup> {
+        let last = self.again()?;
         let found = last.found.iter().any(|(_, id)| id == sender);
-        if !pni_only || found || !self.repeated_for.borrow_mut().insert(sender.to_owned()) {
+        if found || !self.repeated_for.borrow_mut().insert(sender.to_owned()) {
             return None;
         }
         Some(last)
