@@ -152,6 +152,35 @@ private Q_SLOTS:
         QCOMPARE(outgoingText({header, body}), std::optional<QString>(QStringLiteral("reply")));
     }
 
+    // A reply names the message it quotes by its token, its sender (none
+    // for ours) and its text.
+    void anOutgoingReplyQuotesItsMessage()
+    {
+        Tp::MessagePart header;
+        header[QStringLiteral("x-reply-to")] = QDBusVariant(QStringLiteral("group-id/1700000000001"));
+        header[QStringLiteral("x-reply-to-sender")] = QDBusVariant(QStringLiteral("peer-aci"));
+        header[QStringLiteral("x-reply-to-text")] = QDBusVariant(QStringLiteral("Lunch?"));
+
+        const std::optional<QuoteToSend> quote = outgoingQuote({header});
+
+        QVERIFY(quote.has_value());
+        QCOMPARE(quote->author, QStringLiteral("peer-aci"));
+        QCOMPARE(quote->sentAt, quint64(1700000000001));
+        QCOMPARE(quote->text, QStringLiteral("Lunch?"));
+    }
+
+    void otherMessagesQuoteNothing()
+    {
+        Tp::MessagePart header;
+        header[QStringLiteral("x-commhistory-event-id")] = QDBusVariant(42);
+        Tp::MessagePart badToken;
+        badToken[QStringLiteral("x-reply-to")] = QDBusVariant(QStringLiteral("peer/soon"));
+
+        QVERIFY(!outgoingQuote({header}));
+        QVERIFY(!outgoingQuote({badToken}));
+        QVERIFY(!outgoingQuote({}));
+    }
+
     // Messages names the reacted message by its token and its sender.
     void anOutgoingReactionNamesItsMessage()
     {

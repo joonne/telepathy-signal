@@ -599,8 +599,24 @@ fn a_backend_without_a_store_reports_not_registered_before_free_returns() {
 
     unsafe {
         signal_backend_start(backend);
-        signal_backend_send(backend, c"peer".as_ptr(), 9, c"hi".as_ptr());
-        signal_backend_send_to_group(backend, c"group".as_ptr(), 11, c"hi all".as_ptr());
+        signal_backend_send(
+            backend,
+            c"peer".as_ptr(),
+            9,
+            c"hi".as_ptr(),
+            std::ptr::null(),
+            0,
+            std::ptr::null(),
+        );
+        signal_backend_send_to_group(
+            backend,
+            c"group".as_ptr(),
+            11,
+            c"hi all".as_ptr(),
+            c"peer".as_ptr(),
+            5,
+            c"Lunch?".as_ptr(),
+        );
         // Offline: the receipt is dropped without an event.
         signal_backend_acknowledge(backend, c"peer".as_ptr(), 10);
         signal_backend_mark_read(backend, c"peer".as_ptr(), 10);

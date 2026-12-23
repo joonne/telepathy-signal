@@ -22,6 +22,7 @@ use signal_backend::device::Device;
 use signal_backend::group::{GroupInfo, Ids, Membership, StoredGroup, group_id};
 use signal_backend::incoming::{Incoming, SavedFile};
 use signal_backend::outgoing::SendFailure;
+use signal_backend::quote::OutgoingQuote;
 use signal_backend::reaction::{OwnReaction, Reaction};
 use signal_backend::receipt::Kind;
 use signal_backend::session::{
@@ -1092,6 +1093,7 @@ fn send_to_group(text: &str, sent_at: u64) -> Command {
         group: group_id(&GROUP_KEY).unwrap(),
         sent_at,
         text: text.into(),
+        quote: None,
     }
 }
 
@@ -1688,6 +1690,7 @@ fn send(text: &str, sent_at: u64) -> Command {
         recipient: PEER.into(),
         sent_at,
         text: text.into(),
+        quote: None,
     }
 }
 
@@ -1789,6 +1792,7 @@ fn sends_to_a_malformed_aci_are_refused() {
         recipient: "not-an-aci".into(),
         sent_at: 1_700_000_000_002,
         text: "hi".into(),
+        quote: None,
     };
 
     assert_eq!(
@@ -1820,6 +1824,87 @@ fn sends_before_start_fail_for_now() {
             1_700_000_000_002,
             SendFailure::Temporary
         )]
+    );
+}
+
+fn our_quote_of(author: &str) -> Option<OutgoingQuote> {
+    Some(OutgoingQuote {
+        author: author.into(),
+        sent_at: 1_700_000_000_001,
+        text: "Lunch?".into(),
+    })
+}
+
+#[test]
+fn replies_go_to_the_peer_with_their_quote() {
+    let signal = FakeSignal::default();
+    let command = Command::Send {
+        recipient: PEER.into(),
+        sent_at: 1_700_000_000_002,
+        text: "Yes".into(),
+        quote: our_quote_of(PEER),
+    };
+
+    session(
+        FakeOpener::Opens(signal.clone()),
+        vec![Command::Start, command],
+    );
+
+    let sent = signal.sent.borrow();
+    assert_eq!(sent[0].1.body.as_deref(), Some("Yes"));
+    let quote = sent[0].1.quote.as_ref().unwrap();
+    assert_eq!(quote.id, Some(1_700_000_000_001));
+    assert_eq!(quote.author_aci.as_deref(), Some(PEER));
+}
+
+#[test]
+fn replies_go_to_a_group_with_their_quote() {
+    let signal = FakeSignal {
+        group: Some(book_club()),
+        group_keys: vec![GROUP_KEY.to_vec()],
+        ..Default::default()
+    };
+    let command = Command::SendToGroup {
+        group: group_id(&GROUP_KEY).unwrap(),
+        sent_at: 1_700_000_000_002,
+        text: "Yes".into(),
+        quote: our_quote_of(PEER),
+    };
+
+    session(
+        FakeOpener::Opens(signal.clone()),
+        vec![Command::Start, command],
+    );
+
+    let sent = signal.group_sent.borrow();
+    assert_eq!(sent[0].1.body.as_deref(), Some("Yes"));
+    assert!(sent[0].1.group_v2.is_some());
+    assert_eq!(
+        sent[0].1.quote.as_ref().unwrap().id,
+        Some(1_700_000_000_001)
+    );
+}
+
+// The connection names us by our number: the message is from our account.
+#[test]
+fn replies_to_our_own_messages_name_our_account() {
+    let signal = FakeSignal::default();
+    let command = Command::Send {
+        recipient: PEER.into(),
+        sent_at: 1_700_000_000_002,
+        text: "Also".into(),
+        quote: our_quote_of(OUR_NUMBER),
+    };
+
+    session(
+        FakeOpener::Opens(signal.clone()),
+        vec![Command::Start, command],
+    );
+
+    let sent = signal.sent.borrow();
+    assert_eq!(
+        sent[0].1.quote.as_ref().unwrap().author_aci.as_deref(),
+        Some(ME)
     );
 }
 
@@ -2357,6 +2442,7 @@ fn a_reply_signed_by_the_phone_number_identity_joins_the_chat_begun_there() {
                 recipient: PEER_PNI.into(),
                 sent_at: 1_700_000_000_002,
                 text: "hello again".into(),
+                quote: None,
             },
         ],
         &dir.path().join("links"),
@@ -2413,6 +2499,7 @@ fn a_number_found_again_as_an_account_joins_the_chat_begun_at_its_pni() {
                 recipient: PEER_PNI.into(),
                 sent_at: 1_700_000_000_002,
                 text: "hello again".into(),
+                quote: None,
             },
         ],
         &dir.path().join("links"),
@@ -2510,6 +2597,7 @@ fn someone_who_wrote_first_joins_the_chat_at_their_number_once_found() {
                 recipient: PEER_PNI.into(),
                 sent_at: 1_700_000_000_002,
                 text: "from the address book".into(),
+                quote: None,
             },
         ],
         &links,

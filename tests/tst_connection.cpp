@@ -2104,9 +2104,35 @@ private Q_SLOTS:
         const OutgoingMessage sent = m_backend->sent.first();
         QCOMPARE(sent.recipient, Alice);
         QCOMPARE(sent.text, QStringLiteral("reply"));
+        QVERIFY(!sent.quote.has_value());
         QVERIFY(sent.sentAt > 0);
         QCOMPARE(reply.arguments().value(0).toString(),
                  Alice + QLatin1Char('/') + QString::number(sent.sentAt));
+    }
+
+    void aReplyGoesWithItsQuote()
+    {
+        connectAndGoOnline();
+        const QDBusObjectPath channel =
+            ensureTextChannel(Alice).arguments().value(1).value<QDBusObjectPath>();
+        Tp::MessagePart header;
+        header[QStringLiteral("x-reply-to")] = QDBusVariant(Alice + QStringLiteral("/1764250000123"));
+        header[QStringLiteral("x-reply-to-text")] = QDBusVariant(QStringLiteral("Lunch?"));
+        Tp::MessagePart body;
+        body[QStringLiteral("content-type")] = QDBusVariant(QStringLiteral("text/plain"));
+        body[QStringLiteral("content")] = QDBusVariant(QStringLiteral("Yes"));
+
+        const QDBusMessage reply = sendParts(channel, {header, body});
+
+        QCOMPARE(reply.errorName(), QString());
+        QCOMPARE(m_backend->sent.size(), 1);
+        const OutgoingMessage sent = m_backend->sent.first();
+        QCOMPARE(sent.text, QStringLiteral("Yes"));
+        QVERIFY(sent.quote.has_value());
+        // Our own message: from our account.
+        QCOMPARE(sent.quote->author, Account);
+        QCOMPARE(sent.quote->sentAt, quint64(1764250000123));
+        QCOMPARE(sent.quote->text, QStringLiteral("Lunch?"));
     }
 
     void reactingInAChatGoesToThePeer()

@@ -38,7 +38,7 @@ use crate::incoming::{
 use crate::linked::{LinkBook, Linked};
 use crate::lookups::{Lookup, Lookups};
 use crate::outgoing::{self, SendFailure};
-use crate::quote::{Quoted, author_name, quoted, quoted_text};
+use crate::quote::{OutgoingQuote, Quoted, author_name, quoted, quoted_text, replying};
 use crate::reaction::{OwnReaction, Reaction, own_reaction, reaction, reaction_of};
 use crate::receipt::{Kind, read_elsewhere, receipt};
 use crate::revision::{Edit, Revision, revision};
@@ -226,11 +226,12 @@ pub trait Opener {
 pub enum Command {
     Start,
     Stop,
-    /// A text message to the peer with this ACI.
+    /// A text message to the peer with this ACI, replying to the quoted one.
     Send {
         recipient: String,
         sent_at: u64,
         text: String,
+        quote: Option<OutgoingQuote>,
     },
     /// The peer's message sent at `sent_at` is in the history.
     Acknowledge {
@@ -248,11 +249,13 @@ pub enum Command {
         sender: String,
         sent_at: u64,
     },
-    /// A text message to the group with this public identifier.
+    /// A text message to the group with this public identifier, replying to
+    /// the quoted one.
     SendToGroup {
         group: String,
         sent_at: u64,
         text: String,
+        quote: Option<OutgoingQuote>,
     },
     /// Delete the expired message sent at `sent_at` in the chat with this
     /// peer's ACI or group's public identifier from Presage's store.
@@ -386,6 +389,7 @@ pub async fn run(
                 recipient,
                 sent_at,
                 text,
+                quote,
             } => match &connection {
                 Some(connection) => {
                     tokio::task::spawn_local(send(
@@ -393,7 +397,7 @@ pub async fn run(
                         events.clone(),
                         recipient,
                         sent_at,
-                        text,
+                        (text, quote),
                     ));
                 }
                 None => events.send_failed(&recipient, sent_at, SendFailure::Temporary),
@@ -402,6 +406,7 @@ pub async fn run(
                 group,
                 sent_at,
                 text,
+                quote,
             } => match &connection {
                 Some(connection) => {
                     let key = connection.groups.borrow().get(&group).cloned();
@@ -411,7 +416,7 @@ pub async fn run(
                         key,
                         group,
                         sent_at,
-                        text,
+                        (text, quote),
                     ));
                 }
                 None => events.send_failed(&group, sent_at, SendFailure::Temporary),
@@ -1274,6 +1279,34 @@ async fn send_files(
     report(&*events, &chat, sent_at, sent.await);
 }
 
+/// The ACI of a message's author as the connection names them: us by our
+/// number.
+fn account_of(signal: &impl Signal, author: String) -> String {
+    if author == signal.own_number() {
+        signal.own_ids().aci
+    } else {
+        author
+    }
+}
+
+/// The message, as our reply to the quoted one if any.
+fn as_reply(
+    signal: &impl Signal,
+    message: DataMessage,
+    quote: Option<OutgoingQuote>,
+) -> DataMessage {
+    match quote {
+        Some(quote) => replying(
+            message,
+            &OutgoingQuote {
+                author: account_of(signal, quote.author.clone()),
+                ..quote
+            },
+        ),
+        None => message,
+    }
+}
+
 /// The stored group with this master key, if we can send to it: a group we
 /// left, or were removed from, takes no more messages from us.
 async fn group_to_send_to(
@@ -1298,14 +1331,9 @@ async fn send_reaction(
     reaction: OwnReaction,
 ) {
     let sent = async {
-        // The connection names us by our number.
-        let reaction = if reaction.target_author == signal.own_number() {
-            OwnReaction {
-                target_author: signal.own_ids().aci,
-                ..reaction
-            }
-        } else {
-            reaction
+        let reaction = OwnReaction {
+            target_author: account_of(&signal, reaction.target_author.clone()),
+            ..reaction
         };
         let message = own_reaction(&reaction, sent_at, signal.profile_key());
         match key {
@@ -1333,12 +1361,16 @@ async fn send_to_group(
     key: Option<Vec<u8>>,
     group: String,
     sent_at: u64,
-    text: String,
+    (text, quote): (String, Option<OutgoingQuote>),
 ) {
     let sent = async {
         let key = key.ok_or(SendFailure::Permanent)?;
         let stored = group_to_send_to(&mut signal, &key).await?;
-        let message = group_outgoing(&text, sent_at, &key, &stored, signal.profile_key());
+        let message = as_reply(
+            &signal,
+            group_outgoing(&text, sent_at, &key, &stored, signal.profile_key()),
+            quote,
+        );
         signal
             .send_to_group(&key, message, sent_at)
             .await
@@ -1352,12 +1384,16 @@ async fn send(
     events: Rc<impl Events>,
     recipient: String,
     sent_at: u64,
-    text: String,
+    (text, quote): (String, Option<OutgoingQuote>),
 ) {
     let sent = async {
         let peer = outgoing::recipient(&recipient)?;
         let timer = signal.chat_timer(&peer).await.map_or(0, |(timer, _)| timer);
-        let message = outgoing::outgoing(&text, sent_at, signal.profile_key());
+        let message = as_reply(
+            &signal,
+            outgoing::outgoing(&text, sent_at, signal.profile_key()),
+            quote,
+        );
         signal.send(peer, message, sent_at).await.map(|()| timer)
     };
     report(&*events, &recipient, sent_at, sent.await);

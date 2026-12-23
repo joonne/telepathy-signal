@@ -498,11 +498,17 @@ void PresageBackend::sendTyping(const QString &chat, bool started)
 
 void PresageBackend::send(const OutgoingMessage &message)
 {
+    const QByteArray quoteAuthor = message.quote ? message.quote->author.toUtf8() : QByteArray();
+    const QByteArray quoteText = message.quote ? message.quote->text.toUtf8() : QByteArray();
+    const char *author = message.quote ? quoteAuthor.constData() : nullptr;
+    const quint64 quoteSentAt = message.quote ? message.quote->sentAt : 0;
     if (!message.group.isEmpty()) {
         signal_backend_send_to_group(m_backend, message.group.toUtf8().constData(),
-                                     message.sentAt, message.text.toUtf8().constData());
+                                     message.sentAt, message.text.toUtf8().constData(), author,
+                                     quoteSentAt, quoteText.constData());
         return;
     }
     signal_backend_send(m_backend, message.recipient.toUtf8().constData(), message.sentAt,
-                        message.text.toUtf8().constData());
+                        message.text.toUtf8().constData(), author, quoteSentAt,
+                        quoteText.constData());
 }

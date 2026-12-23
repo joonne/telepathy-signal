@@ -158,8 +158,11 @@ SignalBackend *signal_backend_new(const char *account, SignalBackendCallbacks ca
                                   bool save_to_gallery);
 void signal_backend_start(SignalBackend *backend);
 void signal_backend_stop(SignalBackend *backend);
+// quote_author: the sender of the message replied to (our number for ours),
+// or NULL for no reply; quote_text its text.
 void signal_backend_send(SignalBackend *backend, const char *recipient, uint64_t sent_at,
-                         const char *text);
+                         const char *text, const char *quote_author, uint64_t quote_sent_at,
+                         const char *quote_text);
 // The received message from sender (an ACI), sent at sent_at, reached the
 // history: Signal tells the sender it was delivered.
 // Files, with an optional caption (NULL for none), in one message to the chat:
@@ -169,7 +172,8 @@ void signal_backend_send_files(SignalBackend *backend, const char *chat, uint64_
                                const char *caption, const SignalFile *files, size_t count);
 // group is the group's public identifier; a failure names the group.
 void signal_backend_send_to_group(SignalBackend *backend, const char *group, uint64_t sent_at,
-                                  const char *text);
+                                  const char *text, const char *quote_author,
+                                  uint64_t quote_sent_at, const char *quote_text);
 // Our reaction to the message target_author sent at target_sent_at, in the
 // chat with a peer's ACI or a group's public identifier; remove takes the
 // emoji away. target_author is our number for our own message.

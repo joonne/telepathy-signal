@@ -8,6 +8,7 @@
 #include <QStringList>
 
 #include <functional>
+#include <optional>
 #include <memory>
 
 #include "peername.h"
@@ -31,12 +32,21 @@ struct IncomingMessage
 };
 
 // A text message to a Signal peer or to a group.
+// The message a reply quotes.
+struct QuoteToSend
+{
+    QString author; // the ID its sender has here: our number for ours
+    quint64 sentAt = 0;
+    QString text; // empty for none
+};
+
 struct OutgoingMessage
 {
     QString recipient; // the peer's ACI; empty for a message to a group
     QString group; // the group's public identifier; empty for a message to one peer
     quint64 sentAt = 0; // Signal timestamp: milliseconds since the epoch
     QString text;
+    std::optional<QuoteToSend> quote; // the message replied to, if any
 };
 
 // Our reaction to a message: the emoji given, or taken away with remove.

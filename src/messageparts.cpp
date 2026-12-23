@@ -81,6 +81,35 @@ std::optional<QString> outgoingText(const Tp::MessagePartList &parts)
     return texts.join(QLatin1Char('\n'));
 }
 
+namespace {
+// When the message with this token was sent; nothing for a token not a
+// Signal message's.
+std::optional<quint64> sentAtOf(const QString &token)
+{
+    bool valid = false;
+    const quint64 sentAt = token.section(QLatin1Char('/'), -1).toULongLong(&valid);
+    if (!valid || !token.contains(QLatin1Char('/')))
+        return std::nullopt;
+    return sentAt;
+}
+}
+
+std::optional<QuoteToSend> outgoingQuote(const Tp::MessagePartList &parts)
+{
+    if (parts.isEmpty())
+        return std::nullopt;
+    const Tp::MessagePart &header = parts.first();
+    const std::optional<quint64> sentAt =
+        sentAtOf(header.value(QStringLiteral("x-reply-to")).variant().toString());
+    if (!sentAt)
+        return std::nullopt;
+    QuoteToSend quote;
+    quote.author = header.value(QStringLiteral("x-reply-to-sender")).variant().toString();
+    quote.sentAt = *sentAt;
+    quote.text = header.value(QStringLiteral("x-reply-to-text")).variant().toString();
+    return quote;
+}
+
 std::optional<ReactionToSend> outgoingReaction(const Tp::MessagePartList &parts)
 {
     if (parts.isEmpty())
@@ -92,10 +121,10 @@ std::optional<ReactionToSend> outgoingReaction(const Tp::MessagePartList &parts)
         header.value(QStringLiteral("x-reaction-to-sender")).variant().toString();
     reaction.emoji = header.value(QStringLiteral("x-reaction")).variant().toString();
     reaction.remove = header.value(QStringLiteral("x-reaction-removed")).variant().toBool();
-    bool sentAt = false;
-    reaction.targetSentAt = target.section(QLatin1Char('/'), -1).toULongLong(&sentAt);
-    if (!sentAt || !target.contains(QLatin1Char('/')) || reaction.emoji.isEmpty())
+    const std::optional<quint64> sentAt = sentAtOf(target);
+    if (!sentAt || reaction.emoji.isEmpty())
         return std::nullopt;
+    reaction.targetSentAt = *sentAt;
     return reaction;
 }
 

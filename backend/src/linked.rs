@@ -89,10 +89,12 @@ impl LinkBook {
                 recipient,
                 sent_at,
                 text,
+                quote,
             } => Command::Send {
                 recipient: self.account(&recipient),
                 sent_at,
                 text,
+                quote,
             },
             Command::Acknowledge { sender, sent_at } => Command::Acknowledge {
                 sender: self.account(&sender),

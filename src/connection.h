@@ -74,8 +74,11 @@ private:
     QStringList inspectHandles(uint handleType, const Tp::UIntList &handles, Tp::DBusError *error);
     Tp::UIntList requestHandles(uint handleType, const QStringList &ids, Tp::DBusError *error);
     QString idFor(uint handle) const;
-    QString send(const QString &recipient, const QString &text);
-    QString sendToGroup(const QString &group, const QString &text);
+    QString send(const QString &recipient, const QString &text,
+                 const std::optional<QuoteToSend> &quote = std::nullopt);
+    QString sendToGroup(const QString &group, const QString &text,
+                        const std::optional<QuoteToSend> &quote = std::nullopt);
+    std::optional<QuoteToSend> fromUs(std::optional<QuoteToSend> quote) const;
     QString react(const QString &peer, const ReactionToSend &reaction);
     QString reactInGroup(const QString &group, const ReactionToSend &reaction);
     ReactionToSend fromUs(ReactionToSend reaction) const;

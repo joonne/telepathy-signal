@@ -33,13 +33,13 @@ void signal_backend_stop(SignalBackend *backend)
 }
 
 void signal_backend_send(SignalBackend *backend, const char *recipient, uint64_t sent_at,
-                         const char *text)
+                         const char *text, const char *, uint64_t, const char *)
 {
     backend->sent.push_back({recipient, sent_at, text});
 }
 
 void signal_backend_send_to_group(SignalBackend *backend, const char *group, uint64_t sent_at,
-                                  const char *text)
+                                  const char *text, const char *, uint64_t, const char *)
 {
     backend->sentToGroups.push_back({group, sent_at, text});
 }

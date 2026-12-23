@@ -50,6 +50,12 @@ Tp::MessagePartList editParts(const IncomingMessage &edit, uint senderHandle,
 // header part first, then the body.
 std::optional<QString> outgoingText(const Tp::MessagePartList &parts);
 
+// The message our reply quotes, from Messages' extension headers: by its
+// token (x-reply-to), its sender's ID (x-reply-to-sender, none for our own
+// message) and its text (x-reply-to-text). Nothing for a message that is no
+// reply, or a token not a Signal message's.
+std::optional<QuoteToSend> outgoingQuote(const Tp::MessagePartList &parts);
+
 // Our reaction, from Messages' extension headers: the message reacted to by
 // its token (x-reaction-to) and its sender's ID (x-reaction-to-sender, none
 // for our own message), the emoji (x-reaction), and x-reaction-removed to

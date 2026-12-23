@@ -79,7 +79,7 @@ QString TextChannel::sendMessage(const Tp::MessagePartList &parts, uint, Tp::DBu
         error->set(TP_QT_ERROR_INVALID_ARGUMENT, QStringLiteral("Only text/plain can be sent"));
         return QString();
     }
-    const QString token = reaction ? m_reactor(*reaction) : m_sender(*text);
+    const QString token = reaction ? m_reactor(*reaction) : m_sender(*text, outgoingQuote(parts));
     if (token.isEmpty())
         error->set(TP_QT_ERROR_NOT_AVAILABLE, QStringLiteral("Cannot send to this chat"));
     return token;

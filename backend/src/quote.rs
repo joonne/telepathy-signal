@@ -3,7 +3,7 @@
 
 use presage::libsignal_service::content::{Content, ContentBody, DataMessage};
 use presage::libsignal_service::prelude::Uuid;
-use presage::libsignal_service::proto::data_message::Quote;
+use presage::libsignal_service::proto::data_message::{Quote, quote};
 
 use crate::attachment::{kind_of, placeholder};
 use crate::contact::Name;
@@ -90,4 +90,27 @@ pub fn author_name(author: &str, own_aci: &str, name: Option<&Name>) -> String {
 /// The reply's text, below the quote.
 pub fn quoted_text(author_name: &str, quoted: &Quoted, text: &str) -> String {
     format!("> {author_name} wrote:\n> {}\n{text}", quoted.summary)
+}
+
+/// The message our reply quotes: its author's ACI, when it was sent, and
+/// its text, empty for none.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutgoingQuote {
+    pub author: String,
+    pub sent_at: u64,
+    pub text: String,
+}
+
+/// The message as our reply to the quoted one.
+pub fn replying(message: DataMessage, quote: &OutgoingQuote) -> DataMessage {
+    DataMessage {
+        quote: Some(Quote {
+            id: Some(quote.sent_at),
+            author_aci: Some(quote.author.clone()),
+            text: Some(quote.text.clone()).filter(|text| !text.is_empty()),
+            r#type: Some(quote::Type::Normal.into()),
+            ..Default::default()
+        }),
+        ..message
+    }
 }

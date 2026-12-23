@@ -522,7 +522,9 @@ Tp::BaseChannelPtr SignalConnection::channelFor(const QVariantMap &request, Tp::
             .toUInt();
     return Tp::BaseChannelPtr(new TextChannel(
         this, Tp::HandleTypeContact, target, targetID, initiator, idFor(initiator),
-        [this, targetID](const QString &text) { return send(targetID, text); },
+        [this, targetID](const QString &text, const std::optional<QuoteToSend> &quote) {
+            return send(targetID, text, quote);
+        },
         [this, targetID](const ReactionToSend &reaction) { return react(targetID, reaction); },
         [this](const QString &token) { onAcknowledged(token); },
         [this, targetID](bool started) { m_backend->sendTyping(targetID, started); }));
@@ -544,7 +546,9 @@ Tp::BaseChannelPtr SignalConnection::roomFor(const QVariantMap &request, Tp::DBu
     const uint initiator = request.value(channelKey("InitiatorHandle"), selfHandle()).toUInt();
     auto channel = new TextChannel(
         this, Tp::HandleTypeRoom, room, group, initiator, idFor(initiator),
-        [this, group](const QString &text) { return sendToGroup(group, text); },
+        [this, group](const QString &text, const std::optional<QuoteToSend> &quote) {
+            return sendToGroup(group, text, quote);
+        },
         [this, group](const ReactionToSend &reaction) { return reactInGroup(group, reaction); },
         [this](const QString &token) { onAcknowledged(token); },
         [this, group](bool started) { m_backend->sendTyping(group, started); });
@@ -632,12 +636,14 @@ bool SignalConnection::matchChannel(const Tp::BaseChannelPtr &channel,
     return Tp::BaseConnection::matchChannel(channel, canonical, error);
 }
 
-QString SignalConnection::send(const QString &recipient, const QString &text)
+QString SignalConnection::send(const QString &recipient, const QString &text,
+                               const std::optional<QuoteToSend> &quote)
 {
     OutgoingMessage message;
     message.recipient = recipient;
     message.sentAt = nextSentAt();
     message.text = text;
+    message.quote = fromUs(quote);
     m_backend->send(message);
     return messageToken(recipient, message.sentAt);
 }
@@ -678,13 +684,15 @@ bool SignalConnection::shareFiles(const QString &chat, const QVariantMap &config
     return true;
 }
 
-QString SignalConnection::sendToGroup(const QString &group, const QString &text)
+QString SignalConnection::sendToGroup(const QString &group, const QString &text,
+                                      const std::optional<QuoteToSend> &quote)
 {
     OutgoingMessage message;
     message.group = group;
     message.sentAt = nextSentAt();
     m_groupSends.insert(message.sentAt, group);
     message.text = text;
+    message.quote = fromUs(quote);
     m_backend->send(message);
     return messageToken(group, message.sentAt);
 }
@@ -703,6 +711,14 @@ QString SignalConnection::reactInGroup(const QString &group, const ReactionToSen
     m_groupSends.insert(sentAt, group);
     m_backend->sendReaction(group, sentAt, fromUs(reaction));
     return messageToken(group, sentAt);
+}
+
+// A quote of our own message names no sender: it is from us.
+std::optional<QuoteToSend> SignalConnection::fromUs(std::optional<QuoteToSend> quote) const
+{
+    if (quote && quote->author.isEmpty())
+        quote->author = selfID();
+    return quote;
 }
 
 ReactionToSend SignalConnection::fromUs(ReactionToSend reaction) const

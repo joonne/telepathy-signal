@@ -3,6 +3,7 @@
 #include <TelepathyQt/BaseChannel>
 
 #include <functional>
+#include <optional>
 
 #include "backend.h"
 #include "owntyping.h"
@@ -15,7 +16,8 @@ class TextChannel : public Tp::BaseChannel
 public:
     // Sends text to the target and returns the message token, or an empty
     // token when the chat cannot send.
-    using Sender = std::function<QString(const QString &text)>;
+    using Sender =
+        std::function<QString(const QString &text, const std::optional<QuoteToSend> &quote)>;
     // Sends our reaction here and returns its token, or an empty token when
     // the chat cannot send.
     using Reactor = std::function<QString(const ReactionToSend &reaction)>;

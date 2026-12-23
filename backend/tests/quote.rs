@@ -5,7 +5,7 @@ use presage::libsignal_service::proto::data_message::Quote;
 use presage::libsignal_service::proto::data_message::quote::QuotedAttachment;
 use presage::libsignal_service::protocol::{Aci, DeviceId, ServiceId};
 use signal_backend::contact::Name;
-use signal_backend::quote::{Quoted, author_name, quoted, quoted_text};
+use signal_backend::quote::{OutgoingQuote, Quoted, author_name, quoted, quoted_text, replying};
 
 const PEER: &str = "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a";
 const ME: &str = "5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9";
@@ -144,4 +144,41 @@ fn our_own_messages_are_quoted_as_ours() {
         "Ada"
     );
     assert_eq!(author_name(PEER, ME, None), "Someone");
+}
+
+#[test]
+fn our_reply_quotes_its_message() {
+    let ours = OutgoingQuote {
+        author: PEER.to_owned(),
+        sent_at: 1_700_000_000_001,
+        text: "Lunch?".to_owned(),
+    };
+
+    assert_eq!(
+        replying(DataMessage::default(), &ours).quote,
+        Some(Quote {
+            id: Some(1_700_000_000_001),
+            author_aci: Some(PEER.to_owned()),
+            text: Some("Lunch?".to_owned()),
+            r#type: Some(
+                presage::libsignal_service::proto::data_message::quote::Type::Normal.into()
+            ),
+            ..Default::default()
+        })
+    );
+}
+
+// Only its message is named: the text may be gone, as from a photo's.
+#[test]
+fn our_reply_to_a_message_without_text_quotes_none() {
+    let ours = OutgoingQuote {
+        author: PEER.to_owned(),
+        sent_at: 1_700_000_000_001,
+        text: String::new(),
+    };
+
+    assert_eq!(
+        replying(DataMessage::default(), &ours).quote.unwrap().text,
+        None
+    );
 }

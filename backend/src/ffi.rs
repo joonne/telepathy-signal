@@ -12,6 +12,7 @@ use crate::group::GroupInfo;
 use crate::incoming::Incoming;
 use crate::outgoing::SendFailure;
 use crate::presage_signal::store_path;
+use crate::quote::OutgoingQuote;
 use crate::reaction::{OwnReaction, Reaction};
 use crate::receipt::Kind;
 use crate::session::{self, Command, Events, Failure, Opener};
@@ -538,37 +539,62 @@ pub unsafe extern "C" fn signal_backend_stop(backend: *mut SignalBackend) {
     unsafe { &*backend }.command(Command::Stop);
 }
 
+/// The message a reply quotes, from the C arguments: none without an author.
+fn quote_of(author: *const c_char, sent_at: u64, text: *const c_char) -> Option<OutgoingQuote> {
+    (!author.is_null()).then(|| OutgoingQuote {
+        author: rust_string(author),
+        sent_at,
+        text: rust_string(text),
+    })
+}
+
+/// A text message, replying to the message `quote_author` (our number for
+/// ours; null for no reply) sent at `quote_sent_at`, whose text is
+/// `quote_text`.
+///
 /// # Safety
 /// `backend` comes from signal_backend_new() and is not freed; `recipient`
-/// and `text` are NUL-terminated strings.
+/// and `text` are NUL-terminated strings, as are `quote_author` and
+/// `quote_text` unless `quote_author` is null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn signal_backend_send(
     backend: *mut SignalBackend,
     recipient: *const c_char,
     sent_at: u64,
     text: *const c_char,
+    quote_author: *const c_char,
+    quote_sent_at: u64,
+    quote_text: *const c_char,
 ) {
     unsafe { &*backend }.command(Command::Send {
         recipient: rust_string(recipient),
         sent_at,
         text: rust_string(text),
+        quote: quote_of(quote_author, quote_sent_at, quote_text),
     });
 }
 
+/// A text message to a group, replying as for signal_backend_send().
+///
 /// # Safety
 /// `backend` comes from signal_backend_new() and is not freed; `group` and
-/// `text` are NUL-terminated strings.
+/// `text` are NUL-terminated strings, as are `quote_author` and
+/// `quote_text` unless `quote_author` is null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn signal_backend_send_to_group(
     backend: *mut SignalBackend,
     group: *const c_char,
     sent_at: u64,
     text: *const c_char,
+    quote_author: *const c_char,
+    quote_sent_at: u64,
+    quote_text: *const c_char,
 ) {
     unsafe { &*backend }.command(Command::SendToGroup {
         group: rust_string(group),
         sent_at,
         text: rust_string(text),
+        quote: quote_of(quote_author, quote_sent_at, quote_text),
     });
 }
 
