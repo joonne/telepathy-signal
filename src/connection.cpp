@@ -746,6 +746,13 @@ Tp::ContactAttributesMap SignalConnection::contactListAttributes(const QStringLi
 
 void SignalConnection::onPeersListed(const QStringList &peers)
 {
+    // Listed again, as when a linked device gets the main phone's
+    // contacts: the new peers join the list as they would by writing.
+    if (m_contactList->contactListState() == Tp::ContactListStateSuccess) {
+        for (const QString &peer : peers)
+            list(m_handles.ensure(peer), peer);
+        return;
+    }
     for (const QString &peer : peers)
         m_listed.insert(m_handles.ensure(peer));
     m_contactList->setContactListState(Tp::ContactListStateSuccess);

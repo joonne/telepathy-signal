@@ -54,3 +54,8 @@ codegen-units = 16
 # the SDK has no libclang for bindgen.
 [patch."https://github.com/signalapp/boring"]
 boring-sys = { git = "https://github.com/joonne/boring", rev = "2d48f311befd302bd64ac90bf5992ce5dde8cd9e" }
+
+# joonne fork: whisperfish rev bd40cb4 (the one Presage pins) + a websocket
+# refused with 401 or 403 is Unauthorized, so an unlinked device can tell.
+[patch."https://github.com/whisperfish/libsignal-service-rs"]
+libsignal-service = { git = "https://github.com/joonne/libsignal-service-rs", rev = "186cb27144460313da990573a8480d1510251a24" }

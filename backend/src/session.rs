@@ -117,9 +117,26 @@ pub trait Events {
     fn note(&self, line: &str);
 }
 
+/// What comes from Signal while connected.
+pub enum Arrival {
+    Content(Box<Content>),
+    /// Signal on the main phone sent its contacts, now in the store: how
+    /// many were saved (none if they could not be), and whether that is all
+    /// of them.
+    Contacts {
+        saved: Option<usize>,
+        complete: bool,
+    },
+}
+
 /// A registered Signal account.
 pub trait Signal: Clone {
-    async fn messages(&mut self) -> Result<LocalBoxStream<'static, Content>, Failure>;
+    async fn messages(&mut self) -> Result<LocalBoxStream<'static, Arrival>, Failure>;
+    /// This device is linked to Signal on another phone, its main device.
+    fn is_linked_device(&self) -> bool;
+    /// Asks the main device for its contacts; they arrive as
+    /// `Arrival::Contacts`.
+    async fn request_contacts(&mut self) -> Result<(), Failure>;
     /// The chat's disappearing timer and its version, if the chat has one.
     async fn chat_timer(&self, peer: &ServiceId) -> Option<(u32, u32)>;
     async fn send(
@@ -683,6 +700,17 @@ async fn receive(
             .map(ServiceId::service_id_string)
             .collect::<Vec<_>>(),
     );
+    // A linked device starts with none: the main phone sends them.
+    if stored.is_empty() && signal.is_linked_device() {
+        let mut signal = signal.clone();
+        let events = events.clone();
+        tokio::task::spawn_local(async move {
+            events.note(match signal.request_contacts().await {
+                Ok(()) => "contacts requested",
+                Err(_) => "contacts not requested",
+            });
+        });
+    }
     // Each connection names a peer once: when listed, or when they first write.
     let mut named = HashSet::new();
     for peer in stored {
@@ -698,7 +726,15 @@ async fn receive(
     let titles = Titles::default();
     let own = ServiceId::parse_from_service_id_string(&signal.own_ids().aci);
     loop {
-        while let Some(content) = messages.next().await {
+        while let Some(arrival) = messages.next().await {
+            let content = match arrival {
+                Arrival::Content(content) => *content,
+                Arrival::Contacts { saved, complete } => {
+                    events.note(&contacts_note(saved, complete));
+                    list_stored(&signal, &events, &mut named).await;
+                    continue;
+                }
+            };
             // A reply to our message at their phone number identity proves
             // the account is theirs: it joins the chat begun there.
             if let (Some(pni), ServiceId::Aci(aci)) =
@@ -824,6 +860,41 @@ async fn receive(
     }
 }
 
+/// The log line for contacts from the main phone: counts only.
+pub fn contacts_note(saved: Option<usize>, complete: bool) -> String {
+    let saved = match saved {
+        Some(count) => format!("{count} saved"),
+        None => "none saved".into(),
+    };
+    let complete = if complete { "complete" } else { "incomplete" };
+    format!("contacts from the main phone: {saved}, {complete}")
+}
+
+/// Lists the stored peers again, and names those not named yet.
+async fn list_stored(
+    signal: &(impl Signal + 'static),
+    events: &Rc<impl Events + 'static>,
+    named: &mut HashSet<String>,
+) {
+    let stored: Vec<ServiceId> = signal
+        .contacts()
+        .await
+        .into_iter()
+        .map(|uuid| Aci::from(uuid).into())
+        .collect();
+    events.listed(
+        &stored
+            .iter()
+            .map(ServiceId::service_id_string)
+            .collect::<Vec<_>>(),
+    );
+    for peer in stored {
+        if named.insert(peer.service_id_string()) {
+            tokio::task::spawn_local(name_peer(signal.clone(), events.clone(), peer));
+        }
+    }
+}
+
 /// How long to wait before the next attempt to reopen the message stream:
 /// at once, then doubling from a second up to a minute.
 pub fn backoff(failures: u32) -> std::time::Duration {
@@ -835,7 +906,7 @@ pub fn backoff(failures: u32) -> std::time::Duration {
 }
 
 /// Reopens the message stream until it opens, or the account is gone.
-async fn reopen(signal: &mut impl Signal) -> Result<LocalBoxStream<'static, Content>, Failure> {
+async fn reopen(signal: &mut impl Signal) -> Result<LocalBoxStream<'static, Arrival>, Failure> {
     let mut failures = 0;
     loop {
         // The first attempt goes at once: even a zero sleep waits for a timer tick.

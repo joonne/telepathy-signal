@@ -1364,6 +1364,28 @@ private Q_SLOTS:
         QCOMPARE(recorder.changes.size(), 1);
     }
 
+    // A linked device's contacts come from the main phone after connecting.
+    void peersListedLaterJoinTheContactList()
+    {
+        connectAndGoOnline();
+        Q_EMIT m_backend->peersListed({});
+        ContactListRecorder recorder;
+        QVERIFY(m_bus->connection().connect(
+            m_connection->busName(), m_connection->objectPath(),
+            TP_QT_IFACE_CONNECTION_INTERFACE_CONTACT_LIST, QStringLiteral("ContactsChangedWithID"),
+            &recorder, SLOT(contactsChanged(QDBusMessage))));
+
+        Q_EMIT m_backend->peersListed({Alice});
+        Q_EMIT m_backend->peersListed({Alice});
+
+        QTRY_COMPARE(recorder.changes.size(), 1);
+        const uint alice = handleOf(Alice);
+        QCOMPARE(recorder.changes[0].keys(), QList<uint>{alice});
+        QCOMPARE(recorder.identifiers[0].value(alice), Alice);
+        QTest::qWait(50);
+        QCOMPARE(recorder.changes.size(), 1);
+    }
+
     // What contactsd does: it opens the connection with these features once
     // connected, and imports the roster when the contact list succeeds.
     void contactsdSeesTheNamedRoster()

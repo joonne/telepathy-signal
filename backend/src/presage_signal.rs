@@ -10,9 +10,7 @@ use futures_util::StreamExt;
 use futures_util::stream::LocalBoxStream;
 use presage::Manager;
 use presage::libsignal_service::Profile;
-use presage::libsignal_service::content::{
-    AttachmentPointer, Content, DataMessage, ReceiptMessage,
-};
+use presage::libsignal_service::content::{AttachmentPointer, DataMessage, ReceiptMessage};
 use presage::libsignal_service::prelude::phonenumber::Mode;
 use presage::libsignal_service::prelude::{ProfileKey, Uuid};
 use presage::libsignal_service::profile_name::ProfileName;
@@ -20,7 +18,7 @@ use presage::libsignal_service::proto::receipt_message::Type;
 use presage::libsignal_service::protocol::{Aci, ServiceId};
 use presage::libsignal_service::push_service::ServiceError;
 use presage::libsignal_service::sender::AttachmentSpec;
-use presage::manager::Registered;
+use presage::manager::{Registered, RegistrationType};
 use presage::model::ServiceIdType;
 use presage::model::identity::OnNewIdentity;
 use presage::model::messages::Received;
@@ -33,7 +31,7 @@ use crate::device::Device;
 use crate::group::{Ids, StoredGroup};
 use crate::outgoing::{SendFailure, send_failure, typing_outcome};
 use crate::receipt::read_sync;
-use crate::session::{Chat, Failure, Opener, Signal};
+use crate::session::{Arrival, Chat, Failure, Opener, Signal};
 use crate::typing::typing_message;
 
 /// The account's store: `<data home>/telepathy-signal/<account>/store.db3`, as
@@ -137,7 +135,7 @@ async fn send_receipt(
 }
 
 impl Signal for Manager<SqliteStore, Registered> {
-    async fn messages(&mut self) -> Result<LocalBoxStream<'static, Content>, Failure> {
+    async fn messages(&mut self) -> Result<LocalBoxStream<'static, Arrival>, Failure> {
         let received = self
             .receive_messages()
             .await
@@ -145,11 +143,25 @@ impl Signal for Manager<SqliteStore, Registered> {
         Ok(received
             .filter_map(|received| async move {
                 match received {
-                    Received::Content(content) => Some(*content),
+                    Received::Content(content) => Some(Arrival::Content(content)),
+                    Received::Contacts { complete, saved } => Some(Arrival::Contacts {
+                        saved: saved.map(|saved| saved.len()),
+                        complete,
+                    }),
                     _ => None,
                 }
             })
             .boxed_local())
+    }
+
+    fn is_linked_device(&self) -> bool {
+        self.registration_type() == RegistrationType::Secondary
+    }
+
+    async fn request_contacts(&mut self) -> Result<(), Failure> {
+        Manager::request_contacts(self)
+            .await
+            .map_err(|error| connection_failure(&error))
     }
 
     async fn chat_timer(&self, peer: &ServiceId) -> Option<(u32, u32)> {

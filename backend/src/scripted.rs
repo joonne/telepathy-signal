@@ -25,7 +25,7 @@ use crate::contact::Name;
 use crate::device::Device;
 use crate::group::{Ids, StoredGroup};
 use crate::outgoing::SendFailure;
-use crate::session::{Chat, Failure, Opener, Signal};
+use crate::session::{Arrival, Chat, Failure, Opener, Signal};
 
 /// Our own account in the script's world.
 const OUR_ACI: &str = "5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9";
@@ -101,11 +101,20 @@ pub struct ScriptedSignal {
 }
 
 impl Signal for ScriptedSignal {
-    async fn messages(&mut self) -> Result<LocalBoxStream<'static, Content>, Failure> {
+    async fn messages(&mut self) -> Result<LocalBoxStream<'static, Arrival>, Failure> {
         // The script's messages, then an open connection with nothing new.
         Ok(stream::iter(self.script.arriving.clone())
+            .map(|content| Arrival::Content(Box::new(content)))
             .chain(stream::pending())
             .boxed_local())
+    }
+
+    fn is_linked_device(&self) -> bool {
+        false
+    }
+
+    async fn request_contacts(&mut self) -> Result<(), Failure> {
+        Ok(())
     }
 
     async fn chat_timer(&self, _peer: &ServiceId) -> Option<(u32, u32)> {

@@ -24,7 +24,9 @@ use signal_backend::incoming::{Incoming, SavedFile};
 use signal_backend::outgoing::SendFailure;
 use signal_backend::reaction::Reaction;
 use signal_backend::receipt::Kind;
-use signal_backend::session::{Chat, Command, Events, Failure, Opener, Signal, backoff, run};
+use signal_backend::session::{
+    Arrival, Chat, Command, Events, Failure, Opener, Signal, backoff, run,
+};
 use signal_backend::timer::TimerChange;
 use signal_backend::typing::Typing;
 use tokio::sync::mpsc;
@@ -359,10 +361,27 @@ struct FakeSignal {
     linking: Rc<RefCell<Vec<String>>>,
     link_fails: bool,
     unlinked: Rc<RefCell<Vec<u32>>>,
+    /// This device is linked to Signal on another phone; how often it asked
+    /// that phone for its contacts, and the contacts its answer stores.
+    linked_device: bool,
+    contacts_requested: Rc<Cell<usize>>,
+    synced_contacts: Option<Vec<Uuid>>,
+    /// Set once the synced contacts are stored.
+    contacts_synced: Rc<Cell<bool>>,
 }
 
 impl Signal for FakeSignal {
-    async fn messages(&mut self) -> Result<LocalBoxStream<'static, Content>, Failure> {
+    fn is_linked_device(&self) -> bool {
+        self.linked_device
+    }
+
+    async fn request_contacts(&mut self) -> Result<(), Failure> {
+        self.contacts_requested
+            .set(self.contacts_requested.get() + 1);
+        Ok(())
+    }
+
+    async fn messages(&mut self) -> Result<LocalBoxStream<'static, Arrival>, Failure> {
         self.opens.set(self.opens.get() + 1);
         // Reopening after a drop: it fails, or stays open with nothing new.
         if self.opens.get() > 1 {
@@ -372,17 +391,28 @@ impl Signal for FakeSignal {
             return Ok(stream::pending().boxed_local());
         }
         // An open connection: nothing arrives until the test says so.
+        let synced = self.contacts_synced.clone();
+        let sends_contacts = self.synced_contacts.is_some();
         let arriving = stream::iter(self.arriving.clone());
         let arriving = match self.arrive_after {
             Some(wait) => stream::once(tokio::time::sleep(wait))
                 .flat_map(move |()| arriving.clone())
                 .boxed_local(),
             None => arriving.boxed_local(),
-        };
+        }
+        .map(|content| Arrival::Content(Box::new(content)))
+        .chain(stream::iter(sends_contacts.then_some(())).map(move |()| {
+            synced.set(true);
+            Arrival::Contacts {
+                saved: Some(1),
+                complete: true,
+            }
+        }));
         let lookup_done = self.lookup_done.clone();
         let after_lookup = self.after_lookup.clone();
         let later = stream::once(async move { lookup_done.notified().await })
-            .flat_map(move |()| stream::iter(after_lookup.clone()));
+            .flat_map(move |()| stream::iter(after_lookup.clone()))
+            .map(|content| Arrival::Content(Box::new(content)));
         let messages = if self.drops {
             arriving.boxed_local()
         } else {
@@ -484,7 +514,10 @@ impl Signal for FakeSignal {
     }
 
     async fn contacts(&self) -> Vec<Uuid> {
-        self.contacts.clone()
+        match &self.synced_contacts {
+            Some(synced) if self.contacts_synced.get() => synced.clone(),
+            _ => self.contacts.clone(),
+        }
     }
 
     async fn group(&self, master_key: &[u8]) -> Option<StoredGroup> {
@@ -3223,5 +3256,95 @@ fn our_typing_in_a_linked_chat_goes_to_its_account() {
     assert_eq!(
         *signal.typed.borrow(),
         vec![(Chat::Peer(Uuid::parse_str(PEER).unwrap()), true)]
+    );
+}
+
+// A linked device starts with no contacts: Signal on the main phone sends
+// them when asked.
+#[test]
+fn a_linked_device_without_contacts_asks_the_main_phone_for_them() {
+    let signal = FakeSignal {
+        linked_device: true,
+        ..Default::default()
+    };
+    let requested = signal.contacts_requested.clone();
+
+    session(FakeOpener::Opens(signal), vec![Command::Start]);
+
+    assert_eq!(requested.get(), 1);
+}
+
+#[test]
+fn a_linked_device_with_contacts_does_not_ask_for_them() {
+    let signal = FakeSignal {
+        linked_device: true,
+        contacts: vec![Uuid::parse_str(PEER).unwrap()],
+        ..Default::default()
+    };
+    let requested = signal.contacts_requested.clone();
+
+    session(FakeOpener::Opens(signal), vec![Command::Start]);
+
+    assert_eq!(requested.get(), 0);
+}
+
+#[test]
+fn a_primary_device_never_asks_for_contacts() {
+    let signal = FakeSignal::default();
+    let requested = signal.contacts_requested.clone();
+
+    session(FakeOpener::Opens(signal), vec![Command::Start]);
+
+    assert_eq!(requested.get(), 0);
+}
+
+#[test]
+fn contacts_the_main_phone_sends_are_listed_and_named() {
+    let signal = FakeSignal {
+        linked_device: true,
+        synced_contacts: Some(vec![Uuid::parse_str(PEER).unwrap()]),
+        profile: Some(Rc::new(ada())),
+        ..Default::default()
+    };
+
+    assert_eq!(
+        session(FakeOpener::Opens(signal), vec![Command::Start])
+            .into_iter()
+            .filter(|seen| !matches!(seen, Seen::Note(..)))
+            .collect::<Vec<_>>(),
+        vec![
+            Seen::Connected,
+            Seen::Listed(vec![]),
+            Seen::Listed(vec![PEER.into()]),
+            Seen::Named(PEER.into(), ada_name()),
+        ]
+    );
+}
+
+// What became of the request shows in the log as counts, never who.
+#[test]
+fn asking_for_contacts_and_their_arrival_are_noted() {
+    let signal = FakeSignal {
+        linked_device: true,
+        synced_contacts: Some(vec![Uuid::parse_str(PEER).unwrap()]),
+        ..Default::default()
+    };
+
+    // The fake answers at once; which line comes first does not matter.
+    let mut notes: Vec<String> = session(FakeOpener::Opens(signal), vec![Command::Start])
+        .into_iter()
+        .filter_map(|seen| match seen {
+            Seen::Note(line) => Some(line),
+            _ => None,
+        })
+        .collect();
+    notes.sort();
+
+    assert_eq!(
+        notes,
+        vec![
+            "contacts from the main phone: 1 saved, complete".to_string(),
+            "contacts requested".to_string(),
+        ]
     );
 }
