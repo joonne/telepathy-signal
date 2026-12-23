@@ -7,11 +7,12 @@
 
 TextChannel::TextChannel(Tp::BaseConnection *connection, Tp::HandleType targetType,
                          uint targetHandle, const QString &targetID, uint initiatorHandle,
-                         const QString &initiatorID, Sender sender,
+                         const QString &initiatorID, Sender sender, Reactor reactor,
                          Acknowledged acknowledged, Typed typed)
     : Tp::BaseChannel(connection->dbusConnection(), connection, TP_QT_IFACE_CHANNEL_TYPE_TEXT,
                       targetType, targetHandle)
     , m_sender(std::move(sender))
+    , m_reactor(std::move(reactor))
     , m_acknowledged(std::move(acknowledged))
     , m_ownTyping(std::move(typed),
                   [] { return QDateTime::currentMSecsSinceEpoch(); })
@@ -72,12 +73,13 @@ void TextChannel::setTitle(const QString &title)
 
 QString TextChannel::sendMessage(const Tp::MessagePartList &parts, uint, Tp::DBusError *error)
 {
+    const std::optional<ReactionToSend> reaction = outgoingReaction(parts);
     const std::optional<QString> text = outgoingText(parts);
-    if (!text) {
+    if (!reaction && !text) {
         error->set(TP_QT_ERROR_INVALID_ARGUMENT, QStringLiteral("Only text/plain can be sent"));
         return QString();
     }
-    const QString token = m_sender(*text);
+    const QString token = reaction ? m_reactor(*reaction) : m_sender(*text);
     if (token.isEmpty())
         error->set(TP_QT_ERROR_NOT_AVAILABLE, QStringLiteral("Cannot send to this chat"));
     return token;

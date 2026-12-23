@@ -4,6 +4,7 @@
 
 #include <functional>
 
+#include "backend.h"
 #include "owntyping.h"
 #include "typists.h"
 
@@ -15,6 +16,9 @@ public:
     // Sends text to the target and returns the message token, or an empty
     // token when the chat cannot send.
     using Sender = std::function<QString(const QString &text)>;
+    // Sends our reaction here and returns its token, or an empty token when
+    // the chat cannot send.
+    using Reactor = std::function<QString(const ReactionToSend &reaction)>;
     // Told the token of each received message the client has stored.
     using Acknowledged = std::function<void(const QString &token)>;
     // Told when we start or stop typing here.
@@ -25,7 +29,7 @@ public:
     TextChannel(Tp::BaseConnection *connection, Tp::HandleType targetType, uint targetHandle,
                 const QString &targetID,
                 uint initiatorHandle, const QString &initiatorID, Sender sender,
-                Acknowledged acknowledged, Typed typed);
+                Reactor reactor, Acknowledged acknowledged, Typed typed);
 
     void receive(const Tp::MessagePartList &parts);
     // The contact started or stopped typing here: their chat state.
@@ -55,5 +59,6 @@ private:
     Typists *m_typists;
     OwnTyping m_ownTyping;
     Sender m_sender;
+    Reactor m_reactor;
     Acknowledged m_acknowledged;
 };

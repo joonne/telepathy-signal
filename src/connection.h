@@ -76,6 +76,9 @@ private:
     QString idFor(uint handle) const;
     QString send(const QString &recipient, const QString &text);
     QString sendToGroup(const QString &group, const QString &text);
+    QString react(const QString &peer, const ReactionToSend &reaction);
+    QString reactInGroup(const QString &group, const ReactionToSend &reaction);
+    ReactionToSend fromUs(ReactionToSend reaction) const;
     bool shareFiles(const QString &chat, const QVariantMap &configuration, const QString &caption);
     quint64 nextSentAt();
     uint setPresence(const QString &status, const QString &message, Tp::DBusError *error);

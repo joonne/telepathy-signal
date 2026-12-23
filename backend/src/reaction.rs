@@ -1,7 +1,8 @@
 //! Reactions: telepathy-signal tells commhistoryd of them, which keeps each
 //! on the message reacted to, and of a new one with a silent line.
 
-use presage::libsignal_service::content::{Content, ContentBody};
+use presage::libsignal_service::content::{Content, ContentBody, DataMessage};
+use presage::libsignal_service::proto::data_message;
 use presage::libsignal_service::protocol::ServiceId;
 
 use crate::group::group_id;
@@ -64,4 +65,32 @@ pub fn reaction_of(content: &Content) -> Option<Reaction> {
         target_sent_at: reaction.target_sent_timestamp?,
         expire_timer: message.expire_timer.unwrap_or(0),
     })
+}
+
+/// Our reaction to a message, or our taking it away.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OwnReaction {
+    /// The emoji given, or the one taken away.
+    pub emoji: String,
+    pub remove: bool,
+    /// The ACI of the reacted message's author, and when it was sent.
+    pub target_author: String,
+    pub target_sent_at: u64,
+}
+
+/// The message bringing our reaction, with our profile key, as with any
+/// message we send.
+pub fn own_reaction(ours: &OwnReaction, sent_at: u64, profile_key: [u8; 32]) -> DataMessage {
+    DataMessage {
+        reaction: Some(data_message::Reaction {
+            emoji: Some(ours.emoji.clone()),
+            remove: Some(ours.remove),
+            target_author_aci: Some(ours.target_author.clone()),
+            target_sent_timestamp: Some(ours.target_sent_at),
+            ..Default::default()
+        }),
+        timestamp: Some(sent_at),
+        profile_key: Some(profile_key.to_vec()),
+        ..Default::default()
+    }
 }

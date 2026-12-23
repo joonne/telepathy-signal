@@ -482,6 +482,15 @@ void PresageBackend::unlinkDevice(uint id)
     signal_backend_unlink_device(m_backend, id);
 }
 
+void PresageBackend::sendReaction(const QString &chat, quint64 sentAt,
+                                  const ReactionToSend &reaction)
+{
+    signal_backend_send_reaction(m_backend, chat.toUtf8().constData(), sentAt,
+                                 reaction.emoji.toUtf8().constData(), reaction.remove,
+                                 reaction.targetAuthor.toUtf8().constData(),
+                                 reaction.targetSentAt);
+}
+
 void PresageBackend::sendTyping(const QString &chat, bool started)
 {
     signal_backend_send_typing(m_backend, chat.toUtf8().constData(), started);

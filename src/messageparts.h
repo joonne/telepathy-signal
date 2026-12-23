@@ -50,6 +50,13 @@ Tp::MessagePartList editParts(const IncomingMessage &edit, uint senderHandle,
 // header part first, then the body.
 std::optional<QString> outgoingText(const Tp::MessagePartList &parts);
 
+// Our reaction, from Messages' extension headers: the message reacted to by
+// its token (x-reaction-to) and its sender's ID (x-reaction-to-sender, none
+// for our own message), the emoji (x-reaction), and x-reaction-removed to
+// take that emoji away. Nothing without the token or the emoji, or for a
+// token not a Signal message's.
+std::optional<ReactionToSend> outgoingReaction(const Tp::MessagePartList &parts);
+
 // A delivery report for the sent message with this token. It carries no
 // delivery-echo: commhistoryd would store an echo as a second message.
 Tp::MessagePartList deliveryReport(const QString &token, uint recipientHandle,

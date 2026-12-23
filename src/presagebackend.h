@@ -30,6 +30,7 @@ public:
     void linkDevice(const QString &url) override;
     void unlinkDevice(uint id) override;
     void sendTyping(const QString &chat, bool started) override;
+    void sendReaction(const QString &chat, quint64 sentAt, const ReactionToSend &reaction) override;
 
 private:
     SignalBackend *m_backend;

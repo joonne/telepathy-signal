@@ -39,6 +39,15 @@ struct OutgoingMessage
     QString text;
 };
 
+// Our reaction to a message: the emoji given, or taken away with remove.
+struct ReactionToSend
+{
+    QString emoji;
+    bool remove = false;
+    QString targetAuthor; // the ID the message's sender has here: our number for ours
+    quint64 targetSentAt = 0;
+};
+
 // A file to send, read from what the share plugin handed over.
 struct SharedFile
 {
@@ -157,6 +166,10 @@ public:
     // The user started or stopped typing in the chat: a peer's ACI or a
     // group's public identifier.
     virtual void sendTyping(const QString &chat, bool started) = 0;
+    // Our reaction, sent at sentAt, in the chat: a peer's ACI or a group's
+    // public identifier. Failures name the chat.
+    virtual void sendReaction(const QString &chat, quint64 sentAt,
+                              const ReactionToSend &reaction) = 0;
 
 Q_SIGNALS:
     void connected();

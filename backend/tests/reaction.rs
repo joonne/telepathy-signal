@@ -6,7 +6,7 @@ use presage::libsignal_service::prelude::Uuid;
 use presage::libsignal_service::proto::data_message::Reaction as ReactionProto;
 use presage::libsignal_service::protocol::{Aci, DeviceId, ServiceId};
 use signal_backend::group::group_id;
-use signal_backend::reaction::{Reaction, reaction};
+use signal_backend::reaction::{OwnReaction, Reaction, own_reaction, reaction};
 
 const PEER: &str = "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a";
 const ME: &str = "5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9";
@@ -143,4 +143,46 @@ fn a_reaction_without_its_emoji_or_target_is_none() {
     assert_eq!(reaction(&reacting(no_emoji, DataMessage::default())), None);
     assert_eq!(reaction(&reacting(no_target, DataMessage::default())), None);
     assert_eq!(reaction(&reacting(no_author, DataMessage::default())), None);
+}
+
+#[test]
+fn builds_our_reaction_to_a_message() {
+    let ours = OwnReaction {
+        emoji: "👍".to_owned(),
+        remove: false,
+        target_author: PEER.to_owned(),
+        target_sent_at: TARGET,
+    };
+
+    assert_eq!(
+        own_reaction(&ours, REACTED_AT, [9; 32]),
+        DataMessage {
+            reaction: Some(ReactionProto {
+                emoji: Some("👍".to_owned()),
+                remove: Some(false),
+                target_author_aci: Some(PEER.to_owned()),
+                target_sent_timestamp: Some(TARGET),
+                ..Default::default()
+            }),
+            timestamp: Some(REACTED_AT),
+            profile_key: Some([9; 32].to_vec()),
+            ..Default::default()
+        }
+    );
+}
+
+// Signal takes a reaction away by naming the emoji taken away.
+#[test]
+fn takes_our_reaction_away_by_its_emoji() {
+    let ours = OwnReaction {
+        emoji: "👍".to_owned(),
+        remove: true,
+        target_author: PEER.to_owned(),
+        target_sent_at: TARGET,
+    };
+
+    let reaction = own_reaction(&ours, REACTED_AT, [9; 32]).reaction.unwrap();
+
+    assert_eq!(reaction.emoji.as_deref(), Some("👍"));
+    assert_eq!(reaction.remove, Some(true));
 }

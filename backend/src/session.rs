@@ -39,7 +39,7 @@ use crate::linked::{LinkBook, Linked};
 use crate::lookups::{Lookup, Lookups};
 use crate::outgoing::{self, SendFailure};
 use crate::quote::{Quoted, author_name, quoted, quoted_text};
-use crate::reaction::{Reaction, reaction, reaction_of};
+use crate::reaction::{OwnReaction, Reaction, own_reaction, reaction, reaction_of};
 use crate::receipt::{Kind, read_elsewhere, receipt};
 use crate::revision::{Edit, Revision, revision};
 use crate::storage::keep_storage;
@@ -268,6 +268,13 @@ pub enum Command {
         files: Vec<OutgoingFile>,
         caption: Option<String>,
     },
+    /// Our reaction, sent at `sent_at`, to a message in the chat with this
+    /// peer's ACI or group's public identifier.
+    SendReaction {
+        chat: String,
+        sent_at: u64,
+        reaction: OwnReaction,
+    },
     /// Report the stored groups we are in or invited to.
     ListGroups,
     /// Find which of these address book numbers are on Signal.
@@ -424,6 +431,24 @@ pub async fn run(
                         chat,
                         sent_at,
                         (files, caption),
+                    ));
+                }
+                None => events.send_failed(&chat, sent_at, SendFailure::Temporary),
+            },
+            Command::SendReaction {
+                chat,
+                sent_at,
+                reaction,
+            } => match &connection {
+                Some(connection) => {
+                    let key = connection.groups.borrow().get(&chat).cloned();
+                    tokio::task::spawn_local(send_reaction(
+                        connection.signal.clone(),
+                        events.clone(),
+                        key,
+                        chat,
+                        sent_at,
+                        reaction,
                     ));
                 }
                 None => events.send_failed(&chat, sent_at, SendFailure::Temporary),
@@ -1221,10 +1246,7 @@ async fn send_files(
             .collect();
         match key {
             Some(key) => {
-                let stored = signal.group(&key).await.ok_or(SendFailure::Permanent)?;
-                if membership(&stored, &signal.own_ids()) != Some(Membership::Member) {
-                    return Err(SendFailure::Permanent);
-                }
+                let stored = group_to_send_to(&mut signal, &key).await?;
                 let attachments = signal.upload(uploads).await?;
                 let message = DataMessage {
                     body,
@@ -1252,6 +1274,59 @@ async fn send_files(
     report(&*events, &chat, sent_at, sent.await);
 }
 
+/// The stored group with this master key, if we can send to it: a group we
+/// left, or were removed from, takes no more messages from us.
+async fn group_to_send_to(
+    signal: &mut impl Signal,
+    key: &[u8],
+) -> Result<StoredGroup, SendFailure> {
+    let stored = signal.group(key).await.ok_or(SendFailure::Permanent)?;
+    if membership(&stored, &signal.own_ids()) != Some(Membership::Member) {
+        return Err(SendFailure::Permanent);
+    }
+    Ok(stored)
+}
+
+/// Sends our reaction to a peer, or to the group with this master key. It
+/// is no line of its own: no expiry is reported for it.
+async fn send_reaction(
+    mut signal: impl Signal,
+    events: Rc<impl Events>,
+    key: Option<Vec<u8>>,
+    chat: String,
+    sent_at: u64,
+    reaction: OwnReaction,
+) {
+    let sent = async {
+        // The connection names us by our number.
+        let reaction = if reaction.target_author == signal.own_number() {
+            OwnReaction {
+                target_author: signal.own_ids().aci,
+                ..reaction
+            }
+        } else {
+            reaction
+        };
+        let message = own_reaction(&reaction, sent_at, signal.profile_key());
+        match key {
+            Some(key) => {
+                let stored = group_to_send_to(&mut signal, &key).await?;
+                let message = DataMessage {
+                    body: None,
+                    reaction: message.reaction,
+                    ..group_outgoing("", sent_at, &key, &stored, signal.profile_key())
+                };
+                signal.send_to_group(&key, message, sent_at).await
+            }
+            None => {
+                let peer = outgoing::recipient(&chat)?;
+                signal.send(peer, message, sent_at).await
+            }
+        }
+    };
+    report(&*events, &chat, sent_at, sent.await.map(|()| 0));
+}
+
 async fn send_to_group(
     mut signal: impl Signal,
     events: Rc<impl Events>,
@@ -1262,11 +1337,7 @@ async fn send_to_group(
 ) {
     let sent = async {
         let key = key.ok_or(SendFailure::Permanent)?;
-        let stored = signal.group(&key).await.ok_or(SendFailure::Permanent)?;
-        // A group we left, or were removed from, takes no more messages from us.
-        if membership(&stored, &signal.own_ids()) != Some(Membership::Member) {
-            return Err(SendFailure::Permanent);
-        }
+        let stored = group_to_send_to(&mut signal, &key).await?;
         let message = group_outgoing(&text, sent_at, &key, &stored, signal.profile_key());
         signal
             .send_to_group(&key, message, sent_at)

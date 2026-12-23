@@ -81,6 +81,24 @@ std::optional<QString> outgoingText(const Tp::MessagePartList &parts)
     return texts.join(QLatin1Char('\n'));
 }
 
+std::optional<ReactionToSend> outgoingReaction(const Tp::MessagePartList &parts)
+{
+    if (parts.isEmpty())
+        return std::nullopt;
+    const Tp::MessagePart &header = parts.first();
+    const QString target = header.value(QStringLiteral("x-reaction-to")).variant().toString();
+    ReactionToSend reaction;
+    reaction.targetAuthor =
+        header.value(QStringLiteral("x-reaction-to-sender")).variant().toString();
+    reaction.emoji = header.value(QStringLiteral("x-reaction")).variant().toString();
+    reaction.remove = header.value(QStringLiteral("x-reaction-removed")).variant().toBool();
+    bool sentAt = false;
+    reaction.targetSentAt = target.section(QLatin1Char('/'), -1).toULongLong(&sentAt);
+    if (!sentAt || !target.contains(QLatin1Char('/')) || reaction.emoji.isEmpty())
+        return std::nullopt;
+    return reaction;
+}
+
 Tp::MessagePartList deliveryReport(const QString &token, uint recipientHandle,
                                    const QString &recipientId, Tp::DeliveryStatus status)
 {

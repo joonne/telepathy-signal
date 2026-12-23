@@ -33,6 +33,13 @@ namespace {
 
 const QString Account = QStringLiteral("+358401234567");
 
+struct SentReaction
+{
+    QString chat;
+    quint64 sentAt = 0;
+    ReactionToSend reaction;
+};
+
 class FakeBackend : public Backend
 {
 public:
@@ -73,10 +80,15 @@ public:
     void linkDevice(const QString &url) override { linking << url; }
     void unlinkDevice(uint id) override { unlinked << id; }
     void sendTyping(const QString &chat, bool started) override { typed << qMakePair(chat, started); }
+    void sendReaction(const QString &chat, quint64 sentAt, const ReactionToSend &reaction) override
+    {
+        reactions << SentReaction{chat, sentAt, reaction};
+    }
 
     int starts = 0;
     int stops = 0;
     QList<OutgoingMessage> sent;
+    QList<SentReaction> reactions;
     QList<QPair<QString, quint64>> acknowledged;
     QList<QPair<QString, quint64>> markedRead;
     QList<QPair<QString, bool>> typed;
@@ -2097,6 +2109,57 @@ private Q_SLOTS:
                  Alice + QLatin1Char('/') + QString::number(sent.sentAt));
     }
 
+    void reactingInAChatGoesToThePeer()
+    {
+        connectAndGoOnline();
+        const QDBusObjectPath channel =
+            ensureTextChannel(Alice).arguments().value(1).value<QDBusObjectPath>();
+
+        const QDBusMessage reply =
+            sendReaction(channel, Alice + QStringLiteral("/1764250000123"), Alice);
+
+        QCOMPARE(reply.errorName(), QString());
+        QCOMPARE(m_backend->sent.size(), 0);
+        QCOMPARE(m_backend->reactions.size(), 1);
+        const SentReaction sent = m_backend->reactions.first();
+        QCOMPARE(sent.chat, Alice);
+        QCOMPARE(sent.reaction.emoji, QStringLiteral("👍"));
+        QCOMPARE(sent.reaction.targetAuthor, Alice);
+        QCOMPARE(sent.reaction.targetSentAt, quint64(1764250000123));
+        QVERIFY(sent.sentAt > 0);
+        QCOMPARE(reply.arguments().value(0).toString(),
+                 Alice + QLatin1Char('/') + QString::number(sent.sentAt));
+    }
+
+    // Signal names the author of our own message by our account: the
+    // backend knows it by our number.
+    void reactingToOurOwnMessageNamesUs()
+    {
+        connectAndGoOnline();
+        const QDBusObjectPath channel =
+            ensureTextChannel(Alice).arguments().value(1).value<QDBusObjectPath>();
+
+        sendReaction(channel, Alice + QStringLiteral("/1764250000123"), QString());
+
+        QCOMPARE(m_backend->reactions.size(), 1);
+        QCOMPARE(m_backend->reactions.first().reaction.targetAuthor, Account);
+    }
+
+    void reactingInARoomGoesToTheGroup()
+    {
+        connectAndGoOnline();
+        const QDBusObjectPath room = ensureRoom(Group).arguments().value(1).value<QDBusObjectPath>();
+
+        const QDBusMessage reply =
+            sendReaction(room, Alice + QStringLiteral("/1764250000123"), Alice);
+
+        QCOMPARE(reply.errorName(), QString());
+        QCOMPARE(m_backend->reactions.size(), 1);
+        QCOMPARE(m_backend->reactions.first().chat, Group);
+        QCOMPARE(reply.arguments().value(0).toString(),
+                 Group + QLatin1Char('/') + QString::number(m_backend->reactions.first().sentAt));
+    }
+
     // commhistoryd stores anything but MessageSent as a second outbound event.
     void successfulSendEmitsOnlyMessageSent()
     {
@@ -2207,11 +2270,28 @@ private:
         Tp::MessagePart body;
         body[QStringLiteral("content-type")] = QDBusVariant(QStringLiteral("text/plain"));
         body[QStringLiteral("content")] = QDBusVariant(text);
+        return sendParts(channel, {header, body});
+    }
+
+    QDBusMessage sendParts(const QDBusObjectPath &channel, const Tp::MessagePartList &parts)
+    {
         QDBusMessage send = QDBusMessage::createMethodCall(
             m_connection->busName(), channel.path(), TP_QT_IFACE_CHANNEL_INTERFACE_MESSAGES,
             QStringLiteral("SendMessage"));
-        send << QVariant::fromValue(Tp::MessagePartList{header, body}) << 0u;
+        send << QVariant::fromValue(parts) << 0u;
         return m_bus->connection().call(send);
+    }
+
+    // Our reaction, as Messages sends one, to the message with this token.
+    QDBusMessage sendReaction(const QDBusObjectPath &channel, const QString &target,
+                              const QString &targetSender)
+    {
+        Tp::MessagePart header;
+        header[QStringLiteral("x-reaction-to")] = QDBusVariant(target);
+        if (!targetSender.isEmpty())
+            header[QStringLiteral("x-reaction-to-sender")] = QDBusVariant(targetSender);
+        header[QStringLiteral("x-reaction")] = QDBusVariant(QStringLiteral("👍"));
+        return sendParts(channel, {header});
     }
 
     QDBusMessage callGroups(const QString &method, const QVariantList &arguments)

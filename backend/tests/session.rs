@@ -22,7 +22,7 @@ use signal_backend::device::Device;
 use signal_backend::group::{GroupInfo, Ids, Membership, StoredGroup, group_id};
 use signal_backend::incoming::{Incoming, SavedFile};
 use signal_backend::outgoing::SendFailure;
-use signal_backend::reaction::Reaction;
+use signal_backend::reaction::{OwnReaction, Reaction};
 use signal_backend::receipt::Kind;
 use signal_backend::session::{
     Arrival, Chat, Command, Events, Failure, Opener, Signal, backoff, run,
@@ -1818,6 +1818,135 @@ fn sends_before_start_fail_for_now() {
         vec![Seen::SendFailed(
             PEER.into(),
             1_700_000_000_002,
+            SendFailure::Temporary
+        )]
+    );
+}
+
+fn react(chat: &str, remove: bool) -> Command {
+    Command::SendReaction {
+        chat: chat.into(),
+        sent_at: 1_700_000_000_009,
+        reaction: OwnReaction {
+            emoji: "👍".into(),
+            remove,
+            target_author: PEER.into(),
+            target_sent_at: 1_700_000_000_001,
+        },
+    }
+}
+
+#[test]
+fn reactions_go_to_the_peer() {
+    let signal = FakeSignal {
+        chat_timer: Some((3600, 2)),
+        ..Default::default()
+    };
+
+    let seen = session(
+        FakeOpener::Opens(signal.clone()),
+        vec![Command::Start, react(PEER, false)],
+    );
+
+    // A reaction is no line of its own, to disappear.
+    assert_eq!(seen, vec![Seen::Connected, Seen::Listed(vec![])]);
+    let sent = signal.sent.borrow();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].0, aci(PEER));
+    let reaction = sent[0].1.reaction.as_ref().unwrap();
+    assert_eq!(reaction.emoji.as_deref(), Some("👍"));
+    assert_eq!(reaction.target_sent_timestamp, Some(1_700_000_000_001));
+    assert_eq!(sent[0].1.profile_key, Some(OUR_KEY.to_vec()));
+    assert_eq!(sent[0].2, 1_700_000_000_009);
+}
+
+#[test]
+fn reactions_go_to_a_group() {
+    let signal = FakeSignal {
+        group: Some(StoredGroup {
+            timer: 600,
+            ..book_club()
+        }),
+        group_keys: vec![GROUP_KEY.to_vec()],
+        ..Default::default()
+    };
+
+    let seen = session(
+        FakeOpener::Opens(signal.clone()),
+        vec![Command::Start, react(&group_id(&GROUP_KEY).unwrap(), true)],
+    );
+
+    assert_eq!(seen, vec![Seen::Connected, Seen::Listed(vec![])]);
+    let sent = signal.group_sent.borrow();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].0, GROUP_KEY.to_vec());
+    assert_eq!(sent[0].1.body, None);
+    assert_eq!(sent[0].1.reaction.as_ref().unwrap().remove, Some(true));
+    assert_eq!(
+        sent[0].1.group_v2.as_ref().and_then(|group| group.revision),
+        Some(4)
+    );
+}
+
+// The connection names us by our number: the message is from our account.
+#[test]
+fn reactions_to_our_own_messages_name_our_account() {
+    let signal = FakeSignal::default();
+    let mut command = react(PEER, false);
+    if let Command::SendReaction { reaction, .. } = &mut command {
+        reaction.target_author = OUR_NUMBER.into();
+    }
+
+    session(
+        FakeOpener::Opens(signal.clone()),
+        vec![Command::Start, command],
+    );
+
+    let sent = signal.sent.borrow();
+    assert_eq!(
+        sent[0]
+            .1
+            .reaction
+            .as_ref()
+            .unwrap()
+            .target_author_aci
+            .as_deref(),
+        Some(ME)
+    );
+}
+
+#[test]
+fn failed_reactions_are_reported() {
+    let signal = FakeSignal {
+        send_fails: Some(SendFailure::Temporary),
+        ..Default::default()
+    };
+
+    let seen = session(
+        FakeOpener::Opens(signal),
+        vec![Command::Start, react(PEER, false)],
+    );
+
+    assert_eq!(
+        seen.last(),
+        Some(&Seen::SendFailed(
+            PEER.into(),
+            1_700_000_000_009,
+            SendFailure::Temporary
+        ))
+    );
+}
+
+#[test]
+fn reactions_before_start_fail_for_now() {
+    assert_eq!(
+        session(
+            FakeOpener::Opens(FakeSignal::default()),
+            vec![react(PEER, false)]
+        ),
+        vec![Seen::SendFailed(
+            PEER.into(),
+            1_700_000_000_009,
             SendFailure::Temporary
         )]
     );

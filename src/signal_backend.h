@@ -170,6 +170,12 @@ void signal_backend_send_files(SignalBackend *backend, const char *chat, uint64_
 // group is the group's public identifier; a failure names the group.
 void signal_backend_send_to_group(SignalBackend *backend, const char *group, uint64_t sent_at,
                                   const char *text);
+// Our reaction to the message target_author sent at target_sent_at, in the
+// chat with a peer's ACI or a group's public identifier; remove takes the
+// emoji away. target_author is our number for our own message.
+void signal_backend_send_reaction(SignalBackend *backend, const char *chat, uint64_t sent_at,
+                                  const char *emoji, bool remove, const char *target_author,
+                                  uint64_t target_sent_at);
 void signal_backend_acknowledge(SignalBackend *backend, const char *sender, uint64_t sent_at);
 
 // Tells the sender that the user read its message sent at sent_at.

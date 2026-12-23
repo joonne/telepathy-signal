@@ -152,6 +152,66 @@ private Q_SLOTS:
         QCOMPARE(outgoingText({header, body}), std::optional<QString>(QStringLiteral("reply")));
     }
 
+    // Messages names the reacted message by its token and its sender.
+    void anOutgoingReactionNamesItsMessage()
+    {
+        Tp::MessagePart header;
+        header[QStringLiteral("x-reaction-to")] =
+            QDBusVariant(QStringLiteral("group-id/1700000000001"));
+        header[QStringLiteral("x-reaction-to-sender")] = QDBusVariant(QStringLiteral("peer-aci"));
+        header[QStringLiteral("x-reaction")] = QDBusVariant(QStringLiteral("👍"));
+
+        const std::optional<ReactionToSend> reaction = outgoingReaction({header});
+
+        QVERIFY(reaction.has_value());
+        QCOMPARE(reaction->emoji, QStringLiteral("👍"));
+        QCOMPARE(reaction->remove, false);
+        QCOMPARE(reaction->targetAuthor, QStringLiteral("peer-aci"));
+        QCOMPARE(reaction->targetSentAt, quint64(1700000000001));
+    }
+
+    // Signal takes a reaction away by the emoji taken away.
+    void anOutgoingReactionCanBeTakenAway()
+    {
+        Tp::MessagePart header;
+        header[QStringLiteral("x-reaction-to")] = QDBusVariant(QStringLiteral("peer/5"));
+        header[QStringLiteral("x-reaction-to-sender")] = QDBusVariant(QStringLiteral("peer"));
+        header[QStringLiteral("x-reaction")] = QDBusVariant(QStringLiteral("👍"));
+        header[QStringLiteral("x-reaction-removed")] = QDBusVariant(true);
+
+        QCOMPARE(outgoingReaction({header})->remove, true);
+    }
+
+    // Our own message has no sender here: the reaction names none.
+    void aReactionToOurMessageNamesNoSender()
+    {
+        Tp::MessagePart header;
+        header[QStringLiteral("x-reaction-to")] = QDBusVariant(QStringLiteral("peer/5"));
+        header[QStringLiteral("x-reaction")] = QDBusVariant(QStringLiteral("👍"));
+
+        const std::optional<ReactionToSend> reaction = outgoingReaction({header});
+
+        QVERIFY(reaction.has_value());
+        QCOMPARE(reaction->targetAuthor, QString());
+    }
+
+    void aReactionNeedsItsMessageAndAnEmoji()
+    {
+        Tp::MessagePart whole;
+        whole[QStringLiteral("x-reaction-to")] = QDBusVariant(QStringLiteral("peer/5"));
+        whole[QStringLiteral("x-reaction-to-sender")] = QDBusVariant(QStringLiteral("peer"));
+        whole[QStringLiteral("x-reaction")] = QDBusVariant(QStringLiteral("👍"));
+        for (const QString &key : {QStringLiteral("x-reaction-to"), QStringLiteral("x-reaction")}) {
+            Tp::MessagePart header = whole;
+            header.remove(key);
+            QVERIFY2(!outgoingReaction({header}), qPrintable(key));
+        }
+        Tp::MessagePart badToken = whole;
+        badToken[QStringLiteral("x-reaction-to")] = QDBusVariant(QStringLiteral("peer/soon"));
+        QVERIFY(!outgoingReaction({badToken}));
+        QVERIFY(!outgoingReaction({}));
+    }
+
     void outgoingWithoutPlainTextHasNoText()
     {
         Tp::MessagePart header;

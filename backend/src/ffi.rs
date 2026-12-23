@@ -12,7 +12,7 @@ use crate::group::GroupInfo;
 use crate::incoming::Incoming;
 use crate::outgoing::SendFailure;
 use crate::presage_signal::store_path;
-use crate::reaction::Reaction;
+use crate::reaction::{OwnReaction, Reaction};
 use crate::receipt::Kind;
 use crate::session::{self, Command, Events, Failure, Opener};
 use crate::timer::TimerChange;
@@ -569,6 +569,35 @@ pub unsafe extern "C" fn signal_backend_send_to_group(
         group: rust_string(group),
         sent_at,
         text: rust_string(text),
+    });
+}
+
+/// Our reaction to the message `target_author` sent at `target_sent_at`, in
+/// the chat with this peer's ACI or group's public identifier; `remove`
+/// takes the emoji away. `target_author` is our number for our own message.
+///
+/// # Safety
+/// `backend` comes from signal_backend_new() and is not freed; `chat`,
+/// `emoji` and `target_author` are NUL-terminated strings.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn signal_backend_send_reaction(
+    backend: *mut SignalBackend,
+    chat: *const c_char,
+    sent_at: u64,
+    emoji: *const c_char,
+    remove: bool,
+    target_author: *const c_char,
+    target_sent_at: u64,
+) {
+    unsafe { &*backend }.command(Command::SendReaction {
+        chat: rust_string(chat),
+        sent_at,
+        reaction: OwnReaction {
+            emoji: rust_string(emoji),
+            remove,
+            target_author: rust_string(target_author),
+            target_sent_at,
+        },
     });
 }
 

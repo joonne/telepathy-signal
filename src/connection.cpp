@@ -523,6 +523,7 @@ Tp::BaseChannelPtr SignalConnection::channelFor(const QVariantMap &request, Tp::
     return Tp::BaseChannelPtr(new TextChannel(
         this, Tp::HandleTypeContact, target, targetID, initiator, idFor(initiator),
         [this, targetID](const QString &text) { return send(targetID, text); },
+        [this, targetID](const ReactionToSend &reaction) { return react(targetID, reaction); },
         [this](const QString &token) { onAcknowledged(token); },
         [this, targetID](bool started) { m_backend->sendTyping(targetID, started); }));
 }
@@ -544,6 +545,7 @@ Tp::BaseChannelPtr SignalConnection::roomFor(const QVariantMap &request, Tp::DBu
     auto channel = new TextChannel(
         this, Tp::HandleTypeRoom, room, group, initiator, idFor(initiator),
         [this, group](const QString &text) { return sendToGroup(group, text); },
+        [this, group](const ReactionToSend &reaction) { return reactInGroup(group, reaction); },
         [this](const QString &token) { onAcknowledged(token); },
         [this, group](bool started) { m_backend->sendTyping(group, started); });
     channel->setTitle(m_titles.value(group));
@@ -685,6 +687,29 @@ QString SignalConnection::sendToGroup(const QString &group, const QString &text)
     message.text = text;
     m_backend->send(message);
     return messageToken(group, message.sentAt);
+}
+
+// A reaction to our own message names no sender: it is from us.
+QString SignalConnection::react(const QString &peer, const ReactionToSend &reaction)
+{
+    const quint64 sentAt = nextSentAt();
+    m_backend->sendReaction(peer, sentAt, fromUs(reaction));
+    return messageToken(peer, sentAt);
+}
+
+QString SignalConnection::reactInGroup(const QString &group, const ReactionToSend &reaction)
+{
+    const quint64 sentAt = nextSentAt();
+    m_groupSends.insert(sentAt, group);
+    m_backend->sendReaction(group, sentAt, fromUs(reaction));
+    return messageToken(group, sentAt);
+}
+
+ReactionToSend SignalConnection::fromUs(ReactionToSend reaction) const
+{
+    if (reaction.targetAuthor.isEmpty())
+        reaction.targetAuthor = selfID();
+    return reaction;
 }
 
 // The timestamp identifies the message to Signal, so keep it unique.
