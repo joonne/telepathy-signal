@@ -598,6 +598,28 @@ pub unsafe extern "C" fn signal_backend_send_to_group(
     });
 }
 
+/// Our edit, sent at `sent_at`, of our message sent at `target_sent_at` in
+/// the chat with this peer's ACI or group's public identifier.
+///
+/// # Safety
+/// `backend` comes from signal_backend_new() and is not freed; `chat` and
+/// `text` are NUL-terminated strings.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn signal_backend_send_edit(
+    backend: *mut SignalBackend,
+    chat: *const c_char,
+    sent_at: u64,
+    target_sent_at: u64,
+    text: *const c_char,
+) {
+    unsafe { &*backend }.command(Command::SendEdit {
+        chat: rust_string(chat),
+        sent_at,
+        target_sent_at,
+        text: rust_string(text),
+    });
+}
+
 /// Our reaction to the message `target_author` sent at `target_sent_at`, in
 /// the chat with this peer's ACI or group's public identifier; `remove`
 /// takes the emoji away. `target_author` is our number for our own message.

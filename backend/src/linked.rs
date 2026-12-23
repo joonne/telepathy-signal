@@ -15,6 +15,8 @@ use crate::group::GroupInfo;
 use crate::incoming::Incoming;
 use crate::links::Links;
 use crate::outgoing::SendFailure;
+use crate::quote::OutgoingQuote;
+use crate::reaction::OwnReaction;
 use crate::reaction::Reaction;
 use crate::receipt::Kind;
 use crate::session::{Command, Events, Failure};
@@ -94,7 +96,47 @@ impl LinkBook {
                 recipient: self.account(&recipient),
                 sent_at,
                 text,
+                quote: quote.map(|quote| OutgoingQuote {
+                    author: self.account(&quote.author),
+                    ..quote
+                }),
+            },
+            Command::SendToGroup {
+                group,
+                sent_at,
+                text,
                 quote,
+            } => Command::SendToGroup {
+                group,
+                sent_at,
+                text,
+                quote: quote.map(|quote| OutgoingQuote {
+                    author: self.account(&quote.author),
+                    ..quote
+                }),
+            },
+            Command::SendReaction {
+                chat,
+                sent_at,
+                reaction,
+            } => Command::SendReaction {
+                chat: self.account(&chat),
+                sent_at,
+                reaction: OwnReaction {
+                    target_author: self.account(&reaction.target_author),
+                    ..reaction
+                },
+            },
+            Command::SendEdit {
+                chat,
+                sent_at,
+                target_sent_at,
+                text,
+            } => Command::SendEdit {
+                chat: self.account(&chat),
+                sent_at,
+                target_sent_at,
+                text,
             },
             Command::Acknowledge { sender, sent_at } => Command::Acknowledge {
                 sender: self.account(&sender),

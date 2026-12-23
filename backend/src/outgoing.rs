@@ -1,4 +1,4 @@
-use presage::libsignal_service::content::DataMessage;
+use presage::libsignal_service::content::{DataMessage, EditMessage};
 use presage::libsignal_service::prelude::ServiceError;
 use presage::libsignal_service::protocol::ServiceId;
 use presage::libsignal_service::sender::MessageSenderError;
@@ -21,6 +21,15 @@ pub fn outgoing(text: &str, sent_at: u64, profile_key: [u8; 32]) -> DataMessage 
         timestamp: Some(sent_at),
         profile_key: Some(profile_key.to_vec()),
         ..Default::default()
+    }
+}
+
+/// Our edit of our message sent at `target_sent_at`: the new text, as a
+/// message of its own sent at `sent_at`.
+pub fn edit(text: &str, sent_at: u64, target_sent_at: u64, profile_key: [u8; 32]) -> EditMessage {
+    EditMessage {
+        target_sent_timestamp: Some(target_sent_at),
+        data_message: Some(outgoing(text, sent_at, profile_key)),
     }
 }
 

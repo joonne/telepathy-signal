@@ -44,6 +44,8 @@ void signal_backend_send_to_group(SignalBackend *backend, const char *group, uin
     backend->sentToGroups.push_back({group, sent_at, text});
 }
 
+void signal_backend_send_edit(SignalBackend *, const char *, uint64_t, uint64_t, const char *) {}
+
 void signal_backend_send_reaction(SignalBackend *, const char *, uint64_t, const char *, bool,
                                   const char *, uint64_t)
 {

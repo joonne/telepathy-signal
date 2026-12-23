@@ -181,6 +181,19 @@ private Q_SLOTS:
         QVERIFY(!outgoingQuote({}));
     }
 
+    // An edit supersedes our message, by its token (Telepathy's own header).
+    void anOutgoingEditNamesTheMessageItSupersedes()
+    {
+        Tp::MessagePart header;
+        header[QStringLiteral("supersedes")] = QDBusVariant(QStringLiteral("peer/1700000000001"));
+        Tp::MessagePart other;
+        other[QStringLiteral("x-commhistory-event-id")] = QDBusVariant(42);
+
+        QCOMPARE(supersededSentAt({header}), std::optional<quint64>(1700000000001));
+        QCOMPARE(supersededSentAt({other}), std::optional<quint64>());
+        QCOMPARE(supersededSentAt({}), std::optional<quint64>());
+    }
+
     // Messages names the reacted message by its token and its sender.
     void anOutgoingReactionNamesItsMessage()
     {

@@ -8,9 +8,9 @@ use signal_backend::ffi::{
     signal_backend_accept_invitation, signal_backend_acknowledge,
     signal_backend_decline_invitation, signal_backend_discover, signal_backend_forget,
     signal_backend_found, signal_backend_free, signal_backend_list_groups,
-    signal_backend_mark_read, signal_backend_send, signal_backend_send_files,
-    signal_backend_send_reaction, signal_backend_send_to_group, signal_backend_set_profile_name,
-    signal_backend_start,
+    signal_backend_mark_read, signal_backend_send, signal_backend_send_edit,
+    signal_backend_send_files, signal_backend_send_reaction, signal_backend_send_to_group,
+    signal_backend_set_profile_name, signal_backend_start,
 };
 use signal_backend::group::{GroupInfo, Membership};
 use signal_backend::incoming::{Incoming, SavedFile};
@@ -654,6 +654,7 @@ fn a_backend_without_a_store_reports_not_registered_before_free_returns() {
             c"peer".as_ptr(),
             9,
         );
+        signal_backend_send_edit(backend, c"peer".as_ptr(), 17, 9, c"hi again".as_ptr());
         signal_backend_free(backend);
     }
 
@@ -664,7 +665,8 @@ fn a_backend_without_a_store_reports_not_registered_before_free_returns() {
             Seen::SendFailed("peer".into(), 9, 0),
             Seen::SendFailed("group".into(), 11, 0),
             Seen::SendFailed("peer".into(), 15, 0),
-            Seen::SendFailed("group".into(), 16, 0)
+            Seen::SendFailed("group".into(), 16, 0),
+            Seen::SendFailed("peer".into(), 17, 0)
         ]
     );
 }

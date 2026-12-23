@@ -14,7 +14,7 @@ use chrono::{TimeZone, Utc};
 use futures_util::stream::{self, LocalBoxStream, StreamExt};
 use presage::libsignal_service::Profile;
 use presage::libsignal_service::content::{
-    AttachmentPointer, Content, ContentBody, DataMessage, Metadata,
+    AttachmentPointer, Content, ContentBody, DataMessage, EditMessage, Metadata,
 };
 use presage::libsignal_service::prelude::Uuid;
 use presage::libsignal_service::protocol::{Aci, DeviceId, ServiceId};
@@ -197,6 +197,24 @@ impl Signal for ScriptedSignal {
         &mut self,
         _master_key: &[u8],
         _message: DataMessage,
+        _sent_at: u64,
+    ) -> Result<(), SendFailure> {
+        Err(SendFailure::Permanent)
+    }
+
+    async fn send_edit(
+        &mut self,
+        _peer: ServiceId,
+        _edit: EditMessage,
+        _sent_at: u64,
+    ) -> Result<(), SendFailure> {
+        Ok(())
+    }
+
+    async fn send_edit_to_group(
+        &mut self,
+        _master_key: &[u8],
+        _edit: EditMessage,
         _sent_at: u64,
     ) -> Result<(), SendFailure> {
         Err(SendFailure::Permanent)

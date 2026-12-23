@@ -21,6 +21,9 @@ public:
     // Sends our reaction here and returns its token, or an empty token when
     // the chat cannot send.
     using Reactor = std::function<QString(const ReactionToSend &reaction)>;
+    // Sends our edit, with its new text, of our message sent at targetSentAt
+    // and returns its token, or an empty token when the chat cannot send.
+    using Editor = std::function<QString(quint64 targetSentAt, const QString &text)>;
     // Told the token of each received message the client has stored.
     using Acknowledged = std::function<void(const QString &token)>;
     // Told when we start or stop typing here.
@@ -31,7 +34,7 @@ public:
     TextChannel(Tp::BaseConnection *connection, Tp::HandleType targetType, uint targetHandle,
                 const QString &targetID,
                 uint initiatorHandle, const QString &initiatorID, Sender sender,
-                Reactor reactor, Acknowledged acknowledged, Typed typed);
+                Reactor reactor, Editor editor, Acknowledged acknowledged, Typed typed);
 
     void receive(const Tp::MessagePartList &parts);
     // The contact started or stopped typing here: their chat state.
@@ -62,5 +65,6 @@ private:
     OwnTyping m_ownTyping;
     Sender m_sender;
     Reactor m_reactor;
+    Editor m_editor;
     Acknowledged m_acknowledged;
 };

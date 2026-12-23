@@ -33,6 +33,14 @@ namespace {
 
 const QString Account = QStringLiteral("+358401234567");
 
+struct SentEdit
+{
+    QString chat;
+    quint64 sentAt = 0;
+    quint64 targetSentAt = 0;
+    QString text;
+};
+
 struct SentReaction
 {
     QString chat;
@@ -84,11 +92,17 @@ public:
     {
         reactions << SentReaction{chat, sentAt, reaction};
     }
+    void sendEdit(const QString &chat, quint64 sentAt, quint64 targetSentAt,
+                  const QString &text) override
+    {
+        edits << SentEdit{chat, sentAt, targetSentAt, text};
+    }
 
     int starts = 0;
     int stops = 0;
     QList<OutgoingMessage> sent;
     QList<SentReaction> reactions;
+    QList<SentEdit> edits;
     QList<QPair<QString, quint64>> acknowledged;
     QList<QPair<QString, quint64>> markedRead;
     QList<QPair<QString, bool>> typed;
@@ -2133,6 +2147,29 @@ private Q_SLOTS:
         QCOMPARE(sent.quote->author, Account);
         QCOMPARE(sent.quote->sentAt, quint64(1764250000123));
         QCOMPARE(sent.quote->text, QStringLiteral("Lunch?"));
+    }
+
+    void anEditGoesToTheChat()
+    {
+        connectAndGoOnline();
+        const QDBusObjectPath room = ensureRoom(Group).arguments().value(1).value<QDBusObjectPath>();
+        Tp::MessagePart header;
+        header[QStringLiteral("supersedes")] = QDBusVariant(Group + QStringLiteral("/1764250000123"));
+        Tp::MessagePart body;
+        body[QStringLiteral("content-type")] = QDBusVariant(QStringLiteral("text/plain"));
+        body[QStringLiteral("content")] = QDBusVariant(QStringLiteral("hi again"));
+
+        const QDBusMessage reply = sendParts(room, {header, body});
+
+        QCOMPARE(reply.errorName(), QString());
+        QCOMPARE(m_backend->sent.size(), 0);
+        QCOMPARE(m_backend->edits.size(), 1);
+        const SentEdit sent = m_backend->edits.first();
+        QCOMPARE(sent.chat, Group);
+        QCOMPARE(sent.targetSentAt, quint64(1764250000123));
+        QCOMPARE(sent.text, QStringLiteral("hi again"));
+        QCOMPARE(reply.arguments().value(0).toString(),
+                 Group + QLatin1Char('/') + QString::number(sent.sentAt));
     }
 
     void reactingInAChatGoesToThePeer()

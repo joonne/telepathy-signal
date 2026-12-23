@@ -292,6 +292,8 @@ type Answer = (Vec<u8>, String);
 
 /// A message sent to the group with a master key, at a time.
 type GroupSend = (Vec<u8>, DataMessage, u64);
+/// An edit sent: to a peer, or a group's master key; and when.
+type EditSend = (Result<ServiceId, Vec<u8>>, EditMessage, u64);
 
 /// A registered account whose messages and sends the test scripts.
 #[derive(Clone, Default)]
@@ -307,6 +309,8 @@ struct FakeSignal {
     /// Set once the session drops the message stream.
     closed: Rc<Cell<bool>>,
     sent: Rc<RefCell<Vec<(ServiceId, DataMessage, u64)>>>,
+    /// Our edits sent: to a peer, or a group's master key.
+    edits: Rc<RefCell<Vec<EditSend>>>,
     acknowledged: Rc<RefCell<Vec<(ServiceId, u64)>>>,
     read: Rc<RefCell<Vec<(ServiceId, u64)>>>,
     /// Our typing sent: to whom, and whether started.
@@ -460,6 +464,34 @@ impl Signal for FakeSignal {
             return Err(failure);
         }
         self.sent.borrow_mut().push((peer, message, sent_at));
+        Ok(())
+    }
+
+    async fn send_edit(
+        &mut self,
+        peer: ServiceId,
+        edit: EditMessage,
+        sent_at: u64,
+    ) -> Result<(), SendFailure> {
+        if let Some(failure) = self.send_fails {
+            return Err(failure);
+        }
+        self.edits.borrow_mut().push((Ok(peer), edit, sent_at));
+        Ok(())
+    }
+
+    async fn send_edit_to_group(
+        &mut self,
+        master_key: &[u8],
+        edit: EditMessage,
+        sent_at: u64,
+    ) -> Result<(), SendFailure> {
+        if let Some(failure) = self.send_fails {
+            return Err(failure);
+        }
+        self.edits
+            .borrow_mut()
+            .push((Err(master_key.to_vec()), edit, sent_at));
         Ok(())
     }
 
@@ -1822,6 +1854,96 @@ fn sends_before_start_fail_for_now() {
         vec![Seen::SendFailed(
             PEER.into(),
             1_700_000_000_002,
+            SendFailure::Temporary
+        )]
+    );
+}
+
+fn edit_in(chat: &str) -> Command {
+    Command::SendEdit {
+        chat: chat.into(),
+        sent_at: 1_700_000_000_010,
+        target_sent_at: 1_700_000_000_002,
+        text: "hi again".into(),
+    }
+}
+
+#[test]
+fn edits_go_to_the_peer() {
+    let signal = FakeSignal::default();
+
+    let seen = session(
+        FakeOpener::Opens(signal.clone()),
+        vec![Command::Start, edit_in(PEER)],
+    );
+
+    assert_eq!(seen, vec![Seen::Connected, Seen::Listed(vec![])]);
+    let edits = signal.edits.borrow();
+    assert_eq!(edits.len(), 1);
+    assert_eq!(edits[0].0, Ok(aci(PEER)));
+    assert_eq!(edits[0].1.target_sent_timestamp, Some(1_700_000_000_002));
+    let message = edits[0].1.data_message.as_ref().unwrap();
+    assert_eq!(message.body.as_deref(), Some("hi again"));
+    assert_eq!(message.timestamp, Some(1_700_000_000_010));
+    assert_eq!(edits[0].2, 1_700_000_000_010);
+}
+
+#[test]
+fn edits_go_to_a_group() {
+    let signal = FakeSignal {
+        group: Some(book_club()),
+        group_keys: vec![GROUP_KEY.to_vec()],
+        ..Default::default()
+    };
+
+    session(
+        FakeOpener::Opens(signal.clone()),
+        vec![Command::Start, edit_in(&group_id(&GROUP_KEY).unwrap())],
+    );
+
+    let edits = signal.edits.borrow();
+    assert_eq!(edits.len(), 1);
+    assert_eq!(edits[0].0, Err(GROUP_KEY.to_vec()));
+    let message = edits[0].1.data_message.as_ref().unwrap();
+    assert_eq!(message.body.as_deref(), Some("hi again"));
+    assert_eq!(
+        message.group_v2.as_ref().and_then(|group| group.revision),
+        Some(4)
+    );
+}
+
+#[test]
+fn failed_edits_are_reported() {
+    let signal = FakeSignal {
+        send_fails: Some(SendFailure::Temporary),
+        ..Default::default()
+    };
+
+    let seen = session(
+        FakeOpener::Opens(signal),
+        vec![Command::Start, edit_in(PEER)],
+    );
+
+    assert_eq!(
+        seen.last(),
+        Some(&Seen::SendFailed(
+            PEER.into(),
+            1_700_000_000_010,
+            SendFailure::Temporary
+        ))
+    );
+}
+
+#[test]
+fn edits_before_start_fail_for_now() {
+    assert_eq!(
+        session(
+            FakeOpener::Opens(FakeSignal::default()),
+            vec![edit_in(PEER)]
+        ),
+        vec![Seen::SendFailed(
+            PEER.into(),
+            1_700_000_000_010,
             SendFailure::Temporary
         )]
     );
@@ -3493,6 +3615,46 @@ fn our_typing_in_a_linked_chat_goes_to_its_account() {
         *signal.typed.borrow(),
         vec![(Chat::Peer(Uuid::parse_str(PEER).unwrap()), true)]
     );
+}
+
+// Reacting, replying and editing in the chat begun at a phone number
+// identity go to the account that answered it, naming its messages by it.
+#[test]
+fn reactions_replies_and_edits_in_a_linked_chat_go_to_its_account() {
+    let dir = tempfile::tempdir().unwrap();
+    let signal = FakeSignal {
+        arriving: vec![reply_to_our_pni_message("hi", 1_700_000_000_001)],
+        ..Default::default()
+    };
+    let mut reaction = react(PEER_PNI, false);
+    if let Command::SendReaction { reaction, .. } = &mut reaction {
+        reaction.target_author = PEER_PNI.into();
+    }
+
+    session_linking(
+        FakeOpener::Opens(signal.clone()),
+        vec![
+            Command::Start,
+            reaction,
+            Command::Send {
+                recipient: PEER_PNI.into(),
+                sent_at: 1_700_000_000_003,
+                text: "Yes".into(),
+                quote: our_quote_of(PEER_PNI),
+            },
+            edit_in(PEER_PNI),
+        ],
+        &dir.path().join("links"),
+    );
+
+    let sent = signal.sent.borrow();
+    assert_eq!(sent.len(), 2);
+    assert!(sent.iter().all(|(to, _, _)| *to == aci(PEER)));
+    let reaction = sent[0].1.reaction.as_ref().unwrap();
+    assert_eq!(reaction.target_author_aci.as_deref(), Some(PEER));
+    let quote = sent[1].1.quote.as_ref().unwrap();
+    assert_eq!(quote.author_aci.as_deref(), Some(PEER));
+    assert_eq!(signal.edits.borrow()[0].0, Ok(aci(PEER)));
 }
 
 // A linked device starts with no contacts: Signal on the main phone sends

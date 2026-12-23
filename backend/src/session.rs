@@ -12,7 +12,9 @@ use std::rc::Rc;
 use futures_util::StreamExt;
 use futures_util::stream::LocalBoxStream;
 use presage::libsignal_service::Profile;
-use presage::libsignal_service::content::{AttachmentPointer, Content, ContentBody, DataMessage};
+use presage::libsignal_service::content::{
+    AttachmentPointer, Content, ContentBody, DataMessage, EditMessage,
+};
 use presage::libsignal_service::prelude::Uuid;
 use presage::libsignal_service::protocol::{Aci, ServiceId};
 use presage::libsignal_service::sender::AttachmentSpec;
@@ -149,6 +151,20 @@ pub trait Signal: Clone {
         message: DataMessage,
         sent_at: u64,
     ) -> Result<(), SendFailure>;
+    /// Sends our edit of a message to the peer.
+    async fn send_edit(
+        &mut self,
+        peer: ServiceId,
+        edit: EditMessage,
+        sent_at: u64,
+    ) -> Result<(), SendFailure>;
+    /// Sends our edit of a message to the group with this master key.
+    async fn send_edit_to_group(
+        &mut self,
+        master_key: &[u8],
+        edit: EditMessage,
+        sent_at: u64,
+    ) -> Result<(), SendFailure>;
     /// Tells the peer its message sent at `sent_at` was delivered.
     async fn acknowledge(&mut self, peer: ServiceId, sent_at: u64) -> Result<(), SendFailure>;
     /// Tells the chat we started or stopped typing, for devices online now
@@ -270,6 +286,14 @@ pub enum Command {
         sent_at: u64,
         files: Vec<OutgoingFile>,
         caption: Option<String>,
+    },
+    /// Our edit, sent at `sent_at`, of our message sent at `target_sent_at`
+    /// in the chat with this peer's ACI or group's public identifier.
+    SendEdit {
+        chat: String,
+        sent_at: u64,
+        target_sent_at: u64,
+        text: String,
     },
     /// Our reaction, sent at `sent_at`, to a message in the chat with this
     /// peer's ACI or group's public identifier.
@@ -436,6 +460,25 @@ pub async fn run(
                         chat,
                         sent_at,
                         (files, caption),
+                    ));
+                }
+                None => events.send_failed(&chat, sent_at, SendFailure::Temporary),
+            },
+            Command::SendEdit {
+                chat,
+                sent_at,
+                target_sent_at,
+                text,
+            } => match &connection {
+                Some(connection) => {
+                    let key = connection.groups.borrow().get(&chat).cloned();
+                    tokio::task::spawn_local(send_edit(
+                        connection.signal.clone(),
+                        events.clone(),
+                        key,
+                        chat,
+                        sent_at,
+                        (target_sent_at, text),
                     ));
                 }
                 None => events.send_failed(&chat, sent_at, SendFailure::Temporary),
@@ -1318,6 +1361,42 @@ async fn group_to_send_to(
         return Err(SendFailure::Permanent);
     }
     Ok(stored)
+}
+
+/// Sends our edit to a peer, or to the group with this master key. The
+/// edited message keeps its expiry: none is reported for the edit.
+async fn send_edit(
+    mut signal: impl Signal,
+    events: Rc<impl Events>,
+    key: Option<Vec<u8>>,
+    chat: String,
+    sent_at: u64,
+    (target_sent_at, text): (u64, String),
+) {
+    let sent = async {
+        match key {
+            Some(key) => {
+                let stored = group_to_send_to(&mut signal, &key).await?;
+                let edit = EditMessage {
+                    target_sent_timestamp: Some(target_sent_at),
+                    data_message: Some(group_outgoing(
+                        &text,
+                        sent_at,
+                        &key,
+                        &stored,
+                        signal.profile_key(),
+                    )),
+                };
+                signal.send_edit_to_group(&key, edit, sent_at).await
+            }
+            None => {
+                let peer = outgoing::recipient(&chat)?;
+                let edit = outgoing::edit(&text, sent_at, target_sent_at, signal.profile_key());
+                signal.send_edit(peer, edit, sent_at).await
+            }
+        }
+    };
+    report(&*events, &chat, sent_at, sent.await.map(|()| 0));
 }
 
 /// Sends our reaction to a peer, or to the group with this master key. It

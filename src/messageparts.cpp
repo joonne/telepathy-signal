@@ -94,6 +94,13 @@ std::optional<quint64> sentAtOf(const QString &token)
 }
 }
 
+std::optional<quint64> supersededSentAt(const Tp::MessagePartList &parts)
+{
+    if (parts.isEmpty())
+        return std::nullopt;
+    return sentAtOf(parts.first().value(QStringLiteral("supersedes")).variant().toString());
+}
+
 std::optional<QuoteToSend> outgoingQuote(const Tp::MessagePartList &parts)
 {
     if (parts.isEmpty())

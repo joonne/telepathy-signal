@@ -1,7 +1,7 @@
-use presage::libsignal_service::content::DataMessage;
+use presage::libsignal_service::content::{DataMessage, EditMessage};
 use presage::libsignal_service::prelude::Uuid;
 use presage::libsignal_service::protocol::{Aci, Pni, ServiceId};
-use signal_backend::outgoing::{SendFailure, outgoing, recipient};
+use signal_backend::outgoing::{SendFailure, edit, outgoing, recipient};
 
 const KEY: [u8; 32] = [9; 32];
 
@@ -56,5 +56,18 @@ fn refuses_recipients_that_are_not_service_ids() {
     assert_eq!(
         recipient("PNI:0b2f7a4e-5d1c-4c3e"),
         Err(SendFailure::Permanent)
+    );
+}
+
+// Signal edits a message by its timestamp, with the new text as a message
+// of its own.
+#[test]
+fn builds_our_edit_of_a_message() {
+    assert_eq!(
+        edit("Hyvää iltaa", 1_700_000_000_456, 1_700_000_000_123, KEY),
+        EditMessage {
+            target_sent_timestamp: Some(1_700_000_000_123),
+            data_message: Some(outgoing("Hyvää iltaa", 1_700_000_000_456, KEY)),
+        }
     );
 }

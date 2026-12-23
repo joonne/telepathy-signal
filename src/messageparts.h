@@ -50,6 +50,11 @@ Tp::MessagePartList editParts(const IncomingMessage &edit, uint senderHandle,
 // header part first, then the body.
 std::optional<QString> outgoingText(const Tp::MessagePartList &parts);
 
+// When the message our edit supersedes was sent, from its token in
+// Telepathy's supersedes header; nothing for a message that is no edit, or a
+// token not a Signal message's.
+std::optional<quint64> supersededSentAt(const Tp::MessagePartList &parts);
+
 // The message our reply quotes, from Messages' extension headers: by its
 // token (x-reply-to), its sender's ID (x-reply-to-sender, none for our own
 // message) and its text (x-reply-to-text). Nothing for a message that is no

@@ -491,6 +491,13 @@ void PresageBackend::sendReaction(const QString &chat, quint64 sentAt,
                                  reaction.targetSentAt);
 }
 
+void PresageBackend::sendEdit(const QString &chat, quint64 sentAt, quint64 targetSentAt,
+                              const QString &text)
+{
+    signal_backend_send_edit(m_backend, chat.toUtf8().constData(), sentAt, targetSentAt,
+                             text.toUtf8().constData());
+}
+
 void PresageBackend::sendTyping(const QString &chat, bool started)
 {
     signal_backend_send_typing(m_backend, chat.toUtf8().constData(), started);

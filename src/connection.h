@@ -82,6 +82,8 @@ private:
     QString react(const QString &peer, const ReactionToSend &reaction);
     QString reactInGroup(const QString &group, const ReactionToSend &reaction);
     ReactionToSend fromUs(ReactionToSend reaction) const;
+    QString edit(const QString &peer, quint64 targetSentAt, const QString &text);
+    QString editInGroup(const QString &group, quint64 targetSentAt, const QString &text);
     bool shareFiles(const QString &chat, const QVariantMap &configuration, const QString &caption);
     quint64 nextSentAt();
     uint setPresence(const QString &status, const QString &message, Tp::DBusError *error);

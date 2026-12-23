@@ -10,7 +10,9 @@ use futures_util::StreamExt;
 use futures_util::stream::LocalBoxStream;
 use presage::Manager;
 use presage::libsignal_service::Profile;
-use presage::libsignal_service::content::{AttachmentPointer, DataMessage, ReceiptMessage};
+use presage::libsignal_service::content::{
+    AttachmentPointer, DataMessage, EditMessage, ReceiptMessage,
+};
 use presage::libsignal_service::prelude::phonenumber::Mode;
 use presage::libsignal_service::prelude::{ProfileKey, Uuid};
 use presage::libsignal_service::profile_name::ProfileName;
@@ -179,6 +181,30 @@ impl Signal for Manager<SqliteStore, Registered> {
         sent_at: u64,
     ) -> Result<(), SendFailure> {
         self.send_message(peer, message, sent_at)
+            .await
+            .map(drop)
+            .map_err(|error| send_failure(&error))
+    }
+
+    async fn send_edit(
+        &mut self,
+        peer: ServiceId,
+        edit: EditMessage,
+        sent_at: u64,
+    ) -> Result<(), SendFailure> {
+        self.send_message(peer, edit, sent_at)
+            .await
+            .map(drop)
+            .map_err(|error| send_failure(&error))
+    }
+
+    async fn send_edit_to_group(
+        &mut self,
+        master_key: &[u8],
+        edit: EditMessage,
+        sent_at: u64,
+    ) -> Result<(), SendFailure> {
+        self.send_message_to_group(master_key, edit, sent_at)
             .await
             .map(drop)
             .map_err(|error| send_failure(&error))

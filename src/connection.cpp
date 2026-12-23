@@ -526,6 +526,9 @@ Tp::BaseChannelPtr SignalConnection::channelFor(const QVariantMap &request, Tp::
             return send(targetID, text, quote);
         },
         [this, targetID](const ReactionToSend &reaction) { return react(targetID, reaction); },
+        [this, targetID](quint64 targetSentAt, const QString &text) {
+            return edit(targetID, targetSentAt, text);
+        },
         [this](const QString &token) { onAcknowledged(token); },
         [this, targetID](bool started) { m_backend->sendTyping(targetID, started); }));
 }
@@ -550,6 +553,9 @@ Tp::BaseChannelPtr SignalConnection::roomFor(const QVariantMap &request, Tp::DBu
             return sendToGroup(group, text, quote);
         },
         [this, group](const ReactionToSend &reaction) { return reactInGroup(group, reaction); },
+        [this, group](quint64 targetSentAt, const QString &text) {
+            return editInGroup(group, targetSentAt, text);
+        },
         [this](const QString &token) { onAcknowledged(token); },
         [this, group](bool started) { m_backend->sendTyping(group, started); });
     channel->setTitle(m_titles.value(group));
@@ -710,6 +716,22 @@ QString SignalConnection::reactInGroup(const QString &group, const ReactionToSen
     const quint64 sentAt = nextSentAt();
     m_groupSends.insert(sentAt, group);
     m_backend->sendReaction(group, sentAt, fromUs(reaction));
+    return messageToken(group, sentAt);
+}
+
+QString SignalConnection::edit(const QString &peer, quint64 targetSentAt, const QString &text)
+{
+    const quint64 sentAt = nextSentAt();
+    m_backend->sendEdit(peer, sentAt, targetSentAt, text);
+    return messageToken(peer, sentAt);
+}
+
+QString SignalConnection::editInGroup(const QString &group, quint64 targetSentAt,
+                                      const QString &text)
+{
+    const quint64 sentAt = nextSentAt();
+    m_groupSends.insert(sentAt, group);
+    m_backend->sendEdit(group, sentAt, targetSentAt, text);
     return messageToken(group, sentAt);
 }
 
