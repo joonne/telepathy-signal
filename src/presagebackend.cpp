@@ -492,10 +492,13 @@ void PresageBackend::sendReaction(const QString &chat, quint64 sentAt,
 }
 
 void PresageBackend::sendEdit(const QString &chat, quint64 sentAt, quint64 targetSentAt,
-                              const QString &text)
+                              const QString &text, const std::optional<QuoteToSend> &quote)
 {
+    const QByteArray quoteAuthor = quote ? quote->author.toUtf8() : QByteArray();
+    const QByteArray quoteText = quote ? quote->text.toUtf8() : QByteArray();
     signal_backend_send_edit(m_backend, chat.toUtf8().constData(), sentAt, targetSentAt,
-                             text.toUtf8().constData());
+                             text.toUtf8().constData(), quote ? quoteAuthor.constData() : nullptr,
+                             quote ? quote->sentAt : 0, quoteText.constData());
 }
 
 void PresageBackend::sendTyping(const QString &chat, bool started)

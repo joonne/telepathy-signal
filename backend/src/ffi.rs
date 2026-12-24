@@ -599,11 +599,13 @@ pub unsafe extern "C" fn signal_backend_send_to_group(
 }
 
 /// Our edit, sent at `sent_at`, of our message sent at `target_sent_at` in
-/// the chat with this peer's ACI or group's public identifier.
+/// the chat with this peer's ACI or group's public identifier. An edit of
+/// our reply quotes again, as signal_backend_send() does.
 ///
 /// # Safety
-/// `backend` comes from signal_backend_new() and is not freed; `chat` and
-/// `text` are NUL-terminated strings.
+/// `backend` comes from signal_backend_new() and is not freed; `chat`,
+/// `text` and `quote_text` are NUL-terminated strings, and `quote_author`
+/// one too or null for no quote.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn signal_backend_send_edit(
     backend: *mut SignalBackend,
@@ -611,12 +613,16 @@ pub unsafe extern "C" fn signal_backend_send_edit(
     sent_at: u64,
     target_sent_at: u64,
     text: *const c_char,
+    quote_author: *const c_char,
+    quote_sent_at: u64,
+    quote_text: *const c_char,
 ) {
     unsafe { &*backend }.command(Command::SendEdit {
         chat: rust_string(chat),
         sent_at,
         target_sent_at,
         text: rust_string(text),
+        quote: quote_of(quote_author, quote_sent_at, quote_text),
     });
 }
 

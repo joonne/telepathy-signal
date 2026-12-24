@@ -82,7 +82,7 @@ QString TextChannel::sendMessage(const Tp::MessagePartList &parts, uint, Tp::DBu
     }
     const std::optional<quint64> superseded = supersededSentAt(parts);
     const QString token = reaction ? m_reactor(*reaction)
-        : superseded               ? m_editor(*superseded, text.value_or(QString()))
+        : superseded               ? m_editor(*superseded, text.value_or(QString()), outgoingQuote(parts))
                                    : m_sender(*text, outgoingQuote(parts));
     if (token.isEmpty())
         error->set(TP_QT_ERROR_NOT_AVAILABLE, QStringLiteral("Cannot send to this chat"));

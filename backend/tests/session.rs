@@ -1865,7 +1865,68 @@ fn edit_in(chat: &str) -> Command {
         sent_at: 1_700_000_000_010,
         target_sent_at: 1_700_000_000_002,
         text: "hi again".into(),
+        quote: None,
     }
+}
+
+fn edit_of_reply_in(chat: &str) -> Command {
+    Command::SendEdit {
+        chat: chat.into(),
+        sent_at: 1_700_000_000_010,
+        target_sent_at: 1_700_000_000_002,
+        text: "hi again".into(),
+        quote: our_quote_of(PEER),
+    }
+}
+
+#[test]
+fn edits_of_replies_go_with_their_quote() {
+    let signal = FakeSignal::default();
+
+    session(
+        FakeOpener::Opens(signal.clone()),
+        vec![Command::Start, edit_of_reply_in(PEER)],
+    );
+
+    let edits = signal.edits.borrow();
+    let quote = edits[0]
+        .1
+        .data_message
+        .as_ref()
+        .unwrap()
+        .quote
+        .as_ref()
+        .unwrap();
+    assert_eq!(quote.id, Some(1_700_000_000_001));
+    assert_eq!(quote.author_aci.as_deref(), Some(PEER));
+}
+
+#[test]
+fn edits_of_replies_in_a_group_go_with_their_quote() {
+    let signal = FakeSignal {
+        group: Some(book_club()),
+        group_keys: vec![GROUP_KEY.to_vec()],
+        ..Default::default()
+    };
+
+    session(
+        FakeOpener::Opens(signal.clone()),
+        vec![
+            Command::Start,
+            edit_of_reply_in(&group_id(&GROUP_KEY).unwrap()),
+        ],
+    );
+
+    let edits = signal.edits.borrow();
+    let quote = edits[0]
+        .1
+        .data_message
+        .as_ref()
+        .unwrap()
+        .quote
+        .as_ref()
+        .unwrap();
+    assert_eq!(quote.author_aci.as_deref(), Some(PEER));
 }
 
 #[test]

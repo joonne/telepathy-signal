@@ -23,7 +23,8 @@ public:
     using Reactor = std::function<QString(const ReactionToSend &reaction)>;
     // Sends our edit, with its new text, of our message sent at targetSentAt
     // and returns its token, or an empty token when the chat cannot send.
-    using Editor = std::function<QString(quint64 targetSentAt, const QString &text)>;
+    using Editor = std::function<QString(quint64 targetSentAt, const QString &text,
+                                         const std::optional<QuoteToSend> &quote)>;
     // Told the token of each received message the client has stored.
     using Acknowledged = std::function<void(const QString &token)>;
     // Told when we start or stop typing here.

@@ -288,12 +288,14 @@ pub enum Command {
         caption: Option<String>,
     },
     /// Our edit, sent at `sent_at`, of our message sent at `target_sent_at`
-    /// in the chat with this peer's ACI or group's public identifier.
+    /// in the chat with this peer's ACI or group's public identifier; an
+    /// edit of our reply quotes again.
     SendEdit {
         chat: String,
         sent_at: u64,
         target_sent_at: u64,
         text: String,
+        quote: Option<OutgoingQuote>,
     },
     /// Our reaction, sent at `sent_at`, to a message in the chat with this
     /// peer's ACI or group's public identifier.
@@ -469,6 +471,7 @@ pub async fn run(
                 sent_at,
                 target_sent_at,
                 text,
+                quote,
             } => match &connection {
                 Some(connection) => {
                     let key = connection.groups.borrow().get(&chat).cloned();
@@ -478,7 +481,7 @@ pub async fn run(
                         key,
                         chat,
                         sent_at,
-                        (target_sent_at, text),
+                        (target_sent_at, text, quote),
                     ));
                 }
                 None => events.send_failed(&chat, sent_at, SendFailure::Temporary),
@@ -1371,27 +1374,28 @@ async fn send_edit(
     key: Option<Vec<u8>>,
     chat: String,
     sent_at: u64,
-    (target_sent_at, text): (u64, String),
+    (target_sent_at, text, quote): (u64, String, Option<OutgoingQuote>),
 ) {
     let sent = async {
         match key {
             Some(key) => {
                 let stored = group_to_send_to(&mut signal, &key).await?;
+                let message = group_outgoing(&text, sent_at, &key, &stored, signal.profile_key());
                 let edit = EditMessage {
                     target_sent_timestamp: Some(target_sent_at),
-                    data_message: Some(group_outgoing(
-                        &text,
-                        sent_at,
-                        &key,
-                        &stored,
-                        signal.profile_key(),
-                    )),
+                    data_message: Some(as_reply(&signal, message, quote)),
                 };
                 signal.send_edit_to_group(&key, edit, sent_at).await
             }
             None => {
                 let peer = outgoing::recipient(&chat)?;
                 let edit = outgoing::edit(&text, sent_at, target_sent_at, signal.profile_key());
+                let edit = EditMessage {
+                    data_message: edit
+                        .data_message
+                        .map(|message| as_reply(&signal, message, quote)),
+                    ..edit
+                };
                 signal.send_edit(peer, edit, sent_at).await
             }
         }

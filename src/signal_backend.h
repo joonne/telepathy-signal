@@ -175,9 +175,11 @@ void signal_backend_send_to_group(SignalBackend *backend, const char *group, uin
                                   const char *text, const char *quote_author,
                                   uint64_t quote_sent_at, const char *quote_text);
 // Our edit, sent at sent_at, of our message sent at target_sent_at in the
-// chat with a peer's ACI or a group's public identifier.
+// chat with a peer's ACI or a group's public identifier; an edit of our reply
+// quotes again, as signal_backend_send() (quote_author null for none).
 void signal_backend_send_edit(SignalBackend *backend, const char *chat, uint64_t sent_at,
-                              uint64_t target_sent_at, const char *text);
+                              uint64_t target_sent_at, const char *text, const char *quote_author,
+                              uint64_t quote_sent_at, const char *quote_text);
 // Our reaction to the message target_author sent at target_sent_at, in the
 // chat with a peer's ACI or a group's public identifier; remove takes the
 // emoji away. target_author is our number for our own message.

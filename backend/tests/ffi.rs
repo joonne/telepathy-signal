@@ -654,7 +654,16 @@ fn a_backend_without_a_store_reports_not_registered_before_free_returns() {
             c"peer".as_ptr(),
             9,
         );
-        signal_backend_send_edit(backend, c"peer".as_ptr(), 17, 9, c"hi again".as_ptr());
+        signal_backend_send_edit(
+            backend,
+            c"peer".as_ptr(),
+            17,
+            9,
+            c"hi again".as_ptr(),
+            std::ptr::null(),
+            0,
+            std::ptr::null(),
+        );
         signal_backend_free(backend);
     }
 

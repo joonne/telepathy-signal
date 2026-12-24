@@ -39,6 +39,7 @@ struct SentEdit
     quint64 sentAt = 0;
     quint64 targetSentAt = 0;
     QString text;
+    std::optional<QuoteToSend> quote;
 };
 
 struct SentReaction
@@ -92,10 +93,10 @@ public:
     {
         reactions << SentReaction{chat, sentAt, reaction};
     }
-    void sendEdit(const QString &chat, quint64 sentAt, quint64 targetSentAt,
-                  const QString &text) override
+    void sendEdit(const QString &chat, quint64 sentAt, quint64 targetSentAt, const QString &text,
+                  const std::optional<QuoteToSend> &quote) override
     {
-        edits << SentEdit{chat, sentAt, targetSentAt, text};
+        edits << SentEdit{chat, sentAt, targetSentAt, text, quote};
     }
 
     int starts = 0;
@@ -2168,8 +2169,36 @@ private Q_SLOTS:
         QCOMPARE(sent.chat, Group);
         QCOMPARE(sent.targetSentAt, quint64(1764250000123));
         QCOMPARE(sent.text, QStringLiteral("hi again"));
+        QVERIFY(!sent.quote.has_value());
         QCOMPARE(reply.arguments().value(0).toString(),
                  Group + QLatin1Char('/') + QString::number(sent.sentAt));
+    }
+
+    // Signal keeps an edit a reply only when it quotes again.
+    void anEditOfAReplyGoesWithItsQuote()
+    {
+        connectAndGoOnline();
+        const QDBusObjectPath channel =
+            ensureTextChannel(Alice).arguments().value(1).value<QDBusObjectPath>();
+        Tp::MessagePart header;
+        header[QStringLiteral("supersedes")] = QDBusVariant(Alice + QStringLiteral("/1764250000200"));
+        header[QStringLiteral("x-reply-to")] = QDBusVariant(Alice + QStringLiteral("/1764250000123"));
+        header[QStringLiteral("x-reply-to-sender")] = QDBusVariant(Alice);
+        header[QStringLiteral("x-reply-to-text")] = QDBusVariant(QStringLiteral("Lunch?"));
+        Tp::MessagePart body;
+        body[QStringLiteral("content-type")] = QDBusVariant(QStringLiteral("text/plain"));
+        body[QStringLiteral("content")] = QDBusVariant(QStringLiteral("Yes!"));
+
+        const QDBusMessage reply = sendParts(channel, {header, body});
+
+        QCOMPARE(reply.errorName(), QString());
+        QCOMPARE(m_backend->edits.size(), 1);
+        const SentEdit sent = m_backend->edits.first();
+        QCOMPARE(sent.targetSentAt, quint64(1764250000200));
+        QVERIFY(sent.quote.has_value());
+        QCOMPARE(sent.quote->author, Alice);
+        QCOMPARE(sent.quote->sentAt, quint64(1764250000123));
+        QCOMPARE(sent.quote->text, QStringLiteral("Lunch?"));
     }
 
     void reactingInAChatGoesToThePeer()
