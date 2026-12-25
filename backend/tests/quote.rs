@@ -65,6 +65,7 @@ fn a_reply_quotes_the_author_and_their_text_on_one_line() {
         quoted(&message),
         Some(Quoted {
             author: ME.to_owned(),
+            sent_at: 1_699_999_999_000,
             summary: "See you at six".to_owned(),
         })
     );
@@ -118,6 +119,7 @@ fn a_quote_without_an_author_is_left_out() {
 fn the_reply_follows_the_quote() {
     let quote = Quoted {
         author: PEER.to_owned(),
+        sent_at: 1_699_999_999_000,
         summary: "See you at six".to_owned(),
     };
 

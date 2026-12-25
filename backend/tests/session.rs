@@ -22,7 +22,7 @@ use signal_backend::device::Device;
 use signal_backend::group::{GroupInfo, Ids, Membership, StoredGroup, group_id};
 use signal_backend::incoming::{Incoming, SavedFile};
 use signal_backend::outgoing::SendFailure;
-use signal_backend::quote::OutgoingQuote;
+use signal_backend::quote::{IncomingQuote, OutgoingQuote};
 use signal_backend::reaction::{OwnReaction, Reaction};
 use signal_backend::receipt::Kind;
 use signal_backend::session::{
@@ -145,6 +145,8 @@ enum Seen {
     Discovered(Vec<(String, String)>),
     /// Linked IDs, with the chats they are kept under.
     Linked(Vec<(String, String)>),
+    /// What an edited reply quotes, handed over after its edit.
+    EditQuoted(IncomingQuote),
     Devices(Vec<Device>),
     DeviceLinked(bool),
     /// Our message sent on another of our devices.
@@ -182,6 +184,7 @@ impl Events for Recorder {
             text: message.text.clone(),
             expire_timer: message.expire_timer,
             files: message.files.clone(),
+            quote: message.quote.clone(),
         }));
     }
     fn send_failed(&self, recipient: &str, sent_at: u64, failure: SendFailure) {
@@ -224,6 +227,9 @@ impl Events for Recorder {
             message.sent_at,
             message.text.clone(),
         ));
+        if let Some(quote) = &message.quote {
+            self.0.borrow_mut().push(Seen::EditQuoted(quote.clone()));
+        }
     }
     fn reacted(&self, reaction: &Reaction) {
         self.0.borrow_mut().push(Seen::Reacted(Reaction {
@@ -255,6 +261,7 @@ impl Events for Recorder {
             text: message.text.clone(),
             expire_timer: message.expire_timer,
             files: message.files.clone(),
+            quote: message.quote.clone(),
         }));
     }
     fn typing(&self, typing: &Typing) {
@@ -849,6 +856,7 @@ fn arriving_messages_reach_telepathy_signal() {
                 text: "hello".into(),
                 expire_timer: 0,
                 files: Vec::new(),
+                quote: None,
             }),
         ]
     );
@@ -2423,6 +2431,49 @@ fn a_reply_to_our_message_quotes_us() {
     assert_eq!(texts(&seen), vec!["> You wrote:\n> Coffee?\nSure"]);
 }
 
+fn quotes(seen: &[Seen]) -> Vec<Option<IncomingQuote>> {
+    seen.iter()
+        .filter_map(|seen| match seen {
+            Seen::Message(message) => Some(message.quote.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+// For the UI to draw the quote, a reply hands over what it quotes: by whom
+// (none for us), when it was sent, and its text on one line.
+#[test]
+fn a_reply_hands_over_what_it_quotes() {
+    let signal = FakeSignal {
+        arriving: vec![reply_from_peer("Sure", quoting(PEER, "See you\nat six"))],
+        profile: Some(Rc::new(ada())),
+        ..Default::default()
+    };
+
+    let seen = session(FakeOpener::Opens(signal), vec![Command::Start]);
+
+    assert_eq!(
+        quotes(&seen),
+        vec![Some(IncomingQuote {
+            author: Some(PEER.into()),
+            sent_at: 1_699_999_999_000,
+            text: "See you at six".into(),
+        })]
+    );
+}
+
+#[test]
+fn a_reply_to_our_message_hands_over_a_quote_of_ours() {
+    let signal = FakeSignal {
+        arriving: vec![reply_from_peer("Sure", quoting(ME, "Coffee?"))],
+        ..Default::default()
+    };
+
+    let seen = session(FakeOpener::Opens(signal), vec![Command::Start]);
+
+    assert_eq!(quotes(&seen)[0].as_ref().unwrap().author, None);
+}
+
 #[test]
 fn a_reply_with_media_has_the_quote_first() {
     let home = tempfile::tempdir().unwrap();
@@ -2506,6 +2557,30 @@ fn an_edited_reply_keeps_its_quote() {
         1_700_000_000_001,
         "> You wrote:\n> Coffee?\nSure, at six".into()
     )));
+}
+
+#[test]
+fn an_edited_reply_hands_over_what_it_quotes() {
+    let signal = FakeSignal {
+        arriving: vec![edit_from_peer(
+            1_700_000_000_001,
+            DataMessage {
+                body: Some("Sure, at six".into()),
+                timestamp: Some(1_700_000_000_009),
+                quote: Some(quoting(PEER, "Coffee?")),
+                ..Default::default()
+            },
+        )],
+        ..Default::default()
+    };
+
+    let seen = session(FakeOpener::Opens(signal), vec![Command::Start]);
+
+    assert!(seen.contains(&Seen::EditQuoted(IncomingQuote {
+        author: Some(PEER.into()),
+        sent_at: 1_699_999_999_000,
+        text: "Coffee?".into(),
+    })));
 }
 
 #[test]
@@ -2710,6 +2785,27 @@ fn linked_chats_are_remembered_across_sessions() {
 
     assert!(seen.contains(&Seen::Listed(vec![PEER_PNI.into()])));
     assert_eq!(messages(&seen)[0].sender, PEER_PNI);
+}
+
+// A quote names its author by the chat they write from, as messages do,
+// so that it names the message the UI keeps.
+#[test]
+fn a_quote_names_its_author_as_their_linked_chat() {
+    let dir = tempfile::tempdir().unwrap();
+    let links = dir.path().join("links");
+    std::fs::write(&links, format!("{PEER_PNI} {PEER}\n")).unwrap();
+    let signal = FakeSignal {
+        arriving: vec![reply_from_peer("Sure", quoting(PEER, "Lunch?"))],
+        contacts: vec![Uuid::parse_str(PEER).unwrap()],
+        ..Default::default()
+    };
+
+    let seen = session_linking(FakeOpener::Opens(signal), vec![Command::Start], &links);
+
+    assert_eq!(
+        quotes(&seen)[0].as_ref().unwrap().author.as_deref(),
+        Some(PEER_PNI)
+    );
 }
 
 // A number found first by its phone number identity and later as an account
@@ -3268,6 +3364,7 @@ fn ours(chat: &str, group: Option<String>, sent_at: u64, text: &str, timer: u32)
         text: text.into(),
         expire_timer: timer,
         files: Vec::new(),
+        quote: None,
     })
 }
 

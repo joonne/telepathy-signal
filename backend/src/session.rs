@@ -40,7 +40,9 @@ use crate::incoming::{
 use crate::linked::{LinkBook, Linked};
 use crate::lookups::{Lookup, Lookups};
 use crate::outgoing::{self, SendFailure};
-use crate::quote::{OutgoingQuote, Quoted, author_name, quoted, quoted_text, replying};
+use crate::quote::{
+    OutgoingQuote, Quoted, author_name, incoming_quote, quoted, quoted_text, replying,
+};
 use crate::reaction::{OwnReaction, Reaction, own_reaction, reaction, reaction_of};
 use crate::receipt::{Kind, read_elsewhere, receipt};
 use crate::revision::{Edit, Revision, revision};
@@ -1137,6 +1139,7 @@ async fn deliver_composed(
     if let Some(quote) = quote {
         let author = quote_author(&mut signal, &quote.author).await;
         message.text = quoted_text(&author, &quote, &message.text);
+        message.quote = Some(incoming_quote(&quote, &signal.own_ids().aci));
     }
     delivered(&message);
 }
@@ -1146,6 +1149,7 @@ async fn deliver_edit(mut signal: impl Signal, events: Rc<impl Events>, mut edit
     if let Some(quote) = edit.quote {
         let author = quote_author(&mut signal, &quote.author).await;
         edit.message.text = quoted_text(&author, &quote, &edit.message.text);
+        edit.message.quote = Some(incoming_quote(&quote, &signal.own_ids().aci));
     }
     events.edited(&edit.message);
 }

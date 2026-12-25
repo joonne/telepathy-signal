@@ -4,8 +4,8 @@ use std::sync::Mutex;
 use signal_backend::contact::Name;
 use signal_backend::device::Device;
 use signal_backend::ffi::{
-    SignalBackend, SignalBackendCallbacks, SignalDevice, SignalFile, SignalGroup, SignalSavedFile,
-    signal_backend_accept_invitation, signal_backend_acknowledge,
+    SignalBackend, SignalBackendCallbacks, SignalDevice, SignalFile, SignalGroup, SignalQuote,
+    SignalSavedFile, signal_backend_accept_invitation, signal_backend_acknowledge,
     signal_backend_decline_invitation, signal_backend_discover, signal_backend_forget,
     signal_backend_found, signal_backend_free, signal_backend_list_groups,
     signal_backend_mark_read, signal_backend_send, signal_backend_send_edit,
@@ -16,13 +16,14 @@ use signal_backend::group::{GroupInfo, Membership};
 use signal_backend::incoming::{Incoming, SavedFile};
 use signal_backend::outgoing::SendFailure;
 use signal_backend::presage_signal::PresageOpener;
+use signal_backend::quote::IncomingQuote;
 use signal_backend::reaction::Reaction;
 use signal_backend::receipt::Kind;
 use signal_backend::session::{Events, Failure};
 use signal_backend::timer::TimerChange;
 use signal_backend::typing::Typing;
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum Seen {
     Connected,
     Failed(i32),
@@ -36,6 +37,9 @@ enum Seen {
         Vec<(String, String)>,
     ),
     SendFailed(String, u64, i32),
+    /// What a message or an edit handed over quotes: by whom (None for us),
+    /// sent at, and its text.
+    Quoted(Option<String>, u64, String),
     Receipt(String, u64, i32),
     Named(String, String, Option<String>),
     Avatar(String, String, Vec<u8>),
@@ -78,6 +82,19 @@ extern "C" fn failed(context: *mut c_void, failure: i32) {
     log(context).lock().unwrap().push(Seen::Failed(failure));
 }
 
+/// Logs the quote a callback was given, if any.
+fn log_quote(context: *mut c_void, quote: *const SignalQuote) {
+    if quote.is_null() {
+        return;
+    }
+    let quote = unsafe { &*quote };
+    log(context).lock().unwrap().push(Seen::Quoted(
+        (!quote.author.is_null()).then(|| string(quote.author)),
+        quote.sent_at,
+        string(quote.text),
+    ));
+}
+
 extern "C" fn message_received(
     context: *mut c_void,
     sender: *const c_char,
@@ -87,6 +104,7 @@ extern "C" fn message_received(
     expire_timer: u32,
     files: *const SignalSavedFile,
     count: usize,
+    quote: *const SignalQuote,
 ) {
     let files = if count == 0 {
         &[][..]
@@ -104,6 +122,7 @@ extern "C" fn message_received(
             .map(|file| (string(file.path), string(file.content_type)))
             .collect(),
     ));
+    log_quote(context, quote);
 }
 
 extern "C" fn send_failed(
@@ -205,6 +224,7 @@ extern "C" fn message_edited(
     sent_at: u64,
     text: *const c_char,
     expire_timer: u32,
+    quote: *const SignalQuote,
 ) {
     log(context).lock().unwrap().push(Seen::Edited(
         string(sender),
@@ -213,6 +233,7 @@ extern "C" fn message_edited(
         string(text),
         expire_timer,
     ));
+    log_quote(context, quote);
 }
 
 extern "C" fn message_deleted(context: *mut c_void, sender: *const c_char, sent_at: u64) {
@@ -311,6 +332,7 @@ extern "C" fn sent_elsewhere(
     timer: u32,
     _files: *const SignalSavedFile,
     _count: usize,
+    quote: *const SignalQuote,
 ) {
     let group = (!group.is_null()).then(|| string(group));
     log(context).lock().unwrap().push(Seen::SentElsewhere(
@@ -320,6 +342,7 @@ extern "C" fn sent_elsewhere(
         string(text),
         timer,
     ));
+    log_quote(context, quote);
 }
 
 extern "C" fn read_elsewhere(context: *mut c_void, author: *const c_char, sent_at: u64) {
@@ -411,6 +434,7 @@ fn events_reach_the_c_callbacks() {
         text: "hello".into(),
         expire_timer: 0,
         files: Vec::new(),
+        quote: None,
     });
     events.message_received(&Incoming {
         sender: "peer".into(),
@@ -419,6 +443,7 @@ fn events_reach_the_c_callbacks() {
         text: "hello".into(),
         expire_timer: 0,
         files: Vec::new(),
+        quote: None,
     });
     events.send_failed("peer", 8, SendFailure::Permanent);
     events.receipt("peer", 9, Kind::Delivered);
@@ -460,6 +485,7 @@ fn events_reach_the_c_callbacks() {
         text: "fixed".into(),
         expire_timer: 0,
         files: Vec::new(),
+        quote: None,
     });
     events.edited(&Incoming {
         sender: "peer".into(),
@@ -468,6 +494,7 @@ fn events_reach_the_c_callbacks() {
         text: "fixed".into(),
         expire_timer: 60,
         files: Vec::new(),
+        quote: None,
     });
     events.deleted("peer", 16);
     events.reacted(&Reaction {
@@ -526,6 +553,55 @@ fn events_reach_the_c_callbacks() {
     );
 }
 
+// A reply's quote reaches the C callbacks, ours without an author, for
+// messages, our messages sent elsewhere and edits alike.
+#[test]
+fn quotes_reach_the_c_callbacks() {
+    let log = new_log();
+    let events = callbacks(log);
+    let reply = |quote| Incoming {
+        sender: "peer".into(),
+        group: None,
+        sent_at: 7,
+        text: "Sure".into(),
+        expire_timer: 0,
+        files: Vec::new(),
+        quote: Some(quote),
+    };
+
+    events.message_received(&reply(IncomingQuote {
+        author: Some("peer".into()),
+        sent_at: 3,
+        text: "Lunch?".into(),
+    }));
+    events.sent_elsewhere(&reply(IncomingQuote {
+        author: None,
+        sent_at: 4,
+        text: "Coffee?".into(),
+    }));
+    events.edited(&reply(IncomingQuote {
+        author: None,
+        sent_at: 5,
+        text: "Tea?".into(),
+    }));
+
+    let quoted: Vec<Seen> = log
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|seen| matches!(seen, Seen::Quoted(..)))
+        .cloned()
+        .collect();
+    assert_eq!(
+        quoted,
+        vec![
+            Seen::Quoted(Some("peer".into()), 3, "Lunch?".into()),
+            Seen::Quoted(None, 4, "Coffee?".into()),
+            Seen::Quoted(None, 5, "Tea?".into()),
+        ]
+    );
+}
+
 #[test]
 fn nul_characters_cannot_cut_a_message_short() {
     let log = new_log();
@@ -537,6 +613,7 @@ fn nul_characters_cannot_cut_a_message_short() {
         text: "a\0b".into(),
         expire_timer: 0,
         files: Vec::new(),
+        quote: None,
     });
 
     assert_eq!(
@@ -567,6 +644,7 @@ fn saved_files_go_with_their_message() {
             path: "/home/user/Pictures/Signal/view.jpg".into(),
             content_type: "image/jpeg".into(),
         }],
+        quote: None,
     });
 
     assert_eq!(
@@ -721,6 +799,7 @@ fn messages_sent_elsewhere_reach_their_c_callback() {
         text: "On my way".into(),
         expire_timer: 60,
         files: Vec::new(),
+        quote: None,
     });
 
     assert_eq!(

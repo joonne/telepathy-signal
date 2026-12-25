@@ -50,14 +50,34 @@ std::optional<IncomingMessage> incomingFrom(const char *sender, const char *grou
     return message;
 }
 
-// The message with its saved files; none when its sender or group is not valid.
+// What the message quotes: none for no quote, or an author that is no peer.
+std::optional<IncomingQuote> quoteFrom(const SignalQuote *quote)
+{
+    if (!quote)
+        return std::nullopt;
+    IncomingQuote quoted;
+    if (quote->author) {
+        const std::optional<QString> author = parsePeer(QString::fromUtf8(quote->author));
+        if (!author)
+            return std::nullopt;
+        quoted.author = *author;
+    }
+    quoted.sentAt = quote->sent_at;
+    quoted.text = QString::fromUtf8(quote->text);
+    return quoted;
+}
+
+// The message with its saved files and quote; none when its sender or group
+// is not valid.
 std::optional<IncomingMessage> messageFrom(const char *sender, const char *group, uint64_t sentAt,
                                            const char *text, uint32_t expireTimer,
-                                           const SignalSavedFile *files, size_t count)
+                                           const SignalSavedFile *files, size_t count,
+                                           const SignalQuote *quote)
 {
     std::optional<IncomingMessage> message = incomingFrom(sender, group, sentAt, text, expireTimer);
     if (!message)
         return std::nullopt;
+    message->quote = quoteFrom(quote);
     for (size_t i = 0; i < count; ++i)
         message->files << SavedFile{QString::fromUtf8(files[i].path),
                                     QString::fromUtf8(files[i].content_type)};
@@ -66,17 +86,19 @@ std::optional<IncomingMessage> messageFrom(const char *sender, const char *group
 
 void onMessageReceived(void *context, const char *sender, const char *group, uint64_t sentAt,
                        const char *text, uint32_t expireTimer, const SignalSavedFile *files,
-                       size_t count)
+                       size_t count, const SignalQuote *quote)
 {
-    if (const auto message = messageFrom(sender, group, sentAt, text, expireTimer, files, count))
+    if (const auto message =
+            messageFrom(sender, group, sentAt, text, expireTimer, files, count, quote))
         Q_EMIT backendFor(context)->messageReceived(*message);
 }
 
 void onSentElsewhere(void *context, const char *sender, const char *group, uint64_t sentAt,
                      const char *text, uint32_t expireTimer, const SignalSavedFile *files,
-                     size_t count)
+                     size_t count, const SignalQuote *quote)
 {
-    if (const auto message = messageFrom(sender, group, sentAt, text, expireTimer, files, count))
+    if (const auto message =
+            messageFrom(sender, group, sentAt, text, expireTimer, files, count, quote))
         Q_EMIT backendFor(context)->sentElsewhere(*message);
 }
 
@@ -227,10 +249,12 @@ void onTimerChanged(void *context, const char *sender, const char *group, uint64
 }
 
 void onMessageEdited(void *context, const char *sender, const char *group, uint64_t sentAt,
-                     const char *text, uint32_t expireTimer)
+                     const char *text, uint32_t expireTimer, const SignalQuote *quote)
 {
-    if (const auto edit = incomingFrom(sender, group, sentAt, text, expireTimer))
+    if (auto edit = incomingFrom(sender, group, sentAt, text, expireTimer)) {
+        edit->quote = quoteFrom(quote);
         Q_EMIT backendFor(context)->messageEdited(*edit);
+    }
 }
 
 void onMessageDeleted(void *context, const char *sender, uint64_t sentAt)

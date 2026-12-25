@@ -21,6 +21,14 @@ struct SavedFile
     QString contentType; // MIME type
 };
 
+// The message a received reply quotes.
+struct IncomingQuote
+{
+    QString author; // as the message's sender is given; empty for ours
+    quint64 sentAt = 0;
+    QString text; // on one line
+};
+
 struct IncomingMessage
 {
     QString sender; // the peer's ACI, or the PNI of the chat it answered
@@ -29,6 +37,7 @@ struct IncomingMessage
     QString text;
     uint expireTimer = 0; // seconds; 0 when the chat has no disappearing messages
     QList<SavedFile> files; // its attachments saved on the phone, in the order sent
+    std::optional<IncomingQuote> quote; // what it replies to, if anything
 };
 
 // A text message to a Signal peer or to a group.

@@ -140,7 +140,7 @@ private Q_SLOTS:
         const SignalBackendCallbacks callbacks = fake::current()->callbacks;
 
         callbacks.message_received(callbacks.context, "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a", nullptr,
-                                   1700000000123, u8"Hyvää päivää", 3600, nullptr, 0);
+                                   1700000000123, u8"Hyvää päivää", 3600, nullptr, 0, nullptr);
 
         QTRY_COMPARE(messages.size(), 1);
         QCOMPARE(messages[0].sender, QStringLiteral("0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a"));
@@ -157,9 +157,9 @@ private Q_SLOTS:
         const QByteArray group = QByteArray("0123456789ABCDEF").repeated(4);
 
         callbacks.message_received(callbacks.context, "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a",
-                                   group.constData(), 1700000000123, "hei", 0, nullptr, 0);
+                                   group.constData(), 1700000000123, "hei", 0, nullptr, 0, nullptr);
         callbacks.message_received(callbacks.context, "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a",
-                                   "not a group", 1700000000124, "hei", 0, nullptr, 0);
+                                   "not a group", 1700000000124, "hei", 0, nullptr, 0, nullptr);
 
         QTRY_COMPARE(received.count(), 1);
         QCOMPARE(received[0][0].value<IncomingMessage>().group,
@@ -176,13 +176,38 @@ private Q_SLOTS:
 
         callbacks.message_received(callbacks.context, "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a",
                                    nullptr, 1700000000123, "[image] saved in Pictures/Signal", 0,
-                                   files, 1);
+                                   files, 1, nullptr);
 
         QTRY_COMPARE(received.count(), 1);
         const QList<SavedFile> saved = received[0][0].value<IncomingMessage>().files;
         QCOMPARE(saved.size(), 1);
         QCOMPARE(saved[0].path, QStringLiteral("/home/defaultuser/Pictures/Signal/näkymä.jpg"));
         QCOMPARE(saved[0].contentType, QStringLiteral("image/jpeg"));
+    }
+
+    // A reply comes with what it quotes; ours has no author, and one by no
+    // peer is no quote.
+    void deliversTheQuote()
+    {
+        PresageBackend backend(QStringLiteral("+358401234567"));
+        QSignalSpy received(&backend, &Backend::messageReceived);
+        const SignalBackendCallbacks callbacks = fake::current()->callbacks;
+        const SignalQuote theirs{"0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a", 1700000000001, "Lunch?"};
+        const SignalQuote ours{nullptr, 1700000000002, "Coffee?"};
+        const SignalQuote nobodys{"not a peer", 1700000000003, "?"};
+
+        for (const SignalQuote *quote : {&theirs, &ours, &nobodys})
+            callbacks.message_received(callbacks.context, "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a",
+                                       nullptr, 1700000000123, "Sure", 0, nullptr, 0, quote);
+
+        QTRY_COMPARE(received.count(), 3);
+        const std::optional<IncomingQuote> quote = received[0][0].value<IncomingMessage>().quote;
+        QVERIFY(quote.has_value());
+        QCOMPARE(quote->author, QStringLiteral("0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a"));
+        QCOMPARE(quote->sentAt, quint64(1700000000001));
+        QCOMPARE(quote->text, QStringLiteral("Lunch?"));
+        QVERIFY(received[1][0].value<IncomingMessage>().quote->author.isEmpty());
+        QVERIFY(!received[2][0].value<IncomingMessage>().quote.has_value());
     }
 
     // Our message sent on Signal Desktop, to a peer or a group.
@@ -195,9 +220,9 @@ private Q_SLOTS:
         const QByteArray group = QByteArray("0123456789abcdef").repeated(4);
 
         callbacks.sent_elsewhere(callbacks.context, "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a",
-                                 nullptr, 1700000000123, "On my way", 0, nullptr, 0);
+                                 nullptr, 1700000000123, "On my way", 0, nullptr, 0, nullptr);
         callbacks.sent_elsewhere(callbacks.context, "5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9",
-                                 group.constData(), 1700000000456, "See you all", 60, nullptr, 0);
+                                 group.constData(), 1700000000456, "See you all", 60, nullptr, 0, nullptr);
 
         QTRY_COMPARE(sent.count(), 2);
         const IncomingMessage toPeer = sent[0][0].value<IncomingMessage>();
@@ -277,7 +302,7 @@ private Q_SLOTS:
         const SignalBackendCallbacks callbacks = fake::current()->callbacks;
 
         callbacks.message_received(callbacks.context, "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a",
-                                   nullptr, 1700000000123, "hei", 0, nullptr, 0);
+                                   nullptr, 1700000000123, "hei", 0, nullptr, 0, nullptr);
 
         QTRY_COMPARE(received.count(), 1);
         QVERIFY(received[0][0].value<IncomingMessage>().group.isEmpty());
@@ -295,7 +320,7 @@ private Q_SLOTS:
         const SignalBackendCallbacks callbacks = fake::current()->callbacks;
         const char *peers[] = {pni};
 
-        callbacks.message_received(callbacks.context, pni, nullptr, 1700000000123, "hei", 0, nullptr, 0);
+        callbacks.message_received(callbacks.context, pni, nullptr, 1700000000123, "hei", 0, nullptr, 0, nullptr);
         callbacks.listed(callbacks.context, peers, 1);
         callbacks.receipt(callbacks.context, pni, 1700000000124, SIGNAL_RECEIPT_DELIVERED);
 
@@ -449,11 +474,11 @@ private Q_SLOTS:
 
         const QByteArray group = QByteArray("0123456789ABCDEF").repeated(4);
         callbacks.message_edited(callbacks.context, "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a",
-                                 group.constData(), 1700000000123, "Nähdään seitsemältä", 3600);
+                                 group.constData(), 1700000000123, "Nähdään seitsemältä", 3600, nullptr);
         callbacks.message_edited(callbacks.context, "+358401234567", nullptr, 1700000000124, "?",
-                                 0);
+                                 0, nullptr);
         callbacks.message_edited(callbacks.context, "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a",
-                                 "not a group", 1700000000124, "?", 0);
+                                 "not a group", 1700000000124, "?", 0, nullptr);
         callbacks.message_deleted(callbacks.context, "0B2F7A4E-5D1C-4C3E-9A8B-7F6E5D4C3B2A",
                                   1700000000125);
         callbacks.message_deleted(callbacks.context, "not an aci", 1700000000126);
@@ -782,7 +807,7 @@ private Q_SLOTS:
 
         std::thread([callbacks] {
             callbacks.message_received(callbacks.context, "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a", nullptr,
-                                       1700000000123, "", 0, nullptr, 0);
+                                       1700000000123, "", 0, nullptr, 0, nullptr);
         }).join();
 
         QTRY_COMPARE(threads, QList<QThread *>{QThread::currentThread()});
@@ -794,10 +819,10 @@ private Q_SLOTS:
         QSignalSpy received(&backend, &Backend::messageReceived);
         const SignalBackendCallbacks callbacks = fake::current()->callbacks;
 
-        callbacks.message_received(callbacks.context, nullptr, nullptr, 1700000000123, "", 0, nullptr, 0);
-        callbacks.message_received(callbacks.context, "+358401234567", nullptr, 1700000000124, "", 0, nullptr, 0);
+        callbacks.message_received(callbacks.context, nullptr, nullptr, 1700000000123, "", 0, nullptr, 0, nullptr);
+        callbacks.message_received(callbacks.context, "+358401234567", nullptr, 1700000000124, "", 0, nullptr, 0, nullptr);
         callbacks.message_received(callbacks.context, "0B2F7A4E-5D1C-4C3E-9A8B-7F6E5D4C3B2A", nullptr,
-                                   1700000000125, "", 0, nullptr, 0);
+                                   1700000000125, "", 0, nullptr, 0, nullptr);
 
         QCOMPARE(received.count(), 1);
         QCOMPARE(received[0][0].value<IncomingMessage>().sender,

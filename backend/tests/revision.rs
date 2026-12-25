@@ -66,6 +66,7 @@ fn an_edit_gives_the_new_text_of_the_original() {
                 text: "See you at seven".to_owned(),
                 expire_timer: 0,
                 files: Vec::new(),
+                quote: None,
             },
             quote: None,
         }))
@@ -125,6 +126,7 @@ fn an_edited_reply_keeps_its_quote() {
         edited.quote,
         Some(Quoted {
             author: ME.to_owned(),
+            sent_at: 0,
             summary: "Coffee?".to_owned(),
         })
     );

@@ -15,7 +15,7 @@ use crate::group::GroupInfo;
 use crate::incoming::Incoming;
 use crate::links::Links;
 use crate::outgoing::SendFailure;
-use crate::quote::OutgoingQuote;
+use crate::quote::{IncomingQuote, OutgoingQuote};
 use crate::reaction::OwnReaction;
 use crate::reaction::Reaction;
 use crate::receipt::Kind;
@@ -202,6 +202,10 @@ impl<E: Events> Linked<E> {
             text: message.text.clone(),
             expire_timer: message.expire_timer,
             files: message.files.clone(),
+            quote: message.quote.as_ref().map(|quote| IncomingQuote {
+                author: quote.author.as_deref().map(|author| self.chat(author)),
+                ..quote.clone()
+            }),
         }
     }
 }

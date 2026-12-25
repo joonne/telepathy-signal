@@ -29,6 +29,16 @@ Tp::MessagePartList incomingParts(const IncomingMessage &message, uint senderHan
     header[QStringLiteral("message-received")] =
         QDBusVariant(qint64(receivedAt.toMSecsSinceEpoch() / 1000));
     header[QStringLiteral("message-type")] = QDBusVariant(uint(Tp::ChannelTextMessageTypeNormal));
+    if (message.quote) {
+        // Ours is known by its chat, as we sent it there; theirs by its author.
+        const QString chat = message.group.isEmpty() ? message.sender : message.group;
+        const QString author = message.quote->author;
+        header[QStringLiteral("x-reply-to")] =
+            QDBusVariant(messageToken(author.isEmpty() ? chat : author, message.quote->sentAt));
+        if (!author.isEmpty())
+            header[QStringLiteral("x-reply-to-sender")] = QDBusVariant(author);
+        header[QStringLiteral("x-reply-to-text")] = QDBusVariant(message.quote->text);
+    }
 
     Tp::MessagePart body;
     body[QStringLiteral("content-type")] = QDBusVariant(QStringLiteral("text/plain"));

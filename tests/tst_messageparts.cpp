@@ -102,6 +102,38 @@ private Q_SLOTS:
         QCOMPARE(field(parts.value(0), "sender-nickname").toString(), QStringLiteral("Alice"));
     }
 
+    // A reply names what it quotes, for the UI to draw: the quoted message's
+    // token, its author and its text.
+    void aReplyNamesWhatItQuotes()
+    {
+        IncomingMessage reply = hello();
+        reply.quote = IncomingQuote{Alice, 1764249999000, QStringLiteral("Lunch?")};
+
+        const Tp::MessagePart header =
+            incomingParts(reply, 7, QDateTime::fromMSecsSinceEpoch(1764250005000)).value(0);
+
+        QCOMPARE(field(header, "x-reply-to").toString(), Alice + QStringLiteral("/1764249999000"));
+        QCOMPARE(field(header, "x-reply-to-sender").toString(), Alice);
+        QCOMPARE(field(header, "x-reply-to-text").toString(), QStringLiteral("Lunch?"));
+        QVERIFY(!incomingParts(hello(), 7, QDateTime()).value(0).contains(QStringLiteral("x-reply-to")));
+    }
+
+    // Our message is known by its chat, as we sent it there; no sender names
+    // it ours.
+    void aReplyToUsNamesOurMessageByItsChat()
+    {
+        IncomingMessage reply = hello();
+        reply.quote = IncomingQuote{QString(), 1764249999000, QStringLiteral("Coffee?")};
+        IncomingMessage inGroup = reply;
+        inGroup.group = QStringLiteral("group");
+
+        const Tp::MessagePart header = incomingParts(reply, 7, QDateTime()).value(0);
+        QCOMPARE(field(header, "x-reply-to").toString(), Alice + QStringLiteral("/1764249999000"));
+        QVERIFY(!header.contains(QStringLiteral("x-reply-to-sender")));
+        QCOMPARE(field(incomingParts(inGroup, 7, QDateTime()).value(0), "x-reply-to").toString(),
+                 QStringLiteral("group/1764249999000"));
+    }
+
     // An edit, in the shape Telepathy gives one: silent, superseding the
     // message with the same token, which commhistoryd edits in place.
     void anEditSupersedesTheOriginalSilently()

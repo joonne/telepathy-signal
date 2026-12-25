@@ -43,6 +43,14 @@ typedef struct {
     const char *content_type;
 } SignalSavedFile;
 
+// What a received reply quotes: its author (NULL for us), when it was sent,
+// and its text on one line.
+typedef struct {
+    const char *author;
+    uint64_t sent_at;
+    const char *text;
+} SignalQuote;
+
 // Values of SignalGroup.membership.
 enum {
     SIGNAL_GROUP_MEMBER = 0,
@@ -75,9 +83,11 @@ typedef struct {
     void (*failed)(void *context, int32_t failure);
     // group is the group's public identifier, NULL for a message to us alone.
     // files are the message's attachments saved on the phone, count of them.
+    // quote is what the message replies to, NULL for none.
     void (*message_received)(void *context, const char *sender, const char *group,
                              uint64_t sent_at, const char *text, uint32_t expire_timer,
-                             const SignalSavedFile *files, size_t count);
+                             const SignalSavedFile *files, size_t count,
+                             const SignalQuote *quote);
     void (*send_failed)(void *context, const char *recipient, uint64_t sent_at,
                         int32_t failure);
     // The peer's phone got, or the peer read, our message sent at sent_at.
@@ -100,9 +110,9 @@ typedef struct {
                           uint32_t timer);
     // The sender edited their message sent at sent_at, in the group (NULL for
     // a 1:1 chat) whose disappearing timer is expire_timer seconds (0 for
-    // none); it now reads text.
+    // none); it now reads text, replying to quote (NULL for none).
     void (*message_edited)(void *context, const char *sender, const char *group, uint64_t sent_at,
-                           const char *text, uint32_t expire_timer);
+                           const char *text, uint32_t expire_timer, const SignalQuote *quote);
     // The sender deleted their message sent at sent_at for everyone.
     void (*message_deleted)(void *context, const char *sender, uint64_t sent_at);
     // The sender reacted with emoji to target_author's message sent at
@@ -135,7 +145,7 @@ typedef struct {
     // PNI), or our own ACI for a message to the group.
     void (*sent_elsewhere)(void *context, const char *sender, const char *group,
                            uint64_t sent_at, const char *text, uint32_t expire_timer,
-                           const SignalSavedFile *files, size_t count);
+                           const SignalSavedFile *files, size_t count, const SignalQuote *quote);
     // The user read the author's (an ACI or a PNI) message sent at sent_at on
     // another of our devices.
     void (*read_elsewhere)(void *context, const char *author, uint64_t sent_at);

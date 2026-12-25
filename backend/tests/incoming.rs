@@ -58,6 +58,7 @@ fn delivers_a_text_message_from_a_peer() {
             text: "Hyvää päivää".to_owned(),
             expire_timer: 0,
             files: Vec::new(),
+            quote: None,
         })
     );
 }

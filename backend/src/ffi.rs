@@ -12,7 +12,7 @@ use crate::group::GroupInfo;
 use crate::incoming::Incoming;
 use crate::outgoing::SendFailure;
 use crate::presage_signal::store_path;
-use crate::quote::OutgoingQuote;
+use crate::quote::{IncomingQuote, OutgoingQuote};
 use crate::reaction::{OwnReaction, Reaction};
 use crate::receipt::Kind;
 use crate::session::{self, Command, Events, Failure, Opener};
@@ -35,8 +35,7 @@ pub struct SignalBackendCallbacks {
     pub groups: Option<extern "C" fn(*mut c_void, *const SignalGroup, usize)>,
     pub expiring: Option<extern "C" fn(*mut c_void, *const c_char, u64, u32)>,
     pub timer_changed: Option<extern "C" fn(*mut c_void, *const c_char, *const c_char, u64, u32)>,
-    pub message_edited:
-        Option<extern "C" fn(*mut c_void, *const c_char, *const c_char, u64, *const c_char, u32)>,
+    pub message_edited: Option<EditCallback>,
     pub message_deleted: Option<extern "C" fn(*mut c_void, *const c_char, u64)>,
     pub reacted: Option<ReactionCallback>,
     pub avatar: Option<extern "C" fn(*mut c_void, *const c_char, *const c_char, *const u8, usize)>,
@@ -87,7 +86,7 @@ fn react_with(callback: ReactionCallback, context: *mut c_void, reaction: &React
 }
 
 /// A callback given a message: context, sender, group (or null), sent at,
-/// text, disappearing timer, and the saved files.
+/// text, disappearing timer, the saved files, and its quote (or null).
 pub type MessageCallback = extern "C" fn(
     *mut c_void,
     *const c_char,
@@ -97,6 +96,20 @@ pub type MessageCallback = extern "C" fn(
     u32,
     *const SignalSavedFile,
     usize,
+    *const SignalQuote,
+);
+
+/// A callback given an edit: context, sender, group (or null), the edited
+/// message's sent at, its new text, disappearing timer, and its quote (or
+/// null).
+pub type EditCallback = extern "C" fn(
+    *mut c_void,
+    *const c_char,
+    *const c_char,
+    u64,
+    *const c_char,
+    u32,
+    *const SignalQuote,
 );
 
 /// Hands the message to the callback, its strings alive for the call.
@@ -116,18 +129,21 @@ fn call_with(callback: MessageCallback, context: *mut c_void, message: &Incoming
             content_type: content_type.as_ptr(),
         })
         .collect();
-    callback(
-        context,
-        sender.as_ptr(),
-        group
-            .as_ref()
-            .map_or(std::ptr::null(), |group| group.as_ptr()),
-        message.sent_at,
-        text.as_ptr(),
-        message.expire_timer,
-        files.as_ptr(),
-        files.len(),
-    );
+    with_quote(message.quote.as_ref(), |quote| {
+        callback(
+            context,
+            sender.as_ptr(),
+            group
+                .as_ref()
+                .map_or(std::ptr::null(), |group| group.as_ptr()),
+            message.sent_at,
+            text.as_ptr(),
+            message.expire_timer,
+            files.as_ptr(),
+            files.len(),
+            quote,
+        )
+    });
 }
 
 /// SignalFile in signal_backend.h.
@@ -137,6 +153,33 @@ pub struct SignalFile {
     pub size: usize,
     pub content_type: *const c_char,
     pub file_name: *const c_char,
+}
+
+/// SignalQuote in signal_backend.h: what a reply quotes; a null author is
+/// us.
+#[repr(C)]
+pub struct SignalQuote {
+    pub author: *const c_char,
+    pub sent_at: u64,
+    pub text: *const c_char,
+}
+
+/// Calls `call` with the message's quote as C sees it, or null for none, its
+/// strings alive for the call.
+fn with_quote<R>(quote: Option<&IncomingQuote>, call: impl FnOnce(*const SignalQuote) -> R) -> R {
+    let Some(quote) = quote else {
+        return call(std::ptr::null());
+    };
+    let author = quote.author.as_deref().map(c_string);
+    let text = c_string(&quote.text);
+    let quote = SignalQuote {
+        author: author
+            .as_ref()
+            .map_or(std::ptr::null(), |author| author.as_ptr()),
+        sent_at: quote.sent_at,
+        text: text.as_ptr(),
+    };
+    call(&quote)
 }
 
 /// SignalSavedFile in signal_backend.h.
@@ -303,16 +346,19 @@ impl Events for SignalBackendCallbacks {
             let sender = c_string(&message.sender);
             let group = message.group.as_deref().map(c_string);
             let text = c_string(&message.text);
-            message_edited(
-                self.context,
-                sender.as_ptr(),
-                group
-                    .as_ref()
-                    .map_or(std::ptr::null(), |group| group.as_ptr()),
-                message.sent_at,
-                text.as_ptr(),
-                message.expire_timer,
-            );
+            with_quote(message.quote.as_ref(), |quote| {
+                message_edited(
+                    self.context,
+                    sender.as_ptr(),
+                    group
+                        .as_ref()
+                        .map_or(std::ptr::null(), |group| group.as_ptr()),
+                    message.sent_at,
+                    text.as_ptr(),
+                    message.expire_timer,
+                    quote,
+                )
+            });
         }
     }
 

@@ -6,6 +6,7 @@ use presage::libsignal_service::content::AttachmentPointer;
 
 use crate::attachment::{kind, placeholder};
 use crate::group::group_id;
+use crate::quote::IncomingQuote;
 
 /// A text message from a Signal peer, to us or to a group, as telepathy-signal
 /// takes it.
@@ -22,6 +23,8 @@ pub struct Incoming {
     pub expire_timer: u32,
     /// The attachments saved on the phone, in the order sent.
     pub files: Vec<SavedFile>,
+    /// What the message quotes, when it is a reply.
+    pub quote: Option<IncomingQuote>,
 }
 
 /// An attachment saved on the phone: where, and its MIME type.
@@ -124,6 +127,7 @@ pub fn message(content: &Content) -> Option<Incoming> {
         text: message_text(message.body.as_deref(), &message.attachments)?,
         expire_timer: message.expire_timer.unwrap_or(0),
         files: Vec::new(),
+        quote: None,
     })
 }
 

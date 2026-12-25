@@ -73,6 +73,7 @@ fn edited(sender: String, sent_at: u64, message: &DataMessage) -> Option<Edit> {
             text: compose(message.body.as_deref(), lines)?,
             expire_timer: message.expire_timer.unwrap_or(0),
             files: Vec::new(),
+            quote: None,
         },
         quote: quote_in(message),
     })

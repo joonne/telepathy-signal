@@ -15,8 +15,28 @@ use crate::contact::Name;
 pub struct Quoted {
     /// The author's ACI.
     pub author: String,
+    /// When the quoted message was sent: it is known by its author and this.
+    pub sent_at: u64,
     /// The quoted text on one line, or its media when it had no text.
     pub summary: String,
+}
+
+/// What a received reply quotes, handed over for the UI to draw: by whom
+/// (None for us), when it was sent, and its text on one line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IncomingQuote {
+    pub author: Option<String>,
+    pub sent_at: u64,
+    pub text: String,
+}
+
+/// The quote handed over, ours when by our own ACI.
+pub fn incoming_quote(quoted: &Quoted, own_aci: &str) -> IncomingQuote {
+    IncomingQuote {
+        author: Some(quoted.author.clone()).filter(|author| author != own_aci),
+        sent_at: quoted.sent_at,
+        text: quoted.summary.clone(),
+    }
 }
 
 /// The message the content's reply quotes; None for no reply, or a quote
@@ -33,6 +53,7 @@ pub fn quote_in(message: &DataMessage) -> Option<Quoted> {
     let quote = message.quote.as_ref()?;
     Some(Quoted {
         author: author(quote)?,
+        sent_at: quote.id.unwrap_or_default(),
         summary: summary(quote),
     })
 }
