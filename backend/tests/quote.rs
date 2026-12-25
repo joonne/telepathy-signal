@@ -112,6 +112,8 @@ fn a_quote_without_an_author_is_left_out() {
 }
 
 #[test]
+// Signal's iPhone app reads the author only as the binary ACI, others take
+// either: both go.
 fn our_reply_quotes_its_message() {
     let ours = OutgoingQuote {
         author: PEER.to_owned(),
@@ -124,6 +126,7 @@ fn our_reply_quotes_its_message() {
         Some(Quote {
             id: Some(1_700_000_000_001),
             author_aci: Some(PEER.to_owned()),
+            author_aci_binary: Some(Uuid::parse_str(PEER).unwrap().as_bytes().to_vec()),
             text: Some("Lunch?".to_owned()),
             r#type: Some(
                 presage::libsignal_service::proto::data_message::quote::Type::Normal.into()

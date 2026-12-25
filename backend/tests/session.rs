@@ -2806,6 +2806,41 @@ fn a_quote_names_its_author_as_their_linked_chat() {
     );
 }
 
+// Our reply to a message in a linked chat quotes its author by their
+// account: the chat's PNI is no author the peer's app knows.
+#[test]
+fn our_quote_names_a_linked_chats_author_by_their_account() {
+    let dir = tempfile::tempdir().unwrap();
+    let links = dir.path().join("links");
+    std::fs::write(&links, format!("{PEER_PNI} {PEER}\n")).unwrap();
+    let signal = FakeSignal {
+        contacts: vec![Uuid::parse_str(PEER).unwrap()],
+        ..Default::default()
+    };
+    let command = Command::Send {
+        recipient: PEER_PNI.into(),
+        sent_at: 1_700_000_000_002,
+        text: "Sure".into(),
+        quote: Some(OutgoingQuote {
+            author: PEER_PNI.into(),
+            sent_at: 1_700_000_000_001,
+            text: "Lunch?".into(),
+        }),
+    };
+
+    session_linking(
+        FakeOpener::Opens(signal.clone()),
+        vec![Command::Start, command],
+        &links,
+    );
+
+    let sent = signal.sent.borrow();
+    assert_eq!(
+        sent[0].1.quote.as_ref().unwrap().author_aci.as_deref(),
+        Some(PEER)
+    );
+}
+
 // A number found first by its phone number identity and later as an account
 // (once we hold the profile key) is one person: Signal says so.
 #[test]

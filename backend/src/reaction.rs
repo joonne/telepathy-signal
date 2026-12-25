@@ -6,7 +6,7 @@ use presage::libsignal_service::proto::data_message;
 use presage::libsignal_service::protocol::ServiceId;
 
 use crate::group::group_id;
-use crate::quote::aci_of;
+use crate::quote::{aci_bytes, aci_of};
 
 /// A peer reacted to a message.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,8 +86,8 @@ pub fn own_reaction(ours: &OwnReaction, sent_at: u64, profile_key: [u8; 32]) -> 
             emoji: Some(ours.emoji.clone()),
             remove: Some(ours.remove),
             target_author_aci: Some(ours.target_author.clone()),
+            target_author_aci_binary: aci_bytes(&ours.target_author),
             target_sent_timestamp: Some(ours.target_sent_at),
-            ..Default::default()
         }),
         timestamp: Some(sent_at),
         profile_key: Some(profile_key.to_vec()),

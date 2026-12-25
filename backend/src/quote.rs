@@ -74,6 +74,14 @@ pub fn aci_of(text: Option<&str>, bytes: Option<&[u8]>) -> Option<String> {
     .map(|uuid| uuid.to_string())
 }
 
+/// The ACI as the 16 bytes newer clients read (Signal's iPhone app reads
+/// no other), or None for no ACI.
+pub fn aci_bytes(aci: &str) -> Option<Vec<u8>> {
+    Uuid::parse_str(aci)
+        .ok()
+        .map(|uuid| uuid.as_bytes().to_vec())
+}
+
 fn summary(quote: &Quote) -> String {
     let text = quote
         .text
@@ -140,6 +148,7 @@ pub fn replying(
         quote: Some(Quote {
             id: Some(quote.sent_at),
             author_aci: Some(quote.author.clone()),
+            author_aci_binary: aci_bytes(&quote.author),
             text: Some(text).filter(|text| !text.is_empty()),
             attachments,
             r#type: Some(quote::Type::Normal.into()),

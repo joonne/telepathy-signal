@@ -161,8 +161,9 @@ fn builds_our_reaction_to_a_message() {
                 emoji: Some("👍".to_owned()),
                 remove: Some(false),
                 target_author_aci: Some(PEER.to_owned()),
+                // As for quotes: Signal's iPhone app reads the binary ACI only
+                target_author_aci_binary: Some(Uuid::parse_str(PEER).unwrap().as_bytes().to_vec()),
                 target_sent_timestamp: Some(TARGET),
-                ..Default::default()
             }),
             timestamp: Some(REACTED_AT),
             profile_key: Some([9; 32].to_vec()),
