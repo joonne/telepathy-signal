@@ -342,6 +342,8 @@ struct FakeSignal {
     declined: Rc<RefCell<Vec<Answer>>>,
     /// Messages deleted from the store, by chat and timestamp.
     forgotten: Rc<RefCell<Vec<(Chat, u64)>>>,
+    /// Messages in the store: by their author's ACI and when they were sent.
+    stored: Vec<(String, u64, DataMessage)>,
     /// The numbers on Signal with their accounts, and the numbers asked for.
     on_signal: Vec<(String, ServiceId)>,
     discovering: Rc<RefCell<Vec<String>>>,
@@ -632,6 +634,13 @@ impl Signal for FakeSignal {
 
     async fn forget(&mut self, chat: Chat, sent_at: u64) {
         self.forgotten.borrow_mut().push((chat, sent_at));
+    }
+
+    async fn message_by(&self, author: &str, sent_at: u64) -> Option<DataMessage> {
+        self.stored
+            .iter()
+            .find(|(by, at, _)| by == author && *at == sent_at)
+            .map(|(_, _, message)| message.clone())
     }
 
     async fn accept_invitation(&mut self, master_key: &[u8], invitee: &str) -> Result<(), Failure> {
@@ -2038,6 +2047,50 @@ fn replies_go_to_the_peer_with_their_quote() {
     let quote = sent[0].1.quote.as_ref().unwrap();
     assert_eq!(quote.id, Some(1_700_000_000_001));
     assert_eq!(quote.author_aci.as_deref(), Some(PEER));
+}
+
+// Signal's apps quote a message as it is: its body, and its media by type
+// and name, from which Desktop shows the quoted picture.
+#[test]
+fn replies_to_media_quote_the_media() {
+    let photo = DataMessage {
+        attachments: vec![AttachmentPointer {
+            content_type: Some("image/jpeg".into()),
+            file_name: Some("photo.jpg".into()),
+            ..Default::default()
+        }],
+        timestamp: Some(1_700_000_000_001),
+        ..Default::default()
+    };
+    let signal = FakeSignal {
+        stored: vec![(PEER.into(), 1_700_000_000_001, photo)],
+        ..FakeSignal::default()
+    };
+    let command = Command::Send {
+        recipient: PEER.into(),
+        sent_at: 1_700_000_000_002,
+        text: "Nice".into(),
+        quote: Some(OutgoingQuote {
+            author: PEER.into(),
+            sent_at: 1_700_000_000_001,
+            text: "[Image]".into(),
+        }),
+    };
+
+    session(
+        FakeOpener::Opens(signal.clone()),
+        vec![Command::Start, command],
+    );
+
+    let sent = signal.sent.borrow();
+    let quote = sent[0].1.quote.as_ref().unwrap();
+    assert_eq!(quote.text, None);
+    assert_eq!(quote.attachments.len(), 1);
+    assert_eq!(
+        quote.attachments[0].content_type.as_deref(),
+        Some("image/jpeg")
+    );
+    assert_eq!(quote.attachments[0].file_name.as_deref(), Some("photo.jpg"));
 }
 
 #[test]

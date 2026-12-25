@@ -206,6 +206,8 @@ pub trait Signal: Clone {
     ) -> Result<(), SendFailure>;
     /// Deletes the stored message sent at `sent_at` in the chat.
     async fn forget(&mut self, chat: Chat, sent_at: u64);
+    /// The stored message by the account with this ACI, sent at `sent_at`.
+    async fn message_by(&self, author: &str, sent_at: u64) -> Option<DataMessage>;
     /// Our account's and our phone number's service IDs.
     fn own_ids(&self) -> Ids;
     /// Our phone number, `+<country><number>`.
@@ -1335,20 +1337,22 @@ fn account_of(signal: &impl Signal, author: String) -> String {
     }
 }
 
-/// The message, as our reply to the quoted one if any.
-fn as_reply(
+/// The message, as our reply to the quoted one if any, quoting it as
+/// stored when it is.
+async fn as_reply(
     signal: &impl Signal,
     message: DataMessage,
     quote: Option<OutgoingQuote>,
 ) -> DataMessage {
     match quote {
-        Some(quote) => replying(
-            message,
-            &OutgoingQuote {
+        Some(quote) => {
+            let quote = OutgoingQuote {
                 author: account_of(signal, quote.author.clone()),
                 ..quote
-            },
-        ),
+            };
+            let original = signal.message_by(&quote.author, quote.sent_at).await;
+            replying(message, &quote, original.as_ref())
+        }
         None => message,
     }
 }
@@ -1383,17 +1387,19 @@ async fn send_edit(
                 let message = group_outgoing(&text, sent_at, &key, &stored, signal.profile_key());
                 let edit = EditMessage {
                     target_sent_timestamp: Some(target_sent_at),
-                    data_message: Some(as_reply(&signal, message, quote)),
+                    data_message: Some(as_reply(&signal, message, quote).await),
                 };
                 signal.send_edit_to_group(&key, edit, sent_at).await
             }
             None => {
                 let peer = outgoing::recipient(&chat)?;
                 let edit = outgoing::edit(&text, sent_at, target_sent_at, signal.profile_key());
+                let data_message = match edit.data_message {
+                    Some(message) => Some(as_reply(&signal, message, quote).await),
+                    None => None,
+                };
                 let edit = EditMessage {
-                    data_message: edit
-                        .data_message
-                        .map(|message| as_reply(&signal, message, quote)),
+                    data_message,
                     ..edit
                 };
                 signal.send_edit(peer, edit, sent_at).await
@@ -1453,7 +1459,8 @@ async fn send_to_group(
             &signal,
             group_outgoing(&text, sent_at, &key, &stored, signal.profile_key()),
             quote,
-        );
+        )
+        .await;
         signal
             .send_to_group(&key, message, sent_at)
             .await
@@ -1476,7 +1483,8 @@ async fn send(
             &signal,
             outgoing::outgoing(&text, sent_at, signal.profile_key()),
             quote,
-        );
+        )
+        .await;
         signal.send(peer, message, sent_at).await.map(|()| timer)
     };
     report(&*events, &recipient, sent_at, sent.await);

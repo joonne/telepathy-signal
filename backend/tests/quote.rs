@@ -1,11 +1,15 @@
 use chrono::{TimeZone, Utc};
+use presage::libsignal_service::content::SyncMessage;
 use presage::libsignal_service::content::{Content, ContentBody, DataMessage, Metadata};
 use presage::libsignal_service::prelude::Uuid;
 use presage::libsignal_service::proto::data_message::Quote;
 use presage::libsignal_service::proto::data_message::quote::QuotedAttachment;
+use presage::libsignal_service::proto::sync_message::{Content as SyncContent, Sent};
 use presage::libsignal_service::protocol::{Aci, DeviceId, ServiceId};
 use signal_backend::contact::Name;
-use signal_backend::quote::{OutgoingQuote, Quoted, author_name, quoted, quoted_text, replying};
+use signal_backend::quote::{
+    OutgoingQuote, Quoted, author_name, message_in, quoted, quoted_text, replying,
+};
 
 const PEER: &str = "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a";
 const ME: &str = "5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9";
@@ -155,7 +159,7 @@ fn our_reply_quotes_its_message() {
     };
 
     assert_eq!(
-        replying(DataMessage::default(), &ours).quote,
+        replying(DataMessage::default(), &ours, None).quote,
         Some(Quote {
             id: Some(1_700_000_000_001),
             author_aci: Some(PEER.to_owned()),
@@ -178,7 +182,44 @@ fn our_reply_to_a_message_without_text_quotes_none() {
     };
 
     assert_eq!(
-        replying(DataMessage::default(), &ours).quote.unwrap().text,
+        replying(DataMessage::default(), &ours, None)
+            .quote
+            .unwrap()
+            .text,
         None
+    );
+}
+
+// A message our reply quotes is stored as it came: from its author, or as
+// ours from our other device.
+#[test]
+fn a_stored_message_is_what_came() {
+    let stored = reply(None);
+
+    assert_eq!(
+        message_in(&stored).and_then(|message| message.body),
+        Some("Sure".to_owned())
+    );
+}
+
+#[test]
+fn a_stored_message_of_ours_from_our_other_device_is_what_we_sent() {
+    let stored = Content {
+        body: ContentBody::SynchronizeMessage(SyncMessage {
+            content: Some(SyncContent::Sent(Sent {
+                message: Some(DataMessage {
+                    body: Some("Coffee?".to_owned()),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            })),
+            ..Default::default()
+        }),
+        ..reply(None)
+    };
+
+    assert_eq!(
+        message_in(&stored).and_then(|message| message.body),
+        Some("Coffee?".to_owned())
     );
 }

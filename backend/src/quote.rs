@@ -1,9 +1,11 @@
 //! Replies: the message a Signal reply quotes, shown above the reply as
 //! tdlib-purple shows a Telegram reply, since Messages has no quote view.
 
-use presage::libsignal_service::content::{Content, ContentBody, DataMessage};
+use presage::libsignal_service::content::{Content, ContentBody, DataMessage, SyncMessage};
 use presage::libsignal_service::prelude::Uuid;
+use presage::libsignal_service::proto::data_message::quote::QuotedAttachment;
 use presage::libsignal_service::proto::data_message::{Quote, quote};
+use presage::libsignal_service::proto::sync_message::Content as SyncContent;
 
 use crate::attachment::{kind_of, placeholder};
 use crate::contact::Name;
@@ -101,13 +103,49 @@ pub struct OutgoingQuote {
     pub text: String,
 }
 
-/// The message as our reply to the quoted one.
-pub fn replying(message: DataMessage, quote: &OutgoingQuote) -> DataMessage {
+/// The message a stored content holds: what came, or ours as sent from our
+/// other device; none for anything else.
+pub fn message_in(content: &Content) -> Option<DataMessage> {
+    match &content.body {
+        ContentBody::DataMessage(message) => Some(message.clone()),
+        ContentBody::SynchronizeMessage(SyncMessage {
+            content: Some(SyncContent::Sent(sent)),
+            ..
+        }) => sent.message.clone(),
+        _ => None,
+    }
+}
+
+/// The message as our reply to the quoted one. The quote is of the
+/// original as stored, when it is: its body, and its first media by type
+/// and name, as Signal's apps quote; else of the text we were given.
+pub fn replying(
+    message: DataMessage,
+    quote: &OutgoingQuote,
+    original: Option<&DataMessage>,
+) -> DataMessage {
+    let (text, attachments) = match original {
+        Some(original) => (
+            original.body.clone().unwrap_or_default(),
+            original
+                .attachments
+                .first()
+                .map(|attachment| QuotedAttachment {
+                    content_type: attachment.content_type.clone(),
+                    file_name: attachment.file_name.clone(),
+                    thumbnail: None,
+                })
+                .into_iter()
+                .collect(),
+        ),
+        None => (quote.text.clone(), Vec::new()),
+    };
     DataMessage {
         quote: Some(Quote {
             id: Some(quote.sent_at),
             author_aci: Some(quote.author.clone()),
-            text: Some(quote.text.clone()).filter(|text| !text.is_empty()),
+            text: Some(text).filter(|text| !text.is_empty()),
+            attachments,
             r#type: Some(quote::Type::Normal.into()),
             ..Default::default()
         }),

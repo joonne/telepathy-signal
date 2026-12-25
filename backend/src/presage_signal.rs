@@ -32,6 +32,7 @@ use crate::contact::Name;
 use crate::device::Device;
 use crate::group::{Ids, StoredGroup};
 use crate::outgoing::{SendFailure, send_failure, typing_outcome};
+use crate::quote::message_in;
 use crate::receipt::read_sync;
 use crate::session::{Arrival, Chat, Failure, Opener, Signal};
 use crate::typing::typing_message;
@@ -378,6 +379,17 @@ impl Signal for Manager<SqliteStore, Registered> {
         // The store is a handle on its database. Gone already is as good as deleted.
         let mut store = self.store().clone();
         let _ = store.delete_message(&thread, sent_at).await;
+    }
+
+    async fn message_by(&self, author: &str, sent_at: u64) -> Option<DataMessage> {
+        let author = ServiceId::parse_from_service_id_string(author)?;
+        let store = self.store();
+        let thread = store
+            .thread_for_sender_and_timestamp(&author, sent_at)
+            .await
+            .ok()??;
+        let content = store.message(&thread, sent_at).await.ok()??;
+        message_in(&content)
     }
 
     fn own_number(&self) -> String {

@@ -222,6 +222,10 @@ impl Signal for ScriptedSignal {
 
     async fn forget(&mut self, _chat: Chat, _sent_at: u64) {}
 
+    async fn message_by(&self, _author: &str, _sent_at: u64) -> Option<DataMessage> {
+        None
+    }
+
     fn own_ids(&self) -> Ids {
         Ids {
             aci: OUR_ACI.into(),
