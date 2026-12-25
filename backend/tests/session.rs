@@ -2401,9 +2401,10 @@ fn reply_from_peer(text: &str, quote: Quote) -> Content {
     )
 }
 
-// Messages has no quote view: the quote goes above the reply, as for Telegram.
+// The UI draws the quote from what the reply hands over: its text is the
+// reply's own.
 #[test]
-fn a_reply_shows_what_it_quotes() {
+fn a_reply_is_its_own_text() {
     let signal = FakeSignal {
         arriving: vec![reply_from_peer("Sure", quoting(PEER, "See you\nat six"))],
         profile: Some(Rc::new(ada())),
@@ -2412,14 +2413,11 @@ fn a_reply_shows_what_it_quotes() {
 
     let seen = session(FakeOpener::Opens(signal), vec![Command::Start]);
 
-    assert_eq!(
-        texts(&seen),
-        vec!["> Ada Lovelace wrote:\n> See you at six\nSure"]
-    );
+    assert_eq!(texts(&seen), vec!["Sure"]);
 }
 
 #[test]
-fn a_reply_to_our_message_quotes_us() {
+fn a_reply_to_our_message_is_its_own_text() {
     let signal = FakeSignal {
         arriving: vec![reply_from_peer("Sure", quoting(ME, "Coffee?"))],
         profile: Some(Rc::new(ada())),
@@ -2428,7 +2426,7 @@ fn a_reply_to_our_message_quotes_us() {
 
     let seen = session(FakeOpener::Opens(signal), vec![Command::Start]);
 
-    assert_eq!(texts(&seen), vec!["> You wrote:\n> Coffee?\nSure"]);
+    assert_eq!(texts(&seen), vec!["Sure"]);
 }
 
 fn quotes(seen: &[Seen]) -> Vec<Option<IncomingQuote>> {
@@ -2475,7 +2473,7 @@ fn a_reply_to_our_message_hands_over_a_quote_of_ours() {
 }
 
 #[test]
-fn a_reply_with_media_has_the_quote_first() {
+fn a_reply_with_media_tells_of_its_media_only() {
     let home = tempfile::tempdir().unwrap();
     let mut reply = image_from_peer(Some("Katso"), 3, None);
     if let ContentBody::DataMessage(message) = &mut reply.body {
@@ -2495,7 +2493,7 @@ fn a_reply_with_media_has_the_quote_first() {
 
     assert_eq!(
         texts(&seen),
-        vec!["> You wrote:\n> Coffee?\nKatso\n[image] saved in Pictures/Signal"]
+        vec!["Katso\n[image] saved in Pictures/Signal"]
     );
 }
 
@@ -2536,7 +2534,7 @@ fn an_edit_reaches_telepathy_signal_as_the_originals_new_text() {
 }
 
 #[test]
-fn an_edited_reply_keeps_its_quote() {
+fn an_edited_reply_is_its_own_new_text() {
     let signal = FakeSignal {
         arriving: vec![edit_from_peer(
             1_700_000_000_001,
@@ -2555,7 +2553,7 @@ fn an_edited_reply_keeps_its_quote() {
     assert!(seen.contains(&Seen::Edited(
         PEER.into(),
         1_700_000_000_001,
-        "> You wrote:\n> Coffee?\nSure, at six".into()
+        "Sure, at six".into()
     )));
 }
 

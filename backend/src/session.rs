@@ -40,9 +40,7 @@ use crate::incoming::{
 use crate::linked::{LinkBook, Linked};
 use crate::lookups::{Lookup, Lookups};
 use crate::outgoing::{self, SendFailure};
-use crate::quote::{
-    OutgoingQuote, Quoted, author_name, incoming_quote, quoted, quoted_text, replying,
-};
+use crate::quote::{OutgoingQuote, Quoted, incoming_quote, quoted, replying};
 use crate::reaction::{OwnReaction, Reaction, own_reaction, reaction, reaction_of};
 use crate::receipt::{Kind, read_elsewhere, receipt};
 use crate::revision::{Edit, Revision, revision};
@@ -1078,7 +1076,7 @@ async fn picture_peer(mut signal: impl Signal, events: Rc<impl Events>, peer: Se
 }
 
 /// Delivers the content's message at once, or once its attachments are saved
-/// and its quote is put above it.
+/// and the quote it hands over is known.
 fn deliver(
     signal: &(impl Signal + 'static),
     content: &Content,
@@ -1104,7 +1102,7 @@ fn deliver(
 }
 
 /// Delivers the message once its attachments are saved, each told by a line
-/// of its own, and the message it quotes, if any, is put above it. A
+/// of its own, with what it quotes, if any, handed over for the UI. A
 /// disappearing message's attachments are not saved: the copy would outlive
 /// it.
 async fn deliver_composed(
@@ -1137,31 +1135,17 @@ async fn deliver_composed(
     let body = Some(message.text.as_str()).filter(|text| !text.is_empty());
     message.text = compose(body, lines).unwrap_or_default();
     if let Some(quote) = quote {
-        let author = quote_author(&mut signal, &quote.author).await;
-        message.text = quoted_text(&author, &quote, &message.text);
         message.quote = Some(incoming_quote(&quote, &signal.own_ids().aci));
     }
     delivered(&message);
 }
 
-/// Tells of the edit once the message it quotes, if any, is put above it.
-async fn deliver_edit(mut signal: impl Signal, events: Rc<impl Events>, mut edit: Edit) {
+/// Tells of the edit, with what it quotes, if any, handed over for the UI.
+async fn deliver_edit(signal: impl Signal, events: Rc<impl Events>, mut edit: Edit) {
     if let Some(quote) = edit.quote {
-        let author = quote_author(&mut signal, &quote.author).await;
-        edit.message.text = quoted_text(&author, &quote, &edit.message.text);
         edit.message.quote = Some(incoming_quote(&quote, &signal.own_ids().aci));
     }
     events.edited(&edit.message);
-}
-
-/// The quoted author's name: ours, or their profile's.
-async fn quote_author(signal: &mut impl Signal, author: &str) -> String {
-    let own = signal.own_ids().aci;
-    let profile = match Uuid::parse_str(author) {
-        Ok(uuid) if author != own => signal.profile(&ServiceId::Aci(Aci::from(uuid))).await,
-        _ => None,
-    };
-    author_name(author, &own, profile.as_ref().and_then(name).as_ref())
 }
 
 /// Writes the attachment where the media go (the gallery's folder for its

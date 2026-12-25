@@ -8,7 +8,6 @@ use presage::libsignal_service::proto::data_message::{Quote, quote};
 use presage::libsignal_service::proto::sync_message::Content as SyncContent;
 
 use crate::attachment::{kind_of, placeholder};
-use crate::contact::Name;
 
 /// The message a reply quotes.
 #[derive(Debug, PartialEq, Eq)]
@@ -89,30 +88,6 @@ fn summary(quote: &Quote) -> String {
             .collect::<Vec<_>>()
             .join(" ")
     })
-}
-
-/// Who the quote is by: "You" for our own message, else the author's profile
-/// name, or "Someone" without one.
-pub fn author_name(author: &str, own_aci: &str, name: Option<&Name>) -> String {
-    if author == own_aci {
-        return "You".to_owned();
-    }
-    match name {
-        Some(Name {
-            given,
-            family: Some(family),
-        }) => format!("{given} {family}"),
-        Some(Name {
-            given,
-            family: None,
-        }) => given.clone(),
-        None => "Someone".to_owned(),
-    }
-}
-
-/// The reply's text, below the quote.
-pub fn quoted_text(author_name: &str, quoted: &Quoted, text: &str) -> String {
-    format!("> {author_name} wrote:\n> {}\n{text}", quoted.summary)
 }
 
 /// The message our reply quotes: its author's ACI, when it was sent, and

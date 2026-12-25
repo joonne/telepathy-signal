@@ -6,10 +6,7 @@ use presage::libsignal_service::proto::data_message::Quote;
 use presage::libsignal_service::proto::data_message::quote::QuotedAttachment;
 use presage::libsignal_service::proto::sync_message::{Content as SyncContent, Sent};
 use presage::libsignal_service::protocol::{Aci, DeviceId, ServiceId};
-use signal_backend::contact::Name;
-use signal_backend::quote::{
-    OutgoingQuote, Quoted, author_name, message_in, quoted, quoted_text, replying,
-};
+use signal_backend::quote::{OutgoingQuote, Quoted, message_in, quoted, replying};
 
 const PEER: &str = "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a";
 const ME: &str = "5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9";
@@ -112,44 +109,6 @@ fn a_quote_without_an_author_is_left_out() {
     };
 
     assert_eq!(quoted(&reply(Some(quote))), None);
-}
-
-// As tdlib-purple shows a Telegram reply: the quote, then the reply.
-#[test]
-fn the_reply_follows_the_quote() {
-    let quote = Quoted {
-        author: PEER.to_owned(),
-        sent_at: 1_699_999_999_000,
-        summary: "See you at six".to_owned(),
-    };
-
-    assert_eq!(
-        quoted_text("Ada", &quote, "Sure"),
-        "> Ada wrote:\n> See you at six\nSure"
-    );
-}
-
-#[test]
-fn our_own_messages_are_quoted_as_ours() {
-    let ada = Name {
-        given: "Ada".to_owned(),
-        family: Some("Lovelace".to_owned()),
-    };
-
-    assert_eq!(author_name(ME, ME, None), "You");
-    assert_eq!(author_name(PEER, ME, Some(&ada)), "Ada Lovelace");
-    assert_eq!(
-        author_name(
-            PEER,
-            ME,
-            Some(&Name {
-                given: "Ada".to_owned(),
-                family: None
-            })
-        ),
-        "Ada"
-    );
-    assert_eq!(author_name(PEER, ME, None), "Someone");
 }
 
 #[test]
