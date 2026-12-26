@@ -50,10 +50,31 @@ pub struct SignalBackendCallbacks {
     pub reacted_elsewhere: Option<ReactionCallback>,
     pub typing: Option<extern "C" fn(*mut c_void, *const c_char, *const c_char, bool)>,
     pub note: Option<extern "C" fn(*mut c_void, *const c_char)>,
+    pub edited_elsewhere: Option<EditCallback>,
 }
 
 /// A callback given a reaction: context, sender, group (or null), sent at,
 /// emoji, the reacted message's author and sent at, disappearing timer.
+/// Calls an edit callback with the edited message.
+fn call_edit(callback: EditCallback, context: *mut c_void, message: &Incoming) {
+    let sender = c_string(&message.sender);
+    let group = message.group.as_deref().map(c_string);
+    let text = c_string(&message.text);
+    with_quote(message.quote.as_ref(), |quote| {
+        callback(
+            context,
+            sender.as_ptr(),
+            group
+                .as_ref()
+                .map_or(std::ptr::null(), |group| group.as_ptr()),
+            message.sent_at,
+            text.as_ptr(),
+            message.expire_timer,
+            quote,
+        )
+    });
+}
+
 pub type ReactionCallback = extern "C" fn(
     *mut c_void,
     *const c_char,
@@ -343,22 +364,13 @@ impl Events for SignalBackendCallbacks {
 
     fn edited(&self, message: &Incoming) {
         if let Some(message_edited) = self.message_edited {
-            let sender = c_string(&message.sender);
-            let group = message.group.as_deref().map(c_string);
-            let text = c_string(&message.text);
-            with_quote(message.quote.as_ref(), |quote| {
-                message_edited(
-                    self.context,
-                    sender.as_ptr(),
-                    group
-                        .as_ref()
-                        .map_or(std::ptr::null(), |group| group.as_ptr()),
-                    message.sent_at,
-                    text.as_ptr(),
-                    message.expire_timer,
-                    quote,
-                )
-            });
+            call_edit(message_edited, self.context, message);
+        }
+    }
+
+    fn edited_elsewhere(&self, message: &Incoming) {
+        if let Some(edited_elsewhere) = self.edited_elsewhere {
+            call_edit(edited_elsewhere, self.context, message);
         }
     }
 

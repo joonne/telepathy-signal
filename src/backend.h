@@ -227,6 +227,9 @@ Q_SIGNALS:
     // Our message sent on another of our devices, such as Signal Desktop:
     // message.sender is the peer it went to; a group's has message.group.
     void sentElsewhere(const IncomingMessage &message);
+    // Our edit made on another of our devices, of our message sent at
+    // sentAt, named as sentElsewhere names our messages; it now reads text.
+    void editedElsewhere(const IncomingMessage &edit);
     // The sender started or stopped typing in the group (empty for a 1:1
     // chat).
     void typing(const QString &sender, const QString &group, bool started);

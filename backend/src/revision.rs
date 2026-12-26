@@ -53,6 +53,19 @@ pub fn revision(content: &Content) -> Option<Revision> {
     }
 }
 
+/// Our edit made on another device, from its transcript as `sent_elsewhere`
+/// gives it: named by the chat it was made in (a peer's ACI or PNI, or our
+/// own account for a group).
+pub fn edited_elsewhere(sent: &Content) -> Option<Edit> {
+    match &sent.body {
+        ContentBody::EditMessage(EditMessage {
+            target_sent_timestamp: Some(sent_at),
+            data_message: Some(message),
+        }) => edited(sent.metadata.sender.service_id_string(), *sent_at, message),
+        _ => None,
+    }
+}
+
 /// The original's attachments were saved when it came: an edit only names
 /// them again.
 fn edited(sender: String, sent_at: u64, message: &DataMessage) -> Option<Edit> {

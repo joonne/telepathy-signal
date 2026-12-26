@@ -49,6 +49,7 @@ enum Seen {
     Expiring(String, u64, u32),
     TimerChanged(String, Option<String>, u64, u32),
     Edited(String, Option<String>, u64, String, u32),
+    EditedElsewhere(String, Option<String>, u64, String, u32),
     Deleted(String, u64),
     Reacted(String, Option<String>, u64, String, String, u64, u32),
     Discovered(Vec<(String, String)>),
@@ -236,6 +237,24 @@ extern "C" fn message_edited(
     log_quote(context, quote);
 }
 
+extern "C" fn edited_elsewhere(
+    context: *mut c_void,
+    sender: *const c_char,
+    group: *const c_char,
+    sent_at: u64,
+    text: *const c_char,
+    expire_timer: u32,
+    _quote: *const SignalQuote,
+) {
+    log(context).lock().unwrap().push(Seen::EditedElsewhere(
+        string(sender),
+        (!group.is_null()).then(|| string(group)),
+        sent_at,
+        string(text),
+        expire_timer,
+    ));
+}
+
 extern "C" fn message_deleted(context: *mut c_void, sender: *const c_char, sent_at: u64) {
     log(context)
         .lock()
@@ -413,6 +432,7 @@ fn callbacks(log: &'static Log) -> SignalBackendCallbacks {
         reacted_elsewhere: Some(reacted_elsewhere),
         typing: Some(typing),
         note: None,
+        edited_elsewhere: Some(edited_elsewhere),
     }
 }
 
@@ -496,6 +516,15 @@ fn events_reach_the_c_callbacks() {
         files: Vec::new(),
         quote: None,
     });
+    events.edited_elsewhere(&Incoming {
+        sender: "peer".into(),
+        group: None,
+        sent_at: 15,
+        text: "ours fixed".into(),
+        expire_timer: 0,
+        files: Vec::new(),
+        quote: None,
+    });
     events.deleted("peer", 16);
     events.reacted(&Reaction {
         sender: "peer".into(),
@@ -537,6 +566,7 @@ fn events_reach_the_c_callbacks() {
             Seen::TimerChanged("peer".into(), Some("group".into()), 14, 0),
             Seen::Edited("peer".into(), None, 15, "fixed".into(), 0),
             Seen::Edited("peer".into(), Some("group".into()), 15, "fixed".into(), 60),
+            Seen::EditedElsewhere("peer".into(), None, 15, "ours fixed".into(), 0),
             Seen::Deleted("peer".into(), 16),
             Seen::Reacted(
                 "peer".into(),

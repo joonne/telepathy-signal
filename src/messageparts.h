@@ -43,6 +43,11 @@ Tp::MessagePartList sentElsewhereParts(const IncomingMessage &message, uint self
 
 // An edit of a Signal message, as Telepathy gives one: silent, superseding the
 // message with the original's token, which commhistoryd edits in place.
+// Our edit made on another device, superseding our message as it is named
+// (see sentElsewhereParts), from us.
+Tp::MessagePartList editedElsewhereParts(const IncomingMessage &edit, uint selfHandle,
+                                         const QString &selfId, const QDateTime &receivedAt);
+
 Tp::MessagePartList editParts(const IncomingMessage &edit, uint senderHandle,
                               const QDateTime &receivedAt, const QString &senderNickname);
 

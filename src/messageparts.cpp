@@ -69,6 +69,15 @@ Tp::MessagePartList sentElsewhereParts(const IncomingMessage &message, uint self
     return parts;
 }
 
+Tp::MessagePartList editedElsewhereParts(const IncomingMessage &edit, uint selfHandle,
+                                         const QString &selfId, const QDateTime &receivedAt)
+{
+    Tp::MessagePartList parts = sentElsewhereParts(edit, selfHandle, selfId, receivedAt);
+    parts[0][QStringLiteral("supersedes")] = parts[0].value(QStringLiteral("message-token"));
+    parts[0][QStringLiteral("silent")] = QDBusVariant(true);
+    return parts;
+}
+
 Tp::MessagePartList editParts(const IncomingMessage &edit, uint senderHandle,
                               const QDateTime &receivedAt, const QString &senderNickname)
 {

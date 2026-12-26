@@ -159,6 +159,12 @@ typedef struct {
     void (*typing)(void *context, const char *sender, const char *group, bool started);
     // A line for the log, without IDs or content.
     void (*note)(void *context, const char *line);
+    // Our edit made on another of our devices, as message_edited gives one:
+    // sender is the peer's chat it was made in (an ACI or a PNI), or our own
+    // ACI for a message to the group.
+    void (*edited_elsewhere)(void *context, const char *sender, const char *group,
+                             uint64_t sent_at, const char *text, uint32_t expire_timer,
+                             const SignalQuote *quote);
 } SignalBackendCallbacks;
 
 // account is the registered phone number in E.164 form.

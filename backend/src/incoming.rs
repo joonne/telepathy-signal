@@ -61,17 +61,24 @@ pub fn sent_elsewhere(content: &Content, own: &ServiceId) -> Option<Content> {
     if sent.is_recipient_update() {
         return None;
     }
-    let message = sent.message.clone()?;
-    let chat = match (&message.group_v2, sent.destination_service_id.as_deref()) {
-        (Some(_), _) => *own,
-        (None, _) => recipient(sent)?,
+    // A transcript brings our message, or our edit of one
+    let (group, body) = match (&sent.message, &sent.edit_message) {
+        (Some(message), _) => (
+            message.group_v2.is_some(),
+            ContentBody::DataMessage(message.clone()),
+        ),
+        (None, Some(edit)) => (
+            edit.data_message
+                .as_ref()
+                .is_some_and(|message| message.group_v2.is_some()),
+            ContentBody::EditMessage(edit.clone()),
+        ),
+        (None, None) => return None,
     };
+    let chat = if group { *own } else { recipient(sent)? };
     let mut metadata = content.metadata.clone();
     metadata.sender = chat;
-    Some(Content {
-        metadata,
-        body: ContentBody::DataMessage(message),
-    })
+    Some(Content { metadata, body })
 }
 
 /// Whether our other device says it changed the Storage Service: a main

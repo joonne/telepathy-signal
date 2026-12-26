@@ -257,6 +257,15 @@ void onMessageEdited(void *context, const char *sender, const char *group, uint6
     }
 }
 
+void onEditedElsewhere(void *context, const char *sender, const char *group, uint64_t sentAt,
+                       const char *text, uint32_t expireTimer, const SignalQuote *quote)
+{
+    if (auto edit = incomingFrom(sender, group, sentAt, text, expireTimer)) {
+        edit->quote = quoteFrom(quote);
+        Q_EMIT backendFor(context)->editedElsewhere(*edit);
+    }
+}
+
 void onMessageDeleted(void *context, const char *sender, uint64_t sentAt)
 {
     const std::optional<QString> id = parsePeer(QString::fromUtf8(sender));
@@ -362,7 +371,8 @@ SignalBackendCallbacks callbacksFor(PresageBackend *backend)
             onReceipt,  onNamed,        onListed,        onTitled,          onGroups,
             onExpiring, onTimerChanged, onMessageEdited, onMessageDeleted,  onReacted,
             onAvatar,   onDiscovered,   onLinked,        onDevices,         onDeviceLinked,
-            onSentElsewhere, onReadElsewhere, onReactedElsewhere, onTyping, onNote};
+            onSentElsewhere, onReadElsewhere, onReactedElsewhere, onTyping, onNote,
+            onEditedElsewhere};
 }
 
 } // namespace

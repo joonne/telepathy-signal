@@ -148,6 +148,30 @@ private Q_SLOTS:
         QCOMPARE(field(parts.value(1), "content").toString(), QStringLiteral("hello"));
     }
 
+    // Our edit made on another device supersedes our message, named by its
+    // chat (the peer, or the group) as our messages are, from us.
+    void anEditMadeElsewhereSupersedesOurMessage()
+    {
+        const Tp::MessagePartList parts = editedElsewhereParts(
+            hello(), 1, QStringLiteral("me"), QDateTime::fromMSecsSinceEpoch(1764250005000));
+
+        const QString token = Alice + QStringLiteral("/1764250000123");
+        QCOMPARE(field(parts.value(0), "supersedes").toString(), token);
+        QCOMPARE(field(parts.value(0), "message-token").toString(), token);
+        QCOMPARE(field(parts.value(0), "message-sender").toUInt(), 1u);
+        QCOMPARE(field(parts.value(0), "message-sender-id").toString(), QStringLiteral("me"));
+        QCOMPARE(field(parts.value(0), "silent").toBool(), true);
+
+        IncomingMessage inGroup = hello();
+        inGroup.group = QStringLiteral("group");
+        QCOMPARE(field(editedElsewhereParts(inGroup, 1, QStringLiteral("me"),
+                                            QDateTime::fromMSecsSinceEpoch(1764250005000))
+                           .value(0),
+                       "supersedes")
+                     .toString(),
+                 QStringLiteral("group/1764250000123"));
+    }
+
     // A file goes with its message as Telepathy's Messages interface has it:
     // a part with its type, its name as the identifier and its bytes.
     void aFileIsAPartAfterTheText()

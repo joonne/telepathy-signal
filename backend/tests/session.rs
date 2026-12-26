@@ -139,6 +139,7 @@ enum Seen {
     Expiring(String, u64, u32),
     TimerChanged(TimerChange),
     Edited(String, u64, String),
+    EditedElsewhere(String, Option<String>, u64, String),
     Deleted(String, u64),
     Reacted(Reaction),
     /// Numbers found on Signal, with their ACIs.
@@ -252,6 +253,14 @@ impl Events for Recorder {
     }
     fn linked(&self, chats: &[(String, String)]) {
         self.0.borrow_mut().push(Seen::Linked(chats.to_vec()));
+    }
+    fn edited_elsewhere(&self, message: &Incoming) {
+        self.0.borrow_mut().push(Seen::EditedElsewhere(
+            message.sender.clone(),
+            message.group.clone(),
+            message.sent_at,
+            message.text.clone(),
+        ));
     }
     fn sent_elsewhere(&self, message: &Incoming) {
         self.0.borrow_mut().push(Seen::SentElsewhere(Incoming {
@@ -3406,6 +3415,79 @@ fn text(body: &str) -> DataMessage {
         body: Some(body.into()),
         ..Default::default()
     }
+}
+
+// Our edit made on another device, as Signal gives this one its transcript.
+fn edit_transcript(target: u64, message: DataMessage) -> Sent {
+    Sent {
+        timestamp: Some(1_700_000_300_000),
+        edit_message: Some(EditMessage {
+            target_sent_timestamp: Some(target),
+            data_message: Some(DataMessage {
+                timestamp: Some(1_700_000_300_000),
+                ..message
+            }),
+        }),
+        ..Default::default()
+    }
+}
+
+// The history keeps our message where we sent it: an edit made on another
+// device changes it there, named by its chat and when it was sent.
+#[test]
+fn our_edit_on_another_device_changes_our_message() {
+    let signal = FakeSignal {
+        arriving: vec![sent_on_desktop(
+            ME,
+            Some(PEER),
+            edit_transcript(1_700_000_200_000, text("On my way, late")),
+        )],
+        ..Default::default()
+    };
+
+    let seen = session(FakeOpener::Opens(signal), vec![Command::Start]);
+
+    assert!(seen.contains(&Seen::EditedElsewhere(
+        PEER.into(),
+        None,
+        1_700_000_200_000,
+        "On my way, late".into()
+    )));
+    assert!(!seen.iter().any(|seen| matches!(
+        seen,
+        Seen::Edited(..) | Seen::SentElsewhere(_) | Seen::Message(_)
+    )));
+}
+
+#[test]
+fn our_edit_in_a_group_on_another_device_changes_it_in_the_group() {
+    let signal = FakeSignal {
+        arriving: vec![sent_on_desktop(
+            ME,
+            None,
+            edit_transcript(
+                1_700_000_200_000,
+                DataMessage {
+                    group_v2: Some(GroupContextV2 {
+                        master_key: Some(GROUP_KEY.to_vec()),
+                        revision: Some(5),
+                        ..Default::default()
+                    }),
+                    ..text("Tomorrow instead")
+                },
+            ),
+        )],
+        ..Default::default()
+    };
+
+    let seen = session(FakeOpener::Opens(signal), vec![Command::Start]);
+
+    assert!(seen.contains(&Seen::EditedElsewhere(
+        ME.into(),
+        group_id(&GROUP_KEY),
+        1_700_000_200_000,
+        "Tomorrow instead".into()
+    )));
 }
 
 #[test]

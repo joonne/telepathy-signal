@@ -276,6 +276,7 @@ SignalConnection::SignalConnection(const QDBusConnection &dbusConnection, const 
     connect(m_backend.get(), &Backend::timerChanged, this, &SignalConnection::onTimerChanged);
     connect(m_backend.get(), &Backend::reacted, this, &SignalConnection::onReacted);
     connect(m_backend.get(), &Backend::messageEdited, this, &SignalConnection::onMessageEdited);
+    connect(m_backend.get(), &Backend::editedElsewhere, this, &SignalConnection::onEditedElsewhere);
     // Messages has no delete of its own: the history changes in place.
     connect(m_backend.get(), &Backend::messageDeleted, this,
             [](const QString &sender, quint64 sentAt) {
@@ -500,6 +501,17 @@ void SignalConnection::onMessageEdited(const IncomingMessage &edit)
         return;
     channel->receive(editParts(edit, sender, QDateTime::currentDateTimeUtc(), nameOf(sender)));
     awaitReading(edit);
+}
+
+// Our edit made on another device changes our message where it is kept.
+void SignalConnection::onEditedElsewhere(const IncomingMessage &edit)
+{
+    TextChannel *channel = edit.group.isEmpty()
+        ? channelWith(m_handles.ensure(edit.sender))
+        : roomWith(m_rooms.ensure(edit.group), selfHandle());
+    if (!channel)
+        return;
+    channel->receive(editedElsewhereParts(edit, selfHandle(), selfID(), QDateTime::currentDateTimeUtc()));
 }
 
 Tp::BaseChannelPtr SignalConnection::channelFor(const QVariantMap &request, Tp::DBusError *error)

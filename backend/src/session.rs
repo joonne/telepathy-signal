@@ -43,7 +43,7 @@ use crate::outgoing::{self, SendFailure};
 use crate::quote::{OutgoingQuote, Quoted, incoming_quote, quoted, replying};
 use crate::reaction::{OwnReaction, Reaction, own_reaction, reaction, reaction_of};
 use crate::receipt::{Kind, read_elsewhere, receipt};
-use crate::revision::{Edit, Revision, revision};
+use crate::revision::{Edit, Revision, edited_elsewhere, revision};
 use crate::storage::keep_storage;
 use crate::timer::{TimerChange, timer_change};
 use crate::typing::{Typing, typing};
@@ -104,6 +104,10 @@ pub trait Events {
     /// Our message sent on another of our devices: `message.sender` is the
     /// peer it went to, or for a group (`message.group`) our own account.
     fn sent_elsewhere(&self, message: &Incoming);
+    /// Our edit made on another of our devices of our message sent at
+    /// `message.sent_at`, in its chat as for `sent_elsewhere`: it now reads
+    /// `message.text`.
+    fn edited_elsewhere(&self, message: &Incoming);
     /// A peer started or stopped typing to us or in a group.
     fn typing(&self, typing: &Typing);
     /// Our reaction made on another of our devices: `reaction.sender` is the
@@ -891,9 +895,7 @@ async fn receive(
                 }
             }
             match revision(&content) {
-                Some(Revision::Edited(edit)) => {
-                    tokio::task::spawn_local(deliver_edit(signal.clone(), events.clone(), edit));
-                }
+                Some(Revision::Edited(edit)) => events.edited(&edited_message(&signal, edit)),
                 Some(Revision::Deleted { sender, sent_at }) => events.deleted(&sender, sent_at),
                 None => {}
             }
@@ -908,6 +910,9 @@ async fn receive(
             {
                 if let Some(reaction) = reaction_of(&sent) {
                     events.reacted_elsewhere(&reaction);
+                }
+                if let Some(edit) = edited_elsewhere(&sent) {
+                    events.edited_elsewhere(&edited_message(&signal, edit));
                 }
                 if let Some(ours) = message_of(&sent) {
                     if ours.expire_timer > 0 {
@@ -1140,12 +1145,12 @@ async fn deliver_composed(
     delivered(&message);
 }
 
-/// Tells of the edit, with what it quotes, if any, handed over for the UI.
-async fn deliver_edit(signal: impl Signal, events: Rc<impl Events>, mut edit: Edit) {
+/// The edited message, with what it quotes, if any, handed over for the UI.
+fn edited_message(signal: &impl Signal, mut edit: Edit) -> Incoming {
     if let Some(quote) = edit.quote {
         edit.message.quote = Some(incoming_quote(&quote, &signal.own_ids().aci));
     }
-    events.edited(&edit.message);
+    edit.message
 }
 
 /// Writes the attachment where the media go (the gallery's folder for its

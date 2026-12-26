@@ -236,6 +236,30 @@ private Q_SLOTS:
         QCOMPARE(received.count(), 0);
     }
 
+    // Our edit made on Signal Desktop, to a peer's chat or a group.
+    void deliversEditsMadeElsewhere()
+    {
+        PresageBackend backend(QStringLiteral("+358401234567"));
+        QSignalSpy edited(&backend, &Backend::editedElsewhere);
+        QSignalSpy theirs(&backend, &Backend::messageEdited);
+        const SignalBackendCallbacks callbacks = fake::current()->callbacks;
+        const QByteArray group = QByteArray("0123456789abcdef").repeated(4);
+
+        callbacks.edited_elsewhere(callbacks.context, "0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a",
+                                   nullptr, 1700000000123, "On my way, late", 0, nullptr);
+        callbacks.edited_elsewhere(callbacks.context, "5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9",
+                                   group.constData(), 1700000000456, "Tomorrow", 60, nullptr);
+
+        QTRY_COMPARE(edited.count(), 2);
+        const IncomingMessage toPeer = edited[0][0].value<IncomingMessage>();
+        QCOMPARE(toPeer.sender, QStringLiteral("0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a"));
+        QVERIFY(toPeer.group.isEmpty());
+        QCOMPARE(toPeer.sentAt, quint64(1700000000123));
+        QCOMPARE(toPeer.text, QStringLiteral("On my way, late"));
+        QCOMPARE(edited[1][0].value<IncomingMessage>().group, QString::fromLatin1(group));
+        QCOMPARE(theirs.count(), 0);
+    }
+
     void reportsReactionsMadeElsewhere()
     {
         PresageBackend backend(QStringLiteral("+358401234567"));
