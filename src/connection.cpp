@@ -16,7 +16,7 @@
 #include "disappearing.h"
 #include "expirer.h"
 #include "groupsadaptor.h"
-#include "historyeraser.h"
+#include "historycalls.h"
 #include "historywriter.h"
 #include "sharedfiles.h"
 #include "messageparts.h"
@@ -142,7 +142,11 @@ SignalConnection::SignalConnection(const QDBusConnection &dbusConnection, const 
     // Disappearing messages: erased from the history at their deadline, and
     // from Presage's store once connected.
     m_expirer = new Expirer(
-        [](const QString &token) { return HistoryEraser().erase(token); },
+        [this](const QString &token) {
+            return !m_accountPath.isEmpty()
+                && deleted(this->dbusConnection().call(deleteMessageCall(m_accountPath, token),
+                                                 QDBus::Block, 5000));
+        },
         [this](const QString &chat, quint64 sentAt) { m_backend->forget(chat, sentAt); },
         expiryPath(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation), account),
         &QDateTime::currentMSecsSinceEpoch, this);
@@ -277,10 +281,12 @@ SignalConnection::SignalConnection(const QDBusConnection &dbusConnection, const 
     connect(m_backend.get(), &Backend::reacted, this, &SignalConnection::onReacted);
     connect(m_backend.get(), &Backend::messageEdited, this, &SignalConnection::onMessageEdited);
     connect(m_backend.get(), &Backend::editedElsewhere, this, &SignalConnection::onEditedElsewhere);
-    // Messages has no delete of its own: the history changes in place.
+    // commhistoryd removes a message deleted for everyone from the history.
     connect(m_backend.get(), &Backend::messageDeleted, this,
-            [](const QString &sender, quint64 sentAt) {
-                HistoryEraser().erase(messageToken(sender, sentAt));
+            [this](const QString &sender, quint64 sentAt) {
+                if (!m_accountPath.isEmpty())
+                    this->dbusConnection().asyncCall(
+                        deleteMessageCall(m_accountPath, messageToken(sender, sentAt)));
             });
     connect(m_backend.get(), &Backend::sentExpiring, this,
             [this](const QString &chat, quint64 sentAt, uint timer) {

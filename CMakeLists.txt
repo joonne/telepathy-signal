@@ -26,7 +26,7 @@ add_library(signal-cm STATIC
     src/owntyping.cpp
     src/expirer.cpp
     src/expiry.cpp
-    src/historyeraser.cpp
+    src/historycalls.cpp
     src/historywriter.cpp
     src/protocol.cpp
     src/sharedfiles.cpp
@@ -80,12 +80,9 @@ endforeach()
 set_tests_properties(connection PROPERTIES
     ENVIRONMENT "XDG_DATA_HOME=/tmp/telepathy-signal-connection")
 
-add_executable(tst_historyeraser tests/tst_historyeraser.cpp)
-target_link_libraries(tst_historyeraser PRIVATE signal-cm Qt5::Test)
-add_test(NAME historyeraser COMMAND tst_historyeraser)
-set_tests_properties(historyeraser PROPERTIES
-    # SQLite journals fail on the SDK's shared host folders: keep it local.
-    ENVIRONMENT "XDG_DATA_HOME=/tmp/telepathy-signal-historyeraser")
+add_executable(tst_historycalls tests/tst_historycalls.cpp)
+target_link_libraries(tst_historycalls PRIVATE signal-cm Qt5::Test)
+add_test(NAME historycalls COMMAND tst_historycalls)
 
 add_executable(tst_historywriter tests/tst_historywriter.cpp)
 target_link_libraries(tst_historywriter PRIVATE signal-cm Qt5::Test)

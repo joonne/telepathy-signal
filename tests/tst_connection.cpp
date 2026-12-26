@@ -1822,16 +1822,24 @@ private Q_SLOTS:
         QVERIFY(file.readAll().contains("1700000000305"));
     }
 
-    void aDeleteForEveryoneErasesTheMessageFromTheHistory()
+    // commhistoryd, which owns the history, removes a message deleted for
+    // everyone: our account's, by the sender's token.
+    void aDeleteForEveryoneAsksCommhistorydToRemoveTheMessage()
     {
-        const int id = storeFromAlice(1700000000302, QStringLiteral("Oops"));
-        const int kept = storeFromAlice(1700000000303, QStringLiteral("Hello"));
-        QVERIFY(id > 0 && kept > 0);
+        const QString ours = QStringLiteral("/org/freedesktop/Telepathy/Account/signal/signal/signal_21");
+        FakeMissionControl missionControl(m_bus->address());
+        missionControl.add(ours, Account, QStringLiteral("Ada Lovelace"));
+        FakeHistoryService history(m_bus->address());
+        m_connection.reset();
+        Tp::DBusError error;
+        m_connection = m_protocol->createConnection({{QStringLiteral("account"), Account}}, &error);
+        QVERIFY(m_connection->registerObject(&error));
+        QTRY_COMPARE(m_backend->profileNames.size(), 1);
 
         Q_EMIT m_backend->messageDeleted(Alice, 1700000000302);
 
-        QTRY_VERIFY(!storedEvent(id).isValid());
-        QVERIFY(storedEvent(kept).isValid());
+        QTRY_COMPARE(history.deletes.size(), 1);
+        QCOMPARE(history.deletes.first(), (QStringList{ours, Alice + QStringLiteral("/1700000000302")}));
     }
 
     // commhistoryd tells of a reaction in its own words: it comes silent,
