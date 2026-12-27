@@ -42,6 +42,13 @@ struct SentEdit
     std::optional<QuoteToSend> quote;
 };
 
+struct SentDelete
+{
+    QString chat;
+    quint64 sentAt = 0;
+    quint64 targetSentAt = 0;
+};
+
 struct SentReaction
 {
     QString chat;
@@ -98,12 +105,17 @@ public:
     {
         edits << SentEdit{chat, sentAt, targetSentAt, text, quote};
     }
+    void sendDelete(const QString &chat, quint64 sentAt, quint64 targetSentAt) override
+    {
+        deletes << SentDelete{chat, sentAt, targetSentAt};
+    }
 
     int starts = 0;
     int stops = 0;
     QList<OutgoingMessage> sent;
     QList<SentReaction> reactions;
     QList<SentEdit> edits;
+    QList<SentDelete> deletes;
     QList<QPair<QString, quint64>> acknowledged;
     QList<QPair<QString, quint64>> markedRead;
     QList<QPair<QString, bool>> typed;
@@ -2201,6 +2213,59 @@ private Q_SLOTS:
         QVERIFY(!sent.quote.has_value());
         QCOMPARE(reply.arguments().value(0).toString(),
                  Group + QLatin1Char('/') + QString::number(sent.sentAt));
+    }
+
+    // Our message deleted for everyone: a header alone names it.
+    void aDeleteGoesToTheChat()
+    {
+        connectAndGoOnline();
+        const QDBusObjectPath room = ensureRoom(Group).arguments().value(1).value<QDBusObjectPath>();
+        const quint64 target = quint64(QDateTime::currentMSecsSinceEpoch()) - 60000;
+        Tp::MessagePart header;
+        header[QStringLiteral("x-delete")] = QDBusVariant(Group + QLatin1Char('/') + QString::number(target));
+
+        const QDBusMessage reply = sendParts(room, {header});
+
+        QCOMPARE(reply.errorName(), QString());
+        QCOMPARE(m_backend->sent.size(), 0);
+        QCOMPARE(m_backend->deletes.size(), 1);
+        const SentDelete sent = m_backend->deletes.first();
+        QCOMPARE(sent.chat, Group);
+        QCOMPARE(sent.targetSentAt, target);
+        QCOMPARE(reply.arguments().value(0).toString(),
+                 Group + QLatin1Char('/') + QString::number(sent.sentAt));
+    }
+
+    // Signal deletes only our message from the last day; refused at once,
+    // the history keeps it.
+    void aDeleteOfAMessageOlderThanADayIsRefused()
+    {
+        connectAndGoOnline();
+        const QDBusObjectPath channel =
+            ensureTextChannel(Alice).arguments().value(1).value<QDBusObjectPath>();
+        const quint64 target = quint64(QDateTime::currentMSecsSinceEpoch()) - 24 * 3600 * 1000 - 60000;
+        Tp::MessagePart header;
+        header[QStringLiteral("x-delete")] = QDBusVariant(Alice + QLatin1Char('/') + QString::number(target));
+
+        const QDBusMessage reply = sendParts(channel, {header});
+
+        QVERIFY(!reply.errorName().isEmpty());
+        QCOMPARE(m_backend->deletes.size(), 0);
+    }
+
+    // In a group, a message named by its sender is not ours.
+    void aDeleteOfSomeoneElsesGroupMessageIsRefused()
+    {
+        connectAndGoOnline();
+        const QDBusObjectPath room = ensureRoom(Group).arguments().value(1).value<QDBusObjectPath>();
+        const quint64 target = quint64(QDateTime::currentMSecsSinceEpoch()) - 60000;
+        Tp::MessagePart header;
+        header[QStringLiteral("x-delete")] = QDBusVariant(Alice + QLatin1Char('/') + QString::number(target));
+
+        const QDBusMessage reply = sendParts(room, {header});
+
+        QVERIFY(!reply.errorName().isEmpty());
+        QCOMPARE(m_backend->deletes.size(), 0);
     }
 
     // Signal keeps an edit a reply only when it quotes again.

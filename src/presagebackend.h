@@ -31,6 +31,7 @@ public:
     void unlinkDevice(uint id) override;
     void sendTyping(const QString &chat, bool started) override;
     void sendReaction(const QString &chat, quint64 sentAt, const ReactionToSend &reaction) override;
+    void sendDelete(const QString &chat, quint64 sentAt, quint64 targetSentAt) override;
     void sendEdit(const QString &chat, quint64 sentAt, quint64 targetSentAt, const QString &text,
                   const std::optional<QuoteToSend> &quote) override;
 

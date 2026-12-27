@@ -197,6 +197,10 @@ void signal_backend_send_to_group(SignalBackend *backend, const char *group, uin
 void signal_backend_send_edit(SignalBackend *backend, const char *chat, uint64_t sent_at,
                               uint64_t target_sent_at, const char *text, const char *quote_author,
                               uint64_t quote_sent_at, const char *quote_text);
+// Our delete for everyone, sent at sent_at, of our message sent at
+// target_sent_at in the chat with a peer's ACI or a group's public identifier.
+void signal_backend_send_delete(SignalBackend *backend, const char *chat, uint64_t sent_at,
+                                uint64_t target_sent_at);
 // Our reaction to the message target_author sent at target_sent_at, in the
 // chat with a peer's ACI or a group's public identifier; remove takes the
 // emoji away. target_author is our number for our own message.

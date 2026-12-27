@@ -16,6 +16,7 @@ use presage::libsignal_service::content::{
     AttachmentPointer, Content, ContentBody, DataMessage, EditMessage,
 };
 use presage::libsignal_service::prelude::Uuid;
+use presage::libsignal_service::proto::data_message::Delete;
 use presage::libsignal_service::protocol::{Aci, ServiceId};
 use presage::libsignal_service::sender::AttachmentSpec;
 use tokio::sync::{Notify, mpsc};
@@ -303,6 +304,14 @@ pub enum Command {
         text: String,
         quote: Option<OutgoingQuote>,
     },
+    /// Our delete for everyone, sent at `sent_at`, of our message sent at
+    /// `target_sent_at` in the chat with this peer's ACI or group's public
+    /// identifier.
+    SendDelete {
+        chat: String,
+        sent_at: u64,
+        target_sent_at: u64,
+    },
     /// Our reaction, sent at `sent_at`, to a message in the chat with this
     /// peer's ACI or group's public identifier.
     SendReaction {
@@ -488,6 +497,24 @@ pub async fn run(
                         chat,
                         sent_at,
                         (target_sent_at, text, quote),
+                    ));
+                }
+                None => events.send_failed(&chat, sent_at, SendFailure::Temporary),
+            },
+            Command::SendDelete {
+                chat,
+                sent_at,
+                target_sent_at,
+            } => match &connection {
+                Some(connection) => {
+                    let key = connection.groups.borrow().get(&chat).cloned();
+                    tokio::task::spawn_local(send_delete(
+                        connection.signal.clone(),
+                        events.clone(),
+                        key,
+                        chat,
+                        sent_at,
+                        target_sent_at,
                     ));
                 }
                 None => events.send_failed(&chat, sent_at, SendFailure::Temporary),
@@ -1433,6 +1460,43 @@ async fn send_reaction(
             }
             None => {
                 let peer = outgoing::recipient(&chat)?;
+                signal.send(peer, message, sent_at).await
+            }
+        }
+    };
+    report(&*events, &chat, sent_at, sent.await.map(|()| 0));
+}
+
+async fn send_delete(
+    mut signal: impl Signal,
+    events: Rc<impl Events>,
+    key: Option<Vec<u8>>,
+    chat: String,
+    sent_at: u64,
+    target_sent_at: u64,
+) {
+    let sent = async {
+        let delete = Some(Delete {
+            target_sent_timestamp: Some(target_sent_at),
+        });
+        match key {
+            Some(key) => {
+                let stored = group_to_send_to(&mut signal, &key).await?;
+                let message = DataMessage {
+                    body: None,
+                    delete,
+                    ..group_outgoing("", sent_at, &key, &stored, signal.profile_key())
+                };
+                signal.send_to_group(&key, message, sent_at).await
+            }
+            None => {
+                let peer = outgoing::recipient(&chat)?;
+                let message = DataMessage {
+                    delete,
+                    timestamp: Some(sent_at),
+                    profile_key: Some(signal.profile_key().to_vec()),
+                    ..Default::default()
+                };
                 signal.send(peer, message, sent_at).await
             }
         }

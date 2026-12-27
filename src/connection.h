@@ -85,6 +85,7 @@ private:
     ReactionToSend fromUs(ReactionToSend reaction) const;
     QString edit(const QString &peer, quint64 targetSentAt, const QString &text,
                  const std::optional<QuoteToSend> &quote = std::nullopt);
+    QString deleteOurs(const QString &chat, const QString &token, bool group);
     QString editInGroup(const QString &group, quint64 targetSentAt, const QString &text,
                         const std::optional<QuoteToSend> &quote = std::nullopt);
     bool shareFiles(const QString &chat, const QVariantMap &configuration, const QString &caption);

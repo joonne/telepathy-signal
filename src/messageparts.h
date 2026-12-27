@@ -60,6 +60,14 @@ std::optional<QString> outgoingText(const Tp::MessagePartList &parts);
 // token not a Signal message's.
 std::optional<quint64> supersededSentAt(const Tp::MessagePartList &parts);
 
+// The token of our message deleted for everyone (x-delete); empty for a
+// message that is no delete.
+QString deletedToken(const Tp::MessagePartList &parts);
+
+// When the message with this token was sent, if the token names it in this
+// chat (ours are named by their chat); nothing otherwise.
+std::optional<quint64> sentAtIn(const QString &token, const QString &chat);
+
 // The message our reply quotes, from Messages' extension headers: by its
 // token (x-reply-to), its sender's ID (x-reply-to-sender, none for our own
 // message) and its text (x-reply-to-text). Nothing for a message that is no

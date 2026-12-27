@@ -120,6 +120,21 @@ std::optional<quint64> supersededSentAt(const Tp::MessagePartList &parts)
     return sentAtOf(parts.first().value(QStringLiteral("supersedes")).variant().toString());
 }
 
+QString deletedToken(const Tp::MessagePartList &parts)
+{
+    if (parts.isEmpty())
+        return QString();
+    return parts.first().value(QStringLiteral("x-delete")).variant().toString();
+}
+
+std::optional<quint64> sentAtIn(const QString &token, const QString &chat)
+{
+    const std::optional<quint64> sentAt = sentAtOf(token);
+    if (!sentAt || token != messageToken(chat, *sentAt))
+        return std::nullopt;
+    return sentAt;
+}
+
 std::optional<QuoteToSend> outgoingQuote(const Tp::MessagePartList &parts)
 {
     if (parts.isEmpty())

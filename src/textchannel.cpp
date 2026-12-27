@@ -8,12 +8,14 @@
 TextChannel::TextChannel(Tp::BaseConnection *connection, Tp::HandleType targetType,
                          uint targetHandle, const QString &targetID, uint initiatorHandle,
                          const QString &initiatorID, Sender sender, Reactor reactor,
-                         Editor editor, Acknowledged acknowledged, Typed typed)
+                         Editor editor, Deleter deleter, Acknowledged acknowledged,
+                         Typed typed)
     : Tp::BaseChannel(connection->dbusConnection(), connection, TP_QT_IFACE_CHANNEL_TYPE_TEXT,
                       targetType, targetHandle)
     , m_sender(std::move(sender))
     , m_reactor(std::move(reactor))
     , m_editor(std::move(editor))
+    , m_deleter(std::move(deleter))
     , m_acknowledged(std::move(acknowledged))
     , m_ownTyping(std::move(typed),
                   [] { return QDateTime::currentMSecsSinceEpoch(); })
@@ -74,6 +76,13 @@ void TextChannel::setTitle(const QString &title)
 
 QString TextChannel::sendMessage(const Tp::MessagePartList &parts, uint, Tp::DBusError *error)
 {
+    const QString deleted = deletedToken(parts);
+    if (!deleted.isEmpty()) {
+        const QString token = m_deleter(deleted);
+        if (token.isEmpty())
+            error->set(TP_QT_ERROR_NOT_AVAILABLE, QStringLiteral("Cannot delete this message"));
+        return token;
+    }
     const std::optional<ReactionToSend> reaction = outgoingReaction(parts);
     const std::optional<QString> text = outgoingText(parts);
     if (!reaction && !text) {

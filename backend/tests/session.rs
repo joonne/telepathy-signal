@@ -2226,6 +2226,72 @@ fn reactions_go_to_a_group() {
     );
 }
 
+fn delete(chat: &str, target_sent_at: u64) -> Command {
+    Command::SendDelete {
+        chat: chat.into(),
+        sent_at: 1_700_000_000_009,
+        target_sent_at,
+    }
+}
+
+// Our message deleted for everyone: the delete names it by when we sent it.
+#[test]
+fn deletes_go_to_the_peer() {
+    let signal = FakeSignal::default();
+
+    let seen = session(
+        FakeOpener::Opens(signal.clone()),
+        vec![Command::Start, delete(PEER, 1_700_000_000_001)],
+    );
+
+    assert_eq!(seen, vec![Seen::Connected, Seen::Listed(vec![])]);
+    let sent = signal.sent.borrow();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].0, aci(PEER));
+    assert_eq!(sent[0].1.body, None);
+    assert_eq!(
+        sent[0]
+            .1
+            .delete
+            .as_ref()
+            .and_then(|delete| delete.target_sent_timestamp),
+        Some(1_700_000_000_001)
+    );
+    assert_eq!(sent[0].2, 1_700_000_000_009);
+}
+
+#[test]
+fn deletes_go_to_a_group() {
+    let signal = FakeSignal {
+        group: Some(book_club()),
+        group_keys: vec![GROUP_KEY.to_vec()],
+        ..Default::default()
+    };
+
+    let seen = session(
+        FakeOpener::Opens(signal.clone()),
+        vec![
+            Command::Start,
+            delete(&group_id(&GROUP_KEY).unwrap(), 1_700_000_000_001),
+        ],
+    );
+
+    assert_eq!(seen, vec![Seen::Connected, Seen::Listed(vec![])]);
+    let sent = signal.group_sent.borrow();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].0, GROUP_KEY.to_vec());
+    assert_eq!(sent[0].1.body, None);
+    assert_eq!(
+        sent[0]
+            .1
+            .delete
+            .as_ref()
+            .and_then(|delete| delete.target_sent_timestamp),
+        Some(1_700_000_000_001)
+    );
+    assert!(sent[0].1.group_v2.is_some());
+}
+
 // The connection names us by our number: the message is from our account.
 #[test]
 fn reactions_to_our_own_messages_name_our_account() {

@@ -49,6 +49,10 @@ void signal_backend_send_edit(SignalBackend *, const char *, uint64_t, uint64_t,
 {
 }
 
+void signal_backend_send_delete(SignalBackend *, const char *, uint64_t, uint64_t)
+{
+}
+
 void signal_backend_send_reaction(SignalBackend *, const char *, uint64_t, const char *, bool,
                                   const char *, uint64_t)
 {

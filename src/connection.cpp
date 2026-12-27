@@ -552,6 +552,7 @@ Tp::BaseChannelPtr SignalConnection::channelFor(const QVariantMap &request, Tp::
                          const std::optional<QuoteToSend> &quote) {
             return edit(targetID, targetSentAt, text, quote);
         },
+        [this, targetID](const QString &token) { return deleteOurs(targetID, token, false); },
         [this](const QString &token) { onAcknowledged(token); },
         [this, targetID](bool started) { m_backend->sendTyping(targetID, started); }));
 }
@@ -580,6 +581,7 @@ Tp::BaseChannelPtr SignalConnection::roomFor(const QVariantMap &request, Tp::DBu
                       const std::optional<QuoteToSend> &quote) {
             return editInGroup(group, targetSentAt, text, quote);
         },
+        [this, group](const QString &token) { return deleteOurs(group, token, true); },
         [this](const QString &token) { onAcknowledged(token); },
         [this, group](bool started) { m_backend->sendTyping(group, started); });
     channel->setTitle(m_titles.value(group));
@@ -758,6 +760,21 @@ QString SignalConnection::editInGroup(const QString &group, quint64 targetSentAt
     m_groupSends.insert(sentAt, group);
     m_backend->sendEdit(group, sentAt, targetSentAt, text, fromUs(quote));
     return messageToken(group, sentAt);
+}
+
+// Signal's apps delete for everyone only our message from the last day:
+// refused at once otherwise, so that the history keeps it.
+QString SignalConnection::deleteOurs(const QString &chat, const QString &token, bool group)
+{
+    static const quint64 maxAge = 24 * 60 * 60 * 1000;
+    const std::optional<quint64> target = sentAtIn(token, chat);
+    const quint64 sentAt = nextSentAt();
+    if (!target || *target > sentAt || sentAt - *target > maxAge)
+        return QString();
+    if (group)
+        m_groupSends.insert(sentAt, chat);
+    m_backend->sendDelete(chat, sentAt, *target);
+    return messageToken(chat, sentAt);
 }
 
 // A quote of our own message names no sender: it is from us.

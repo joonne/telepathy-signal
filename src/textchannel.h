@@ -25,6 +25,9 @@ public:
     // and returns its token, or an empty token when the chat cannot send.
     using Editor = std::function<QString(quint64 targetSentAt, const QString &text,
                                          const std::optional<QuoteToSend> &quote)>;
+    // Deletes for everyone our message with this token and returns the
+    // delete's token, or an empty token when it cannot be deleted.
+    using Deleter = std::function<QString(const QString &token)>;
     // Told the token of each received message the client has stored.
     using Acknowledged = std::function<void(const QString &token)>;
     // Told when we start or stop typing here.
@@ -35,7 +38,8 @@ public:
     TextChannel(Tp::BaseConnection *connection, Tp::HandleType targetType, uint targetHandle,
                 const QString &targetID,
                 uint initiatorHandle, const QString &initiatorID, Sender sender,
-                Reactor reactor, Editor editor, Acknowledged acknowledged, Typed typed);
+                Reactor reactor, Editor editor, Deleter deleter, Acknowledged acknowledged,
+                Typed typed);
 
     void receive(const Tp::MessagePartList &parts);
     // The contact started or stopped typing here: their chat state.
@@ -67,5 +71,6 @@ private:
     Sender m_sender;
     Reactor m_reactor;
     Editor m_editor;
+    Deleter m_deleter;
     Acknowledged m_acknowledged;
 };

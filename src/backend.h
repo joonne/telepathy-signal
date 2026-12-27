@@ -190,6 +190,10 @@ public:
     // quotes again. Failures name the chat.
     virtual void sendEdit(const QString &chat, quint64 sentAt, quint64 targetSentAt,
                           const QString &text, const std::optional<QuoteToSend> &quote) = 0;
+    // Our delete for everyone, sent at sentAt, of our message sent at
+    // targetSentAt in the chat: a peer's ACI or a group's public identifier.
+    // Failures name the chat.
+    virtual void sendDelete(const QString &chat, quint64 sentAt, quint64 targetSentAt) = 0;
     // Our reaction, sent at sentAt, in the chat: a peer's ACI or a group's
     // public identifier. Failures name the chat.
     virtual void sendReaction(const QString &chat, quint64 sentAt,

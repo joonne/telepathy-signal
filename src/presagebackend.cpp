@@ -523,6 +523,11 @@ void PresageBackend::sendEdit(const QString &chat, quint64 sentAt, quint64 targe
                              quote ? quote->sentAt : 0, quoteText.constData());
 }
 
+void PresageBackend::sendDelete(const QString &chat, quint64 sentAt, quint64 targetSentAt)
+{
+    signal_backend_send_delete(m_backend, chat.toUtf8().constData(), sentAt, targetSentAt);
+}
+
 void PresageBackend::sendTyping(const QString &chat, bool started)
 {
     signal_backend_send_typing(m_backend, chat.toUtf8().constData(), started);

@@ -127,6 +127,15 @@ impl LinkBook {
                     ..reaction
                 },
             },
+            Command::SendDelete {
+                chat,
+                sent_at,
+                target_sent_at,
+            } => Command::SendDelete {
+                chat: self.account(&chat),
+                sent_at,
+                target_sent_at,
+            },
             Command::SendEdit {
                 chat,
                 sent_at,
