@@ -275,6 +275,10 @@ SignalConnection::SignalConnection(const QDBusConnection &dbusConnection, const 
         m_joined.clear();
         std::copy_if(groups.cbegin(), groups.cend(), std::back_inserter(m_joined),
                      [](const GroupEntry &group) { return group.membership == GroupEntry::Membership::Member; });
+        for (const GroupEntry &group : std::as_const(m_joined)) {
+            if (!group.title.isEmpty() && m_titles.value(group.id) != group.title)
+                onGroupTitled(group.id, group.title);
+        }
         ensureRooms();
     });
     connect(m_backend.get(), &Backend::timerChanged, this, &SignalConnection::onTimerChanged);

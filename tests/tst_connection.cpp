@@ -836,6 +836,27 @@ private Q_SLOTS:
                  QVariant(QStringLiteral("Book club")));
     }
 
+    // The groups listed at connect name their rooms: the first message there
+    // may be ours from another device, which tells no title, and commhistoryd
+    // would take the room's name, its ID, for one.
+    void roomOfAListedGroupCarriesItsTitle()
+    {
+        connectAndGoOnline();
+        ChannelRecorder recorder;
+        QVERIFY(recordNewChannels(&recorder));
+        GroupEntry joined;
+        joined.id = Group;
+        joined.title = QStringLiteral("Book club");
+        Q_EMIT m_backend->groupsListed({joined});
+
+        Q_EMIT m_backend->messageReceived(groupMessageFrom(Alice, 1764250000123, QStringLiteral("hi all")));
+
+        QTRY_COMPARE(recorder.channels.size(), 1);
+        QCOMPARE(channelProperty(recorder.channels.first().channel,
+                                 TP_QT_IFACE_CHANNEL_INTERFACE_ROOM_CONFIG, QStringLiteral("Title")),
+                 QVariant(QStringLiteral("Book club")));
+    }
+
     void roomTitleFollowsTheGroup()
     {
         connectAndGoOnline();
