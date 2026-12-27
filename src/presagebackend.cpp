@@ -112,13 +112,8 @@ Backend::SendFailure sendFailureFrom(int32_t code)
 // The recipient is a peer's ACI or PNI, or a group's public identifier.
 void onSendFailed(void *context, const char *recipient, uint64_t sentAt, int32_t code)
 {
-    const QString id = QString::fromUtf8(recipient);
-    std::optional<QString> target = parsePeer(id);
-    if (!target)
-        target = parseGroupId(id);
-    if (!target)
-        return;
-    Q_EMIT backendFor(context)->sendFailed(*target, sentAt, sendFailureFrom(code));
+    if (const std::optional<QString> target = parseChat(QString::fromUtf8(recipient)))
+        Q_EMIT backendFor(context)->sendFailed(*target, sentAt, sendFailureFrom(code));
 }
 
 std::optional<Backend::Receipt> receiptFrom(int32_t kind)
@@ -223,13 +218,8 @@ void onGroups(void *context, const SignalGroup *groups, size_t count)
 
 void onExpiring(void *context, const char *chat, uint64_t sentAt, uint32_t timer)
 {
-    const QString id = QString::fromUtf8(chat);
-    std::optional<QString> target = parsePeer(id);
-    if (!target)
-        target = parseGroupId(id);
-    if (!target)
-        return;
-    Q_EMIT backendFor(context)->sentExpiring(*target, sentAt, timer);
+    if (const std::optional<QString> target = parseChat(QString::fromUtf8(chat)))
+        Q_EMIT backendFor(context)->sentExpiring(*target, sentAt, timer);
 }
 
 void onTimerChanged(void *context, const char *sender, const char *group, uint64_t sentAt,
@@ -266,12 +256,10 @@ void onEditedElsewhere(void *context, const char *sender, const char *group, uin
     }
 }
 
-void onMessageDeleted(void *context, const char *sender, uint64_t sentAt)
+void onMessageDeleted(void *context, const char *chat, uint64_t sentAt)
 {
-    const std::optional<QString> id = parsePeer(QString::fromUtf8(sender));
-    if (!id)
-        return;
-    Q_EMIT backendFor(context)->messageDeleted(*id, sentAt);
+    if (const std::optional<QString> id = parseChat(QString::fromUtf8(chat)))
+        Q_EMIT backendFor(context)->messageDeleted(*id, sentAt);
 }
 
 // A reaction from the backend; none when an ID in it is not valid.

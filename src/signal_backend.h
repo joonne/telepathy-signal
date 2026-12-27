@@ -113,8 +113,9 @@ typedef struct {
     // none); it now reads text, replying to quote (NULL for none).
     void (*message_edited)(void *context, const char *sender, const char *group, uint64_t sent_at,
                            const char *text, uint32_t expire_timer, const SignalQuote *quote);
-    // The sender deleted their message sent at sent_at for everyone.
-    void (*message_deleted)(void *context, const char *sender, uint64_t sent_at);
+    // A message sent at sent_at was deleted for everyone, named as the
+    // history names it: by its sender, or ours by its chat (a peer or a group).
+    void (*message_deleted)(void *context, const char *chat, uint64_t sent_at);
     // The sender reacted with emoji to target_author's message sent at
     // target_sent_at, in the group (NULL for a 1:1 chat) whose disappearing
     // timer is expire_timer seconds (0 for none).

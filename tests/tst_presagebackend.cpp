@@ -489,6 +489,22 @@ private Q_SLOTS:
         QCOMPARE(change.timer, 3600u);
     }
 
+    // Our message deleted in a group is named by the group, as our messages
+    // there are.
+    void reportsDeletesOfOurMessagesInAGroup()
+    {
+        PresageBackend backend(QStringLiteral("+358401234567"));
+        QSignalSpy deleted(&backend, &Backend::messageDeleted);
+        const SignalBackendCallbacks callbacks = fake::current()->callbacks;
+        const QByteArray group = QByteArray("0123456789ABCDEF").repeated(4);
+
+        callbacks.message_deleted(callbacks.context, group.constData(), 1700000000127);
+
+        QTRY_COMPARE(deleted.count(), 1);
+        QCOMPARE(deleted[0][0].toString(), QString::fromLatin1(group).toLower());
+        QCOMPARE(deleted[0][1].value<quint64>(), quint64(1700000000127));
+    }
+
     void reportsEditsAndDeletes()
     {
         PresageBackend backend(QStringLiteral("+358401234567"));

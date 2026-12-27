@@ -41,6 +41,14 @@ inline std::optional<QString> parseGroupId(const QString &id)
     return group;
 }
 
+// A chat: a peer, or a group by its public identifier.
+inline std::optional<QString> parseChat(const QString &id)
+{
+    if (const std::optional<QString> peer = parsePeer(id))
+        return peer;
+    return parseGroupId(id);
+}
+
 // Contact handles for Signal peers, keyed by their TargetID (the ACI). A
 // handle never changes for a peer while the connection lives.
 class Handles
