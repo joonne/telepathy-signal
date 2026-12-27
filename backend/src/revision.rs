@@ -66,6 +66,27 @@ pub fn edited_elsewhere(sent: &Content) -> Option<Edit> {
     }
 }
 
+/// Our delete for everyone made on another device, from its transcript as
+/// `sent_elsewhere` gives it: the chat our message is named by (the peer, or
+/// the group) and when it was sent.
+pub fn deleted_elsewhere(sent: &Content) -> Option<(String, u64)> {
+    let ContentBody::DataMessage(DataMessage {
+        delete: Some(Delete {
+            target_sent_timestamp: Some(sent_at),
+        }),
+        group_v2,
+        ..
+    }) = &sent.body
+    else {
+        return None;
+    };
+    let chat = match group_v2 {
+        Some(context) => group_id(context.master_key.as_deref()?)?,
+        None => sent.metadata.sender.service_id_string(),
+    };
+    Some((chat, *sent_at))
+}
+
 /// The original's attachments were saved when it came: an edit only names
 /// them again.
 fn edited(sender: String, sent_at: u64, message: &DataMessage) -> Option<Edit> {

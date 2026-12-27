@@ -43,7 +43,7 @@ use crate::outgoing::{self, SendFailure};
 use crate::quote::{OutgoingQuote, Quoted, incoming_quote, quoted, replying};
 use crate::reaction::{OwnReaction, Reaction, own_reaction, reaction, reaction_of};
 use crate::receipt::{Kind, read_elsewhere, receipt};
-use crate::revision::{Edit, Revision, edited_elsewhere, revision};
+use crate::revision::{Edit, Revision, deleted_elsewhere, edited_elsewhere, revision};
 use crate::storage::keep_storage;
 use crate::timer::{TimerChange, timer_change};
 use crate::typing::{Typing, typing};
@@ -913,6 +913,9 @@ async fn receive(
                 }
                 if let Some(edit) = edited_elsewhere(&sent) {
                     events.edited_elsewhere(&edited_message(&signal, edit));
+                }
+                if let Some((chat, sent_at)) = deleted_elsewhere(&sent) {
+                    events.deleted(&chat, sent_at);
                 }
                 if let Some(ours) = message_of(&sent) {
                     if ours.expire_timer > 0 {

@@ -3459,6 +3459,70 @@ fn our_edit_on_another_device_changes_our_message() {
     )));
 }
 
+fn delete_transcript(target: u64, group_v2: Option<GroupContextV2>) -> Sent {
+    Sent {
+        timestamp: Some(1_700_000_300_000),
+        message: Some(DataMessage {
+            delete: Some(Delete {
+                target_sent_timestamp: Some(target),
+            }),
+            group_v2,
+            timestamp: Some(1_700_000_300_000),
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+}
+
+// A delete for everyone made on another device takes our message out of the
+// history, named by its chat and when it was sent.
+#[test]
+fn our_delete_on_another_device_removes_our_message() {
+    let signal = FakeSignal {
+        arriving: vec![sent_on_desktop(
+            ME,
+            Some(PEER),
+            delete_transcript(1_700_000_200_000, None),
+        )],
+        ..Default::default()
+    };
+
+    let seen = session(FakeOpener::Opens(signal), vec![Command::Start]);
+
+    assert!(seen.contains(&Seen::Deleted(PEER.into(), 1_700_000_200_000)));
+    assert!(
+        !seen
+            .iter()
+            .any(|seen| matches!(seen, Seen::SentElsewhere(_) | Seen::Message(_)))
+    );
+}
+
+#[test]
+fn our_delete_in_a_group_on_another_device_removes_it_from_the_group() {
+    let signal = FakeSignal {
+        arriving: vec![sent_on_desktop(
+            ME,
+            None,
+            delete_transcript(
+                1_700_000_200_000,
+                Some(GroupContextV2 {
+                    master_key: Some(GROUP_KEY.to_vec()),
+                    revision: Some(5),
+                    ..Default::default()
+                }),
+            ),
+        )],
+        ..Default::default()
+    };
+
+    let seen = session(FakeOpener::Opens(signal), vec![Command::Start]);
+
+    assert!(seen.contains(&Seen::Deleted(
+        group_id(&GROUP_KEY).unwrap(),
+        1_700_000_200_000
+    )));
+}
+
 #[test]
 fn our_edit_in_a_group_on_another_device_changes_it_in_the_group() {
     let signal = FakeSignal {
