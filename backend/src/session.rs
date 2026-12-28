@@ -1501,7 +1501,13 @@ async fn send_delete(
             }
         }
     };
-    report(&*events, &chat, sent_at, sent.await.map(|()| 0));
+    let sent = sent.await;
+    // Signal tells nothing once it took the delete: the history drops our
+    // message now, and keeps it when the delete failed.
+    if sent.is_ok() {
+        events.deleted(&chat, target_sent_at);
+    }
+    report(&*events, &chat, sent_at, sent.map(|()| 0));
 }
 
 async fn send_to_group(

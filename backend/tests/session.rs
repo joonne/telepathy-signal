@@ -2244,7 +2244,15 @@ fn deletes_go_to_the_peer() {
         vec![Command::Start, delete(PEER, 1_700_000_000_001)],
     );
 
-    assert_eq!(seen, vec![Seen::Connected, Seen::Listed(vec![])]);
+    // Once Signal took it, the history drops our message.
+    assert_eq!(
+        seen,
+        vec![
+            Seen::Connected,
+            Seen::Listed(vec![]),
+            Seen::Deleted(PEER.into(), 1_700_000_000_001)
+        ]
+    );
     let sent = signal.sent.borrow();
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0].0, aci(PEER));
@@ -2276,7 +2284,14 @@ fn deletes_go_to_a_group() {
         ],
     );
 
-    assert_eq!(seen, vec![Seen::Connected, Seen::Listed(vec![])]);
+    assert_eq!(
+        seen,
+        vec![
+            Seen::Connected,
+            Seen::Listed(vec![]),
+            Seen::Deleted(group_id(&GROUP_KEY).unwrap(), 1_700_000_000_001)
+        ]
+    );
     let sent = signal.group_sent.borrow();
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0].0, GROUP_KEY.to_vec());
@@ -2290,6 +2305,27 @@ fn deletes_go_to_a_group() {
         Some(1_700_000_000_001)
     );
     assert!(sent[0].1.group_v2.is_some());
+}
+
+// A delete Signal did not take leaves our message in the history.
+#[test]
+fn a_failed_delete_keeps_our_message() {
+    let signal = FakeSignal {
+        send_fails: Some(SendFailure::Temporary),
+        ..Default::default()
+    };
+
+    let seen = session(
+        FakeOpener::Opens(signal.clone()),
+        vec![Command::Start, delete(PEER, 1_700_000_000_001)],
+    );
+
+    assert!(!seen.iter().any(|seen| matches!(seen, Seen::Deleted(..))));
+    assert!(seen.contains(&Seen::SendFailed(
+        PEER.into(),
+        1_700_000_000_009,
+        SendFailure::Temporary
+    )));
 }
 
 // The connection names us by our number: the message is from our account.
