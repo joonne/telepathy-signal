@@ -263,7 +263,14 @@ impl<E: Events> Events for Linked<E> {
         self.events.titled(group, title);
     }
     fn groups(&self, groups: &[GroupInfo]) {
-        self.events.groups(groups);
+        let groups: Vec<GroupInfo> = groups
+            .iter()
+            .map(|group| GroupInfo {
+                members: group.members.iter().map(|m| self.chat(m)).collect(),
+                ..group.clone()
+            })
+            .collect();
+        self.events.groups(&groups);
     }
     fn timer_changed(&self, change: &TimerChange) {
         self.events.timer_changed(&TimerChange {

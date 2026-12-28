@@ -1349,6 +1349,37 @@ fn a_joined_group_is_listed_with_its_other_members() {
     );
 }
 
+// A member linked to a PNI is listed at the chat their messages go to,
+// so that they are the same person as in that chat.
+#[test]
+fn a_linked_member_is_listed_at_their_chat() {
+    let dir = tempfile::tempdir().unwrap();
+    let links = dir.path().join("links");
+    std::fs::write(&links, format!("{PEER_PNI} {PEER}\n")).unwrap();
+    let signal = FakeSignal {
+        group: Some(StoredGroup {
+            members: vec![ME.into(), PEER.into()],
+            ..book_club()
+        }),
+        group_keys: vec![GROUP_KEY.to_vec()],
+        ..Default::default()
+    };
+
+    let seen = session_linking(
+        FakeOpener::Opens(signal),
+        vec![Command::Start, Command::ListGroups],
+        &links,
+    );
+
+    assert_eq!(
+        seen.last(),
+        Some(&Seen::Groups(vec![GroupInfo {
+            members: vec![PEER_PNI.into()],
+            ..book_club_info(Membership::Member)
+        }]))
+    );
+}
+
 fn group_command(command: fn(String) -> Command) -> Command {
     command(group_id(&GROUP_KEY).unwrap())
 }
