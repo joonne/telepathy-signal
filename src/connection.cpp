@@ -278,6 +278,8 @@ SignalConnection::SignalConnection(const QDBusConnection &dbusConnection, const 
         for (const GroupEntry &group : std::as_const(m_joined)) {
             if (!group.title.isEmpty() && m_titles.value(group.id) != group.title)
                 onGroupTitled(group.id, group.title);
+            if (TextChannel *room = existingRoom(group.id))
+                room->setMembers(handlesOf(group.members));
         }
         ensureRooms();
     });
@@ -585,12 +587,22 @@ Tp::BaseChannelPtr SignalConnection::roomFor(const QVariantMap &request, Tp::DBu
         [this](const QString &token) { onAcknowledged(token); },
         [this, group](bool started) { m_backend->sendTyping(group, started); });
     channel->setTitle(m_titles.value(group));
+    for (const GroupEntry &joined : std::as_const(m_joined)) {
+        if (joined.id == group)
+            channel->setMembers(handlesOf(joined.members));
+    }
     return Tp::BaseChannelPtr(channel);
 }
 
 void SignalConnection::onGroupTitled(const QString &group, const QString &title)
 {
     m_titles.insert(group, title);
+    if (TextChannel *room = existingRoom(group))
+        room->setTitle(title);
+}
+
+TextChannel *SignalConnection::existingRoom(const QString &group)
+{
     const QVariantMap request{
         {channelKey("ChannelType"), TP_QT_IFACE_CHANNEL_TYPE_TEXT},
         {channelKey("TargetHandleType"), uint(Tp::HandleTypeRoom)},
@@ -598,8 +610,15 @@ void SignalConnection::onGroupTitled(const QString &group, const QString &title)
     };
     Tp::DBusError error;
     // Every channel of this connection comes from channelFor().
-    if (auto room = static_cast<TextChannel *>(getExistingChannel(request, &error).data()))
-        room->setTitle(title);
+    return static_cast<TextChannel *>(getExistingChannel(request, &error).data());
+}
+
+Tp::UIntList SignalConnection::handlesOf(const QStringList &peers)
+{
+    Tp::UIntList handles;
+    for (const QString &peer : peers)
+        handles << m_handles.ensure(peer);
+    return handles;
 }
 
 QString SignalConnection::idFor(uint handle) const

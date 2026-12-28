@@ -46,6 +46,8 @@ public:
     void typing(uint contact, bool started);
     // A room's title, which Messages shows as the conversation's name.
     void setTitle(const QString &title);
+    // A room's members other than us, by their contact handles.
+    void setMembers(const Tp::UIntList &members);
     // Tells that we sent a message on another way than this channel's
     // SendMessage, such as by sharing files: commhistoryd stores it.
     void announceSent(const Tp::MessagePartList &parts, const QString &token);
@@ -64,6 +66,7 @@ private:
 
     Tp::BaseChannelTextTypePtr m_text;
     Tp::BaseChannelRoomConfigInterfacePtr m_roomConfig;
+    Tp::BaseChannelGroupInterfacePtr m_group;
     Tp::BaseChannelMessagesInterfacePtr m_messages;
     Tp::BaseChannelChatStateInterfacePtr m_chatState;
     Typists *m_typists;

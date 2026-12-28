@@ -908,6 +908,52 @@ fn peers_who_write_are_named_once() {
     assert_eq!(named, vec![&Seen::Named(PEER.into(), ada_name())]);
 }
 
+// A group's page names its members, also those who never wrote.
+#[test]
+fn members_of_a_listed_group_are_named() {
+    let signal = FakeSignal {
+        group: Some(StoredGroup {
+            members: vec![ME.into(), PEER.into()],
+            ..book_club()
+        }),
+        group_keys: vec![GROUP_KEY.to_vec()],
+        profile: Some(Rc::new(ada())),
+        ..Default::default()
+    };
+
+    let seen = session(
+        FakeOpener::Opens(signal),
+        vec![Command::Start, Command::ListGroups],
+    );
+
+    assert!(seen.contains(&Seen::Named(PEER.into(), ada_name())));
+}
+
+// Each connection names a peer once, however often their group is listed.
+#[test]
+fn members_are_named_once() {
+    let signal = FakeSignal {
+        group: Some(StoredGroup {
+            members: vec![ME.into(), PEER.into()],
+            ..book_club()
+        }),
+        group_keys: vec![GROUP_KEY.to_vec()],
+        profile: Some(Rc::new(ada())),
+        ..Default::default()
+    };
+
+    let seen = session(
+        FakeOpener::Opens(signal),
+        vec![Command::Start, Command::ListGroups, Command::ListGroups],
+    );
+
+    let named: Vec<_> = seen
+        .iter()
+        .filter(|seen| matches!(seen, Seen::Named(..)))
+        .collect();
+    assert_eq!(named, vec![&Seen::Named(PEER.into(), ada_name())]);
+}
+
 // Messages shows a group sender's name under their line: the first line
 // waits for the name.
 #[test]
@@ -1273,7 +1319,34 @@ fn book_club_info(membership: Membership) -> GroupInfo {
         id: group_id(&GROUP_KEY).unwrap(),
         title: "Book club".into(),
         membership,
+        members: vec![],
     }
+}
+
+// A group's page shows who is in it: the other members, by their ACIs.
+#[test]
+fn a_joined_group_is_listed_with_its_other_members() {
+    let signal = FakeSignal {
+        group: Some(StoredGroup {
+            members: vec![ME.into(), PEER.into()],
+            ..book_club()
+        }),
+        group_keys: vec![GROUP_KEY.to_vec()],
+        ..Default::default()
+    };
+
+    let seen = session(
+        FakeOpener::Opens(signal),
+        vec![Command::Start, Command::ListGroups],
+    );
+
+    assert_eq!(
+        seen.last(),
+        Some(&Seen::Groups(vec![GroupInfo {
+            members: vec![PEER.into()],
+            ..book_club_info(Membership::Member)
+        }]))
+    );
 }
 
 fn group_command(command: fn(String) -> Command) -> Command {

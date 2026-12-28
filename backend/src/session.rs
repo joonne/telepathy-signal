@@ -32,7 +32,7 @@ use crate::device::{Device, link_url};
 use crate::discovery::e164;
 use crate::group::{
     GroupInfo, Ids, Membership, StoredGroup, group_id, group_outgoing, master_key, membership,
-    title,
+    other_members, title,
 };
 use crate::incoming::{
     Incoming, SavedFile, compose, incoming, message as message_of, sent_elsewhere,
@@ -390,12 +390,14 @@ pub async fn run(
             Command::Start => match opener.open().await {
                 Ok(signal) => {
                     let groups = GroupKeys::default();
+                    let named = Named::default();
                     let storage = Rc::new(Notify::new());
                     let receiving = tokio::task::spawn_local(receive(
                         signal.clone(),
                         events.clone(),
                         profile_name.clone(),
                         groups.clone(),
+                        named.clone(),
                         Shared {
                             media: media.clone(),
                             book: book.clone(),
@@ -410,6 +412,7 @@ pub async fn run(
                     connection = Some(Connection {
                         signal,
                         groups,
+                        named,
                         receiving,
                         keeping,
                     });
@@ -559,6 +562,7 @@ pub async fn run(
                     tokio::task::spawn_local(list_groups(
                         connection.signal.clone(),
                         events.clone(),
+                        connection.named.clone(),
                     ));
                 }
             }
@@ -755,6 +759,9 @@ type Titles = Rc<RefCell<HashMap<String, String>>>;
 /// The master keys of the groups this connection knows, by public identifier.
 type GroupKeys = Rc<RefCell<HashMap<String, Vec<u8>>>>;
 
+/// The peers this connection has named, by service ID: each once.
+type Named = Rc<RefCell<HashSet<String>>>;
+
 /// Answers the group's invitation on the connection; offline it waits.
 fn answer<S: Signal + 'static>(
     connection: &Option<Connection<S>>,
@@ -767,6 +774,7 @@ fn answer<S: Signal + 'static>(
         tokio::task::spawn_local(answer_invitation(
             connection.signal.clone(),
             events.clone(),
+            connection.named.clone(),
             key,
             accept,
         ));
@@ -785,6 +793,7 @@ struct Shared {
 struct Connection<S> {
     signal: S,
     groups: GroupKeys,
+    named: Named,
     receiving: tokio::task::JoinHandle<()>,
     keeping: tokio::task::JoinHandle<()>,
 }
@@ -812,6 +821,7 @@ async fn receive(
     events: Rc<impl Events + 'static>,
     profile_name: Option<Name>,
     groups: GroupKeys,
+    named: Named,
     shared: Shared,
     // Told when the Storage Service should learn what this device knows.
     storage: Rc<Notify>,
@@ -866,10 +876,10 @@ async fn receive(
             first_lookup_by,
         ));
     }
-    // Each connection names a peer once: when listed, or when they first write.
-    let mut named = HashSet::new();
+    // Each connection names a peer once: when listed, when they first write,
+    // or as a member of a group listed.
     for peer in stored {
-        named.insert(peer.service_id_string());
+        named.borrow_mut().insert(peer.service_id_string());
         tokio::task::spawn_local(name_peer(signal.clone(), events.clone(), peer));
     }
     for key in signal.group_keys().await {
@@ -886,7 +896,7 @@ async fn receive(
                 Arrival::Content(content) => *content,
                 Arrival::Contacts { saved, complete } => {
                     events.note(&contacts_note(saved, complete));
-                    list_stored(&signal, &events, &mut named).await;
+                    list_stored(&signal, &events, &named).await;
                     continue;
                 }
             };
@@ -976,7 +986,7 @@ async fn receive(
             // Messages shows a group sender's name under their line: their
             // first line waits for it; a slow profile names them later.
             if let Some(message) = &message
-                && named.insert(message.sender.clone())
+                && named.borrow_mut().insert(message.sender.clone())
             {
                 storage.notify_one();
                 let naming = tokio::task::spawn_local(name_peer(
@@ -1007,6 +1017,7 @@ async fn receive(
                 tokio::task::spawn_local(follow_group(
                     signal.clone(),
                     events.clone(),
+                    named.clone(),
                     titles.clone(),
                     key.to_vec(),
                     group,
@@ -1045,7 +1056,7 @@ pub fn contacts_note(saved: Option<usize>, complete: bool) -> String {
 async fn list_stored(
     signal: &(impl Signal + 'static),
     events: &Rc<impl Events + 'static>,
-    named: &mut HashSet<String>,
+    named: &Named,
 ) {
     let stored: Vec<ServiceId> = signal
         .contacts()
@@ -1060,7 +1071,7 @@ async fn list_stored(
             .collect::<Vec<_>>(),
     );
     for peer in stored {
-        if named.insert(peer.service_id_string()) {
+        if named.borrow_mut().insert(peer.service_id_string()) {
             tokio::task::spawn_local(name_peer(signal.clone(), events.clone(), peer));
         }
     }
@@ -1217,8 +1228,9 @@ async fn publish_name(mut signal: impl Signal, profile_name: Name) {
 /// and after an update without text, which may have renamed, joined or left
 /// it, reports the groups.
 async fn follow_group(
-    signal: impl Signal,
-    events: Rc<impl Events>,
+    signal: impl Signal + 'static,
+    events: Rc<impl Events + 'static>,
+    named: Named,
     titles: Titles,
     key: Vec<u8>,
     group: String,
@@ -1232,10 +1244,14 @@ async fn follow_group(
         events.titled(&group, &title);
     }
     if update {
-        list_groups(signal, events).await;
+        list_groups(signal, events, named).await;
     }
 }
-async fn list_groups(signal: impl Signal, events: Rc<impl Events>) {
+async fn list_groups(
+    signal: impl Signal + 'static,
+    events: Rc<impl Events + 'static>,
+    named: Named,
+) {
     let ours = signal.own_ids();
     let mut groups = Vec::new();
     for key in signal.group_keys().await {
@@ -1243,10 +1259,20 @@ async fn list_groups(signal: impl Signal, events: Rc<impl Events>) {
             continue;
         };
         if let Some(membership) = membership(&stored, &ours) {
+            let members = other_members(&stored, &ours, membership);
+            // The group's page names them, also those who never wrote.
+            for member in &members {
+                if let Some(peer) = ServiceId::parse_from_service_id_string(member)
+                    && named.borrow_mut().insert(member.clone())
+                {
+                    tokio::task::spawn_local(name_peer(signal.clone(), events.clone(), peer));
+                }
+            }
             groups.push(GroupInfo {
                 id,
                 title: title(&stored.title).unwrap_or_default(),
                 membership,
+                members,
             });
         }
     }
@@ -1271,8 +1297,9 @@ async fn link_device(mut signal: impl Signal, events: Rc<impl Events>, url: Url)
 /// Accepts or declines the group's invitation, sent to our account or our
 /// number's identity, then reports the groups as they now are.
 async fn answer_invitation(
-    mut signal: impl Signal,
-    events: Rc<impl Events>,
+    mut signal: impl Signal + 'static,
+    events: Rc<impl Events + 'static>,
+    named: Named,
     key: Option<Vec<u8>>,
     accept: bool,
 ) {
@@ -1291,7 +1318,7 @@ async fn answer_invitation(
             (None, _) => Ok(()),
         };
     }
-    list_groups(signal, events).await;
+    list_groups(signal, events, named).await;
 }
 
 /// Tells how a send to the chat went: failed, or sent with a disappearing

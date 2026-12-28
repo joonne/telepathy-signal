@@ -393,6 +393,27 @@ private Q_SLOTS:
         QCOMPARE(entries[0].membership, GroupEntry::Membership::InvitedByNumber);
     }
 
+    // A group's page shows its members: our peers, by their ACIs.
+    void reportsAGroupsMembers()
+    {
+        PresageBackend backend(QStringLiteral("+358401234567"));
+        QSignalSpy listed(&backend, &Backend::groupsListed);
+        const SignalBackendCallbacks callbacks = fake::current()->callbacks;
+        const QByteArray group = QByteArray("0123456789abcdef").repeated(4);
+        const char *const members[] = {"0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a", "not a peer"};
+        const SignalGroup groups[] = {
+            {group.constData(), "Book club", SIGNAL_GROUP_MEMBER, members, 2},
+        };
+
+        callbacks.groups(callbacks.context, groups, 1);
+
+        QTRY_COMPARE(listed.count(), 1);
+        const auto entries = listed[0][0].value<QList<GroupEntry>>();
+        QCOMPARE(entries.size(), 1);
+        QCOMPARE(entries[0].members,
+                 QStringList{QStringLiteral("0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a")});
+    }
+
     void groupCommandsGoThroughTheSignalBackend()
     {
         PresageBackend backend(QStringLiteral("+358401234567"));

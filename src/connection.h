@@ -70,6 +70,9 @@ private:
     TextChannel *roomWith(uint room, uint sender);
     Tp::BaseChannelPtr roomFor(const QVariantMap &request, Tp::DBusError *error);
     void onGroupTitled(const QString &group, const QString &title);
+    // The open room channel of a group, or none.
+    TextChannel *existingRoom(const QString &group);
+    Tp::UIntList handlesOf(const QStringList &peers);
     void onAcknowledged(const QString &token);
     Tp::BaseChannelPtr channelFor(const QVariantMap &request, Tp::DBusError *error);
     QStringList inspectHandles(uint handleType, const Tp::UIntList &handles, Tp::DBusError *error);

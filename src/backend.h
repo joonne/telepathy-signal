@@ -108,6 +108,7 @@ struct GroupEntry
     QString id; // the group's public identifier
     QString title; // empty when the group has none
     Membership membership = Membership::Member;
+    QStringList members; // the other members, as peers, while we are one
 };
 
 // A device on our account, as the account page lists it. The primary, this

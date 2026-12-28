@@ -869,6 +869,55 @@ private Q_SLOTS:
                  QVariant(QStringLiteral("Book club")));
     }
 
+    // A group's page lists who is in it: the room's members, us among them.
+    void roomOfAListedGroupHasItsMembers()
+    {
+        connectAndGoOnline();
+        ChannelRecorder recorder;
+        QVERIFY(recordNewChannels(&recorder));
+        GroupEntry joined;
+        joined.id = Group;
+        joined.members = QStringList{Alice};
+        Q_EMIT m_backend->groupsListed({joined});
+
+        Q_EMIT m_backend->messageReceived(groupMessageFrom(Alice, 1764250000123, QStringLiteral("hi all")));
+
+        QTRY_COMPARE(recorder.channels.size(), 1);
+        QStringList members =
+            qdbus_cast<Tp::HandleIdentifierMap>(channelProperty(recorder.channels.first().channel,
+                                                                TP_QT_IFACE_CHANNEL_INTERFACE_GROUP,
+                                                                QStringLiteral("MemberIdentifiers")))
+                .values();
+        members.sort();
+        QStringList expected{Alice, Account};
+        expected.sort();
+        QCOMPARE(members, expected);
+    }
+
+    void roomMembersFollowTheGroup()
+    {
+        connectAndGoOnline();
+        ChannelRecorder recorder;
+        QVERIFY(recordNewChannels(&recorder));
+        Q_EMIT m_backend->messageReceived(groupMessageFrom(Alice, 1764250000123, QStringLiteral("hi all")));
+        QTRY_COMPARE(recorder.channels.size(), 1);
+        GroupEntry joined;
+        joined.id = Group;
+        joined.members = QStringList{Alice};
+
+        Q_EMIT m_backend->groupsListed({joined});
+
+        QStringList members =
+            qdbus_cast<Tp::HandleIdentifierMap>(channelProperty(recorder.channels.first().channel,
+                                                                TP_QT_IFACE_CHANNEL_INTERFACE_GROUP,
+                                                                QStringLiteral("MemberIdentifiers")))
+                .values();
+        members.sort();
+        QStringList expected{Alice, Account};
+        expected.sort();
+        QCOMPARE(members, expected);
+    }
+
     void roomTitleFollowsTheGroup()
     {
         connectAndGoOnline();

@@ -45,7 +45,8 @@ enum Seen {
     Avatar(String, String, Vec<u8>),
     Listed(Vec<String>),
     Titled(String, String),
-    Groups(Vec<(String, String, i32)>),
+    /// Id, title, membership and the members.
+    Groups(Vec<(String, String, i32, Vec<String>)>),
     Expiring(String, u64, u32),
     TimerChanged(String, Option<String>, u64, u32),
     Edited(String, Option<String>, u64, String, u32),
@@ -191,7 +192,16 @@ extern "C" fn groups(context: *mut c_void, groups: *const SignalGroup, count: us
     log(context).lock().unwrap().push(Seen::Groups(
         groups
             .iter()
-            .map(|group| (string(group.id), string(group.title), group.membership))
+            .map(|group| {
+                let members =
+                    unsafe { std::slice::from_raw_parts(group.members, group.member_count) };
+                (
+                    string(group.id),
+                    string(group.title),
+                    group.membership,
+                    members.iter().map(|member| string(*member)).collect(),
+                )
+            })
             .collect(),
     ));
 }
@@ -490,6 +500,7 @@ fn events_reach_the_c_callbacks() {
         id: "group".into(),
         title: "Book club".into(),
         membership: Membership::InvitedByNumber,
+        members: vec!["peer".into(), "other".into()],
     }]);
     events.expiring("peer", 13, 3600);
     events.timer_changed(&TimerChange {
@@ -561,7 +572,12 @@ fn events_reach_the_c_callbacks() {
             Seen::Listed(vec!["peer".into(), "other".into()]),
             Seen::Listed(vec![]),
             Seen::Titled("group".into(), "Book club".into()),
-            Seen::Groups(vec![("group".into(), "Book club".into(), 2)]),
+            Seen::Groups(vec![(
+                "group".into(),
+                "Book club".into(),
+                2,
+                vec!["peer".into(), "other".into()]
+            )]),
             Seen::Expiring("peer".into(), 13, 3600),
             Seen::TimerChanged("peer".into(), Some("group".into()), 14, 0),
             Seen::Edited("peer".into(), None, 15, "fixed".into(), 0),

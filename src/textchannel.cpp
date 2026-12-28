@@ -48,6 +48,9 @@ TextChannel::TextChannel(Tp::BaseConnection *connection, Tp::HandleType targetTy
                                                            QDateTime()));
         m_roomConfig = Tp::BaseChannelRoomConfigInterface::create();
         plugInterface(m_roomConfig);
+        m_group = Tp::BaseChannelGroupInterface::create();
+        m_group->setSelfHandle(connection->selfHandle());
+        plugInterface(m_group);
     }
 }
 
@@ -72,6 +75,12 @@ void TextChannel::setTitle(const QString &title)
 {
     if (m_roomConfig)
         m_roomConfig->setTitle(title);
+}
+
+void TextChannel::setMembers(const Tp::UIntList &members)
+{
+    if (m_group)
+        m_group->setMembers(members + Tp::UIntList{connection()->selfHandle()}, QVariantMap());
 }
 
 QString TextChannel::sendMessage(const Tp::MessagePartList &parts, uint, Tp::DBusError *error)

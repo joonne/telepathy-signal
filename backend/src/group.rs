@@ -81,6 +81,17 @@ pub fn membership(group: &StoredGroup, ours: &Ids) -> Option<Membership> {
     }
 }
 
+/// The group's members other than us, while we are one.
+pub fn other_members(group: &StoredGroup, ours: &Ids, membership: Membership) -> Vec<String> {
+    if membership != Membership::Member {
+        return Vec::new();
+    }
+    (group.members.iter())
+        .filter(|member| **member != ours.aci)
+        .cloned()
+        .collect()
+}
+
 /// The text message to send to the group with this master key, with our
 /// profile key. Presage fills in the group's disappearing timer.
 pub fn group_outgoing(
@@ -111,4 +122,6 @@ pub struct GroupInfo {
     /// Empty when the group has no title.
     pub title: String,
     pub membership: Membership,
+    /// The other members' ACIs, while we are a member.
+    pub members: Vec<String>,
 }

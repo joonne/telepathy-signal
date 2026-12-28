@@ -216,6 +216,8 @@ pub struct SignalGroup {
     pub id: *const c_char,
     pub title: *const c_char,
     pub membership: i32,
+    pub members: *const *const c_char,
+    pub member_count: usize,
 }
 
 /// SignalDevice in signal_backend.h.
@@ -329,17 +331,27 @@ impl Events for SignalBackendCallbacks {
 
     fn groups(&self, groups: &[GroupInfo]) {
         if let Some(callback) = self.groups {
-            let strings: Vec<(CString, CString)> = groups
+            let strings: Vec<(CString, CString, Vec<CString>)> = groups
                 .iter()
-                .map(|group| (c_string(&group.id), c_string(&group.title)))
+                .map(|group| {
+                    let members = group.members.iter().map(|m| c_string(m)).collect();
+                    (c_string(&group.id), c_string(&group.title), members)
+                })
+                .collect();
+            let members: Vec<Vec<*const c_char>> = strings
+                .iter()
+                .map(|(_, _, members)| members.iter().map(|m| m.as_ptr()).collect())
                 .collect();
             let entries: Vec<SignalGroup> = groups
                 .iter()
                 .zip(&strings)
-                .map(|(group, (id, title))| SignalGroup {
+                .zip(&members)
+                .map(|((group, (id, title, _)), members)| SignalGroup {
                     id: id.as_ptr(),
                     title: title.as_ptr(),
                     membership: group.membership as i32,
+                    members: members.as_ptr(),
+                    member_count: members.len(),
                 })
                 .collect();
             callback(self.context, entries.as_ptr(), entries.len());
