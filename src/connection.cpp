@@ -278,8 +278,10 @@ SignalConnection::SignalConnection(const QDBusConnection &dbusConnection, const 
         for (const GroupEntry &group : std::as_const(m_joined)) {
             if (!group.title.isEmpty() && m_titles.value(group.id) != group.title)
                 onGroupTitled(group.id, group.title);
-            if (TextChannel *room = existingRoom(group.id))
+            if (TextChannel *room = existingRoom(group.id)) {
+                room->setDescription(group.description);
                 room->setMembers(handlesOf(group.members));
+            }
         }
         ensureRooms();
     });
@@ -588,8 +590,10 @@ Tp::BaseChannelPtr SignalConnection::roomFor(const QVariantMap &request, Tp::DBu
         [this, group](bool started) { m_backend->sendTyping(group, started); });
     channel->setTitle(m_titles.value(group));
     for (const GroupEntry &joined : std::as_const(m_joined)) {
-        if (joined.id == group)
+        if (joined.id == group) {
+            channel->setDescription(joined.description);
             channel->setMembers(handlesOf(joined.members));
+        }
     }
     return Tp::BaseChannelPtr(channel);
 }

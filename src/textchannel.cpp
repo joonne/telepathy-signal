@@ -77,6 +77,12 @@ void TextChannel::setTitle(const QString &title)
         m_roomConfig->setTitle(title);
 }
 
+void TextChannel::setDescription(const QString &description)
+{
+    if (m_roomConfig)
+        m_roomConfig->setDescription(description);
+}
+
 void TextChannel::setMembers(const Tp::UIntList &members)
 {
     if (m_group)

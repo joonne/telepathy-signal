@@ -1118,6 +1118,7 @@ fn groups_are_titled_once_from_the_store() {
         ],
         group: Some(StoredGroup {
             title: " Book club ".into(),
+            description: String::new(),
             revision: 0,
             timer: 0,
             members: vec![],
@@ -1212,6 +1213,7 @@ fn a_display_name_that_is_the_number_is_not_uploaded() {
 fn book_club() -> StoredGroup {
     StoredGroup {
         title: "Book club".into(),
+        description: String::new(),
         revision: 4,
         timer: 0,
         members: vec![ME.into()],
@@ -1345,6 +1347,7 @@ fn book_club_info(membership: Membership) -> GroupInfo {
     GroupInfo {
         id: group_id(&GROUP_KEY).unwrap(),
         title: "Book club".into(),
+        description: String::new(),
         membership,
         members: vec![],
     }
@@ -1402,6 +1405,32 @@ fn a_linked_member_is_listed_at_their_chat() {
         seen.last(),
         Some(&Seen::Groups(vec![GroupInfo {
             members: vec![PEER_PNI.into()],
+            ..book_club_info(Membership::Member)
+        }]))
+    );
+}
+
+// The group's page shows what the group is about.
+#[test]
+fn a_listed_group_has_its_description() {
+    let signal = FakeSignal {
+        group: Some(StoredGroup {
+            description: "Weekly reads".into(),
+            ..book_club()
+        }),
+        group_keys: vec![GROUP_KEY.to_vec()],
+        ..Default::default()
+    };
+
+    let seen = session(
+        FakeOpener::Opens(signal),
+        vec![Command::Start, Command::ListGroups],
+    );
+
+    assert_eq!(
+        seen.last(),
+        Some(&Seen::Groups(vec![GroupInfo {
+            description: "Weekly reads".into(),
             ..book_club_info(Membership::Member)
         }]))
     );

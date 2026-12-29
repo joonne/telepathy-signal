@@ -210,6 +210,7 @@ void onGroups(void *context, const SignalGroup *groups, size_t count)
         GroupEntry entry;
         entry.id = *id;
         entry.title = QString::fromUtf8(groups[i].title);
+        entry.description = QString::fromUtf8(groups[i].description);
         entry.membership = *membership;
         for (size_t m = 0; m < groups[i].member_count; ++m) {
             if (const std::optional<QString> member = parsePeer(QString::fromUtf8(groups[i].members[m])))

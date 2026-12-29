@@ -46,7 +46,7 @@ enum Seen {
     Listed(Vec<String>),
     Titled(String, String),
     /// Id, title, membership and the members.
-    Groups(Vec<(String, String, i32, Vec<String>)>),
+    Groups(Vec<(String, String, String, i32, Vec<String>)>),
     Expiring(String, u64, u32),
     TimerChanged(String, Option<String>, u64, u32),
     Edited(String, Option<String>, u64, String, u32),
@@ -198,6 +198,7 @@ extern "C" fn groups(context: *mut c_void, groups: *const SignalGroup, count: us
                 (
                     string(group.id),
                     string(group.title),
+                    string(group.description),
                     group.membership,
                     members.iter().map(|member| string(*member)).collect(),
                 )
@@ -499,6 +500,7 @@ fn events_reach_the_c_callbacks() {
     events.groups(&[GroupInfo {
         id: "group".into(),
         title: "Book club".into(),
+        description: "Weekly reads".into(),
         membership: Membership::InvitedByNumber,
         members: vec!["peer".into(), "other".into()],
     }]);
@@ -575,6 +577,7 @@ fn events_reach_the_c_callbacks() {
             Seen::Groups(vec![(
                 "group".into(),
                 "Book club".into(),
+                "Weekly reads".into(),
                 2,
                 vec!["peer".into(), "other".into()]
             )]),

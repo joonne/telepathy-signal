@@ -894,6 +894,25 @@ private Q_SLOTS:
         QCOMPARE(members, expected);
     }
 
+    // A group's page shows what the group is about.
+    void roomOfAListedGroupHasItsDescription()
+    {
+        connectAndGoOnline();
+        ChannelRecorder recorder;
+        QVERIFY(recordNewChannels(&recorder));
+        GroupEntry joined;
+        joined.id = Group;
+        joined.description = QStringLiteral("Weekly reads");
+        Q_EMIT m_backend->groupsListed({joined});
+
+        Q_EMIT m_backend->messageReceived(groupMessageFrom(Alice, 1764250000123, QStringLiteral("hi all")));
+
+        QTRY_COMPARE(recorder.channels.size(), 1);
+        QCOMPARE(channelProperty(recorder.channels.first().channel,
+                                 TP_QT_IFACE_CHANNEL_INTERFACE_ROOM_CONFIG, QStringLiteral("Description")),
+                 QVariant(QStringLiteral("Weekly reads")));
+    }
+
     void roomMembersFollowTheGroup()
     {
         connectAndGoOnline();
@@ -916,6 +935,24 @@ private Q_SLOTS:
         QStringList expected{Alice, Account};
         expected.sort();
         QCOMPARE(members, expected);
+    }
+
+    void roomDescriptionFollowsTheGroup()
+    {
+        connectAndGoOnline();
+        ChannelRecorder recorder;
+        QVERIFY(recordNewChannels(&recorder));
+        Q_EMIT m_backend->messageReceived(groupMessageFrom(Alice, 1764250000123, QStringLiteral("hi all")));
+        QTRY_COMPARE(recorder.channels.size(), 1);
+        GroupEntry joined;
+        joined.id = Group;
+        joined.description = QStringLiteral("Weekly reads");
+
+        Q_EMIT m_backend->groupsListed({joined});
+
+        QCOMPARE(channelProperty(recorder.channels.first().channel,
+                                 TP_QT_IFACE_CHANNEL_INTERFACE_ROOM_CONFIG, QStringLiteral("Description")),
+                 QVariant(QStringLiteral("Weekly reads")));
     }
 
     void roomTitleFollowsTheGroup()

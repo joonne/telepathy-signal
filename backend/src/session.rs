@@ -1281,6 +1281,7 @@ async fn list_groups(
             groups.push(GroupInfo {
                 id,
                 title: title(&stored.title).unwrap_or_default(),
+                description: stored.description.clone(),
                 membership,
                 members,
             });

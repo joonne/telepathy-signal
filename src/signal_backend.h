@@ -58,14 +58,15 @@ enum {
     SIGNAL_GROUP_INVITED_BY_NUMBER = 2, // invited by our number: can only be declined
 };
 
-// A stored group; title is empty when the group has none. members are the
-// other members' ACIs while we are a member.
+// A stored group; title and description are empty when the group has none.
+// members are the other members' ACIs while we are a member.
 typedef struct {
     const char *id; // the group's public identifier
     const char *title;
     int32_t membership;
     const char *const *members;
     size_t member_count;
+    const char *description;
 } SignalGroup;
 
 // A device on our account; name is empty when it has none. The primary, this

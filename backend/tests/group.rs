@@ -44,6 +44,7 @@ fn a_blank_title_is_no_title() {
 fn stored(revision: u32, timer: u32) -> StoredGroup {
     StoredGroup {
         title: "Book club".into(),
+        description: String::new(),
         revision,
         timer,
         members: vec![],

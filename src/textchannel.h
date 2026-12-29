@@ -46,6 +46,8 @@ public:
     void typing(uint contact, bool started);
     // A room's title, which Messages shows as the conversation's name.
     void setTitle(const QString &title);
+    // What a room is about, which the group's page shows.
+    void setDescription(const QString &description);
     // A room's members other than us, by their contact handles.
     void setMembers(const Tp::UIntList &members);
     // Tells that we sent a message on another way than this channel's

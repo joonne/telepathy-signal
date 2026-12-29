@@ -341,6 +341,7 @@ impl Signal for Manager<SqliteStore, Registered> {
         let group = self.store().group(master_key).await.ok()??;
         Some(StoredGroup {
             title: group.title,
+            description: group.description.unwrap_or_default(),
             revision: group.revision,
             timer: group
                 .disappearing_messages_timer

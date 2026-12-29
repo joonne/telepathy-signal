@@ -42,6 +42,8 @@ pub fn master_key(content: &Content) -> Option<&[u8]> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoredGroup {
     pub title: String,
+    /// Empty when the group has none.
+    pub description: String,
     pub revision: u32,
     /// Seconds; 0 when the group has no disappearing messages.
     pub timer: u32,
@@ -121,6 +123,8 @@ pub struct GroupInfo {
     pub id: String,
     /// Empty when the group has no title.
     pub title: String,
+    /// What the group is about; empty when it has no description.
+    pub description: String,
     pub membership: Membership,
     /// The other members' ACIs, while we are a member.
     pub members: Vec<String>,
