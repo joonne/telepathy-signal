@@ -255,6 +255,16 @@ impl Signal for Manager<SqliteStore, Registered> {
         self.retrieve_profile_by_uuid(*aci, key).await.ok()
     }
 
+    async fn stored_name(&self, peer: &ServiceId) -> Option<String> {
+        self.store()
+            .contact_by_id(peer)
+            .await
+            .ok()
+            .flatten()
+            .map(|contact| contact.name)
+            .filter(|name| !name.trim().is_empty())
+    }
+
     async fn avatar(&mut self, peer: &ServiceId) -> Option<Vec<u8>> {
         let ServiceId::Aci(aci) = peer else {
             return None;

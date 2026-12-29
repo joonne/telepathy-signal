@@ -337,6 +337,8 @@ struct FakeSignal {
     picture: Option<Vec<u8>>,
     /// The peers in the store.
     contacts: Vec<Uuid>,
+    /// The name the store keeps for every peer.
+    stored_name: Option<String>,
     /// What downloading any attachment gives.
     attachment: Option<Vec<u8>>,
     /// The content types uploaded, and how uploading fails.
@@ -533,6 +535,10 @@ impl Signal for FakeSignal {
             tokio::time::sleep(wait).await;
         }
         self.profile.as_deref().cloned()
+    }
+
+    async fn stored_name(&self, _peer: &ServiceId) -> Option<String> {
+        self.stored_name.clone()
     }
 
     async fn avatar(&mut self, _peer: &ServiceId) -> Option<Vec<u8>> {
@@ -1018,6 +1024,27 @@ fn a_named_peer_with_a_picture_gets_it() {
             Seen::Named(PEER.into(), ada_name()),
             Seen::Avatar(PEER.into(), avatar_token(b"jpeg"), b"jpeg".to_vec()),
         ]
+    );
+}
+
+// Without a profile to read (no profile key), a stored peer goes by the
+// name the store keeps for them, as Signal's apps name them.
+#[test]
+fn a_stored_peer_without_a_profile_is_named_by_their_stored_name() {
+    let signal = FakeSignal {
+        contacts: vec![Uuid::parse_str(PEER).unwrap()],
+        stored_name: Some("Ada Lovelace".into()),
+        ..Default::default()
+    };
+
+    assert!(
+        session(FakeOpener::Opens(signal), vec![Command::Start]).contains(&Seen::Named(
+            PEER.into(),
+            Name {
+                given: "Ada Lovelace".into(),
+                family: None,
+            }
+        ))
     );
 }
 

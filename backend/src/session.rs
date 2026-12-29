@@ -180,6 +180,9 @@ pub trait Signal: Clone {
     async fn mark_read(&mut self, peer: ServiceId, sent_at: u64) -> Result<(), SendFailure>;
     /// The peer's profile, if their profile key is known.
     async fn profile(&mut self, peer: &ServiceId) -> Option<Profile>;
+    /// The name the store keeps for the peer, if any: from the Storage
+    /// Service's record of them.
+    async fn stored_name(&self, peer: &ServiceId) -> Option<String>;
     /// The peer's profile picture, if it has one.
     async fn avatar(&mut self, peer: &ServiceId) -> Option<Vec<u8>>;
     /// Our own profile key.
@@ -1109,7 +1112,14 @@ async fn name_peer(
     events: Rc<impl Events + 'static>,
     peer: ServiceId,
 ) {
-    if let Some(name) = signal.profile(&peer).await.as_ref().and_then(name) {
+    let named = match signal.profile(&peer).await.as_ref().and_then(name) {
+        Some(name) => Some(name),
+        None => signal.stored_name(&peer).await.map(|given| Name {
+            given,
+            family: None,
+        }),
+    };
+    if let Some(name) = named {
         events.named(&peer.service_id_string(), &name);
     }
     tokio::task::spawn_local(picture_peer(signal, events, peer));

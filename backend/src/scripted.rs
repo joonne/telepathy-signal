@@ -150,6 +150,10 @@ impl Signal for ScriptedSignal {
         None
     }
 
+    async fn stored_name(&self, _peer: &ServiceId) -> Option<String> {
+        None
+    }
+
     async fn avatar(&mut self, _peer: &ServiceId) -> Option<Vec<u8>> {
         None
     }
