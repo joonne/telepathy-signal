@@ -216,6 +216,16 @@ void onGroups(void *context, const SignalGroup *groups, size_t count)
             if (const std::optional<QString> member = parsePeer(QString::fromUtf8(groups[i].members[m])))
                 entry.members << *member;
         }
+        for (size_t r = 0; r < groups[i].role_count; ++r) {
+            const SignalGroupMember &role = groups[i].roles[r];
+            const std::optional<QString> member = parsePeer(QString::fromUtf8(role.id));
+            if (!member)
+                continue;
+            if (role.role != 0)
+                entry.roles.insert(*member, uint(role.role));
+            if (*role.title)
+                entry.titles.insert(*member, QString::fromUtf8(role.title));
+        }
         entries << entry;
     }
     Q_EMIT backendFor(context)->groupsListed(entries);

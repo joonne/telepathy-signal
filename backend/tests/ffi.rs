@@ -12,7 +12,7 @@ use signal_backend::ffi::{
     signal_backend_send_edit, signal_backend_send_files, signal_backend_send_reaction,
     signal_backend_send_to_group, signal_backend_set_profile_name, signal_backend_start,
 };
-use signal_backend::group::{GroupInfo, Membership};
+use signal_backend::group::{GroupInfo, MemberRole, Membership};
 use signal_backend::incoming::{Incoming, SavedFile};
 use signal_backend::outgoing::SendFailure;
 use signal_backend::presage_signal::PresageOpener;
@@ -48,6 +48,8 @@ enum Seen {
     Titled(String, String),
     /// Id, title, membership and the members.
     Groups(Vec<(String, String, String, i32, Vec<String>)>),
+    /// A group's members' roles: their IDs, roles and titles.
+    Roles(String, Vec<(String, i32, String)>),
     Expiring(String, u64, u32),
     TimerChanged(String, Option<String>, u64, u32),
     Edited(String, Option<String>, u64, String, u32),
@@ -208,6 +210,15 @@ extern "C" fn titled(context: *mut c_void, group: *const c_char, title: *const c
 
 extern "C" fn groups(context: *mut c_void, groups: *const SignalGroup, count: usize) {
     let groups = unsafe { std::slice::from_raw_parts(groups, count) };
+    for group in groups.iter().filter(|group| group.role_count > 0) {
+        let roles = unsafe { std::slice::from_raw_parts(group.roles, group.role_count) };
+        log(context).lock().unwrap().push(Seen::Roles(
+            string(group.id),
+            (roles.iter())
+                .map(|role| (string(role.id), role.role, string(role.title)))
+                .collect(),
+        ));
+    }
     log(context).lock().unwrap().push(Seen::Groups(
         groups
             .iter()
@@ -523,6 +534,7 @@ fn events_reach_the_c_callbacks() {
         description: "Weekly reads".into(),
         membership: Membership::InvitedByNumber,
         members: vec!["peer".into(), "other".into()],
+        roles: vec![],
     }]);
     events.expiring("peer", 13, 3600);
     events.timer_changed(&TimerChange {
@@ -826,6 +838,44 @@ fn a_backend_without_a_store_reports_not_registered_before_free_returns() {
             Seen::SendFailed("peer".into(), 17, 0),
             Seen::SendFailed("group".into(), 18, 0)
         ]
+    );
+}
+
+// Roles are Telepathy's Member_Role: 1 for an administrator.
+#[test]
+fn group_roles_reach_their_c_callback() {
+    let log = new_log();
+    let events = callbacks(log);
+
+    events.groups(&[GroupInfo {
+        id: "group".into(),
+        title: "Book club".into(),
+        description: String::new(),
+        membership: Membership::Member,
+        members: vec!["peer".into(), "other".into()],
+        roles: vec![
+            MemberRole {
+                member: "peer".into(),
+                admin: true,
+                title: "🦊 Fox".into(),
+            },
+            MemberRole {
+                member: "other".into(),
+                admin: false,
+                title: "Scribe".into(),
+            },
+        ],
+    }]);
+
+    assert_eq!(
+        log.lock().unwrap()[0],
+        Seen::Roles(
+            "group".into(),
+            vec![
+                ("peer".into(), 1, "🦊 Fox".into()),
+                ("other".into(), 0, "Scribe".into()),
+            ]
+        )
     );
 }
 

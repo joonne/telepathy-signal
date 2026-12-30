@@ -58,8 +58,17 @@ enum {
     SIGNAL_GROUP_INVITED_BY_NUMBER = 2, // invited by our number: can only be declined
 };
 
+// A group member's role, Telepathy's Member_Role (0 member, 1 administrator),
+// and their title; empty when they have none.
+typedef struct {
+    const char *id; // the member's ACI
+    int32_t role;
+    const char *title;
+} SignalGroupMember;
+
 // A stored group; title and description are empty when the group has none.
-// members are the other members' ACIs while we are a member.
+// members are the other members' ACIs while we are a member, and roles the
+// members who are admins or have a title.
 typedef struct {
     const char *id; // the group's public identifier
     const char *title;
@@ -67,6 +76,8 @@ typedef struct {
     const char *const *members;
     size_t member_count;
     const char *description;
+    const SignalGroupMember *roles;
+    size_t role_count;
 } SignalGroup;
 
 // A device on our account; name is empty when it has none. The primary, this

@@ -1,7 +1,7 @@
 use presage::libsignal_service::content::{DataMessage, GroupContextV2};
 use presage::libsignal_service::prelude::{GroupMasterKey, GroupSecretParams};
 use signal_backend::group::{
-    Ids, Membership, StoredGroup, group_id, group_outgoing, membership, title,
+    Ids, Membership, StoredGroup, group_id, group_outgoing, member_title, membership, title,
 };
 
 const KEY: [u8; 32] = [7; 32];
@@ -49,6 +49,7 @@ fn stored(revision: u32, timer: u32) -> StoredGroup {
         timer,
         members: vec![],
         invited: vec![],
+        roles: vec![],
     }
 }
 
@@ -127,4 +128,15 @@ fn a_group_message_leaves_the_timer_to_presage() {
     let message = group_outgoing("Hei", 1_700_000_000_123, &KEY, &stored(4, 3600), OUR_KEY);
 
     assert_eq!(message.expire_timer, None);
+}
+
+// As Signal's apps show a member's label.
+#[test]
+fn a_labels_emoji_comes_before_its_text() {
+    assert_eq!(member_title(Some("Fox"), Some("🦊")), "🦊 Fox");
+}
+
+#[test]
+fn a_label_without_an_emoji_is_its_text() {
+    assert_eq!(member_title(Some("Fox"), None), "Fox");
 }

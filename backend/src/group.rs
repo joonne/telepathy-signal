@@ -50,6 +50,26 @@ pub struct StoredGroup {
     /// The members' ACIs, and the invitees' service IDs (ACI, or PNI:uuid).
     pub members: Vec<String>,
     pub invited: Vec<String>,
+    /// The members who are admins or have a label.
+    pub roles: Vec<MemberRole>,
+}
+
+/// A member's role and label in a group.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MemberRole {
+    /// The member's ACI.
+    pub member: String,
+    pub admin: bool,
+    /// Their label, as member_title gives it; empty when they have none.
+    pub title: String,
+}
+
+/// A member's title in the group, from their member label.
+pub fn member_title(label: Option<&str>, emoji: Option<&str>) -> String {
+    (emoji.into_iter().chain(label))
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Our own service IDs, as Signal writes them.
@@ -128,4 +148,6 @@ pub struct GroupInfo {
     pub membership: Membership,
     /// The other members' ACIs, while we are a member.
     pub members: Vec<String>,
+    /// The members who are admins or have a label, while we are a member.
+    pub roles: Vec<MemberRole>,
 }

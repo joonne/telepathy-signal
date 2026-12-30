@@ -1320,6 +1320,11 @@ async fn list_groups(
                 description: stored.description.clone(),
                 membership,
                 members,
+                roles: if membership == Membership::Member {
+                    stored.roles.clone()
+                } else {
+                    Vec::new()
+                },
             });
         }
     }

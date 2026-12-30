@@ -73,6 +73,10 @@ private:
     // The open room channel of a group, or none.
     TextChannel *existingRoom(const QString &group);
     Tp::UIntList handlesOf(const QStringList &peers);
+    // Member roles by the members' handles.
+    Tp::HandleOwnerMap rolesOf(const QHash<QString, uint> &roles);
+    // Member titles by the members' handles.
+    Tp::HandleIdentifierMap titlesOf(const QHash<QString, QString> &titles);
     void onAcknowledged(const QString &token);
     Tp::BaseChannelPtr channelFor(const QVariantMap &request, Tp::DBusError *error);
     QStringList inspectHandles(uint handleType, const Tp::UIntList &handles, Tp::DBusError *error);

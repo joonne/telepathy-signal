@@ -221,6 +221,16 @@ pub struct SignalGroup {
     pub members: *const *const c_char,
     pub member_count: usize,
     pub description: *const c_char,
+    pub roles: *const SignalGroupMember,
+    pub role_count: usize,
+}
+
+/// SignalGroupMember in signal_backend.h.
+#[repr(C)]
+pub struct SignalGroupMember {
+    pub id: *const c_char,
+    pub role: i32,
+    pub title: *const c_char,
 }
 
 /// SignalDevice in signal_backend.h.
@@ -364,18 +374,42 @@ impl Events for SignalBackendCallbacks {
                 .iter()
                 .map(|(_, _, _, members)| members.iter().map(|m| m.as_ptr()).collect())
                 .collect();
+            let role_strings: Vec<Vec<(CString, CString)>> = groups
+                .iter()
+                .map(|group| {
+                    (group.roles.iter())
+                        .map(|role| (c_string(&role.member), c_string(&role.title)))
+                        .collect()
+                })
+                .collect();
+            let roles: Vec<Vec<SignalGroupMember>> = groups
+                .iter()
+                .zip(&role_strings)
+                .map(|(group, strings)| {
+                    (group.roles.iter().zip(strings))
+                        .map(|(role, (id, title))| SignalGroupMember {
+                            id: id.as_ptr(),
+                            role: i32::from(role.admin),
+                            title: title.as_ptr(),
+                        })
+                        .collect()
+                })
+                .collect();
             let entries: Vec<SignalGroup> = groups
                 .iter()
                 .zip(&strings)
                 .zip(&members)
+                .zip(&roles)
                 .map(
-                    |((group, (id, title, description, _)), members)| SignalGroup {
+                    |(((group, (id, title, description, _)), members), roles)| SignalGroup {
                         id: id.as_ptr(),
                         title: title.as_ptr(),
                         membership: group.membership as i32,
                         members: members.as_ptr(),
                         member_count: members.len(),
                         description: description.as_ptr(),
+                        roles: roles.as_ptr(),
+                        role_count: roles.len(),
                     },
                 )
                 .collect();

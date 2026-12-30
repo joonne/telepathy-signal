@@ -2,6 +2,7 @@
 
 #include <TelepathyQt/BaseChannel>
 #include "roompicture.h"
+#include "memberroles.h"
 
 #include <functional>
 #include <optional>
@@ -53,6 +54,9 @@ public:
     void setPicture(const QByteArray &picture);
     // A room's members other than us, by their contact handles.
     void setMembers(const Tp::UIntList &members);
+    // The members' roles, by their contact handles, which the group's page
+    // marks.
+    void setMemberRoles(const Tp::HandleOwnerMap &roles, const Tp::HandleIdentifierMap &titles);
     // Tells that we sent a message on another way than this channel's
     // SendMessage, such as by sharing files: commhistoryd stores it.
     void announceSent(const Tp::MessagePartList &parts, const QString &token);
@@ -72,6 +76,7 @@ private:
     Tp::BaseChannelTextTypePtr m_text;
     Tp::BaseChannelRoomConfigInterfacePtr m_roomConfig;
     RoomPictureInterfacePtr m_picture;
+    MemberRolesInterfacePtr m_memberRoles;
     Tp::BaseChannelGroupInterfacePtr m_group;
     Tp::BaseChannelMessagesInterfacePtr m_messages;
     Tp::BaseChannelChatStateInterfacePtr m_chatState;

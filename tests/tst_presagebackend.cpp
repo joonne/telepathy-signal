@@ -433,6 +433,31 @@ private Q_SLOTS:
         QCOMPARE(entries[0].description, QStringLiteral("Viikon kirjat"));
     }
 
+    // A group's page marks its admins and shows the members' titles.
+    void reportsAGroupsMembersRoles()
+    {
+        PresageBackend backend(QStringLiteral("+358401234567"));
+        QSignalSpy listed(&backend, &Backend::groupsListed);
+        const SignalBackendCallbacks callbacks = fake::current()->callbacks;
+        const QByteArray group = QByteArray("0123456789abcdef").repeated(4);
+        const SignalGroupMember roles[] = {
+            {"0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a", 1, u8"🦊 Fox"},
+            {"not a peer", 1, "Scribe"},
+        };
+        const SignalGroup groups[] = {
+            {group.constData(), "Book club", SIGNAL_GROUP_MEMBER, nullptr, 0, "", roles, 2},
+        };
+
+        callbacks.groups(callbacks.context, groups, 1);
+
+        QTRY_COMPARE(listed.count(), 1);
+        const auto entries = listed[0][0].value<QList<GroupEntry>>();
+        QCOMPARE(entries.size(), 1);
+        const QString peer = QStringLiteral("0b2f7a4e-5d1c-4c3e-9a8b-7f6e5d4c3b2a");
+        QCOMPARE(entries[0].roles, (QHash<QString, uint>{{peer, 1}}));
+        QCOMPARE(entries[0].titles, (QHash<QString, QString>{{peer, QStringLiteral(u"🦊 Fox")}}));
+    }
+
     void groupCommandsGoThroughTheSignalBackend()
     {
         PresageBackend backend(QStringLiteral("+358401234567"));

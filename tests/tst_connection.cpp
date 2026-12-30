@@ -909,6 +909,81 @@ private Q_SLOTS:
         QCOMPARE(members, expected);
     }
 
+    // A group's page marks its admins.
+    void roomOfAListedGroupHasItsMembersRoles()
+    {
+        connectAndGoOnline();
+        ChannelRecorder recorder;
+        QVERIFY(recordNewChannels(&recorder));
+        GroupEntry joined;
+        joined.id = Group;
+        joined.members = QStringList{Alice};
+        joined.roles = {{Alice, 1}};
+        Q_EMIT m_backend->groupsListed({joined});
+
+        Q_EMIT m_backend->messageReceived(groupMessageFrom(Alice, 1764250000123, QStringLiteral("hi all")));
+
+        QTRY_COMPARE(recorder.channels.size(), 1);
+        const QDBusObjectPath channel = recorder.channels.first().channel;
+        const auto ids = qdbus_cast<Tp::HandleIdentifierMap>(
+            channelProperty(channel, TP_QT_IFACE_CHANNEL_INTERFACE_GROUP, QStringLiteral("MemberIdentifiers")));
+        const auto roles = qdbus_cast<Tp::HandleOwnerMap>(
+            channelProperty(channel, QStringLiteral("org.freedesktop.Telepathy.Channel.Interface.MemberRoles1"),
+                            QStringLiteral("Roles")));
+        QCOMPARE(roles.size(), 1);
+        QCOMPARE(ids.value(roles.firstKey()), Alice);
+        QCOMPARE(roles.first(), 1u);
+    }
+
+    // A group's page shows the members' titles.
+    void roomOfAListedGroupHasItsMembersTitles()
+    {
+        connectAndGoOnline();
+        ChannelRecorder recorder;
+        QVERIFY(recordNewChannels(&recorder));
+        GroupEntry joined;
+        joined.id = Group;
+        joined.members = QStringList{Alice};
+        joined.titles = {{Alice, QStringLiteral(u"🦊 Fox")}};
+        Q_EMIT m_backend->groupsListed({joined});
+
+        Q_EMIT m_backend->messageReceived(groupMessageFrom(Alice, 1764250000123, QStringLiteral("hi all")));
+
+        QTRY_COMPARE(recorder.channels.size(), 1);
+        const QDBusObjectPath channel = recorder.channels.first().channel;
+        const auto ids = qdbus_cast<Tp::HandleIdentifierMap>(
+            channelProperty(channel, TP_QT_IFACE_CHANNEL_INTERFACE_GROUP, QStringLiteral("MemberIdentifiers")));
+        const auto titles = qdbus_cast<Tp::HandleIdentifierMap>(
+            channelProperty(channel, QStringLiteral("org.freedesktop.Telepathy.Channel.Interface.MemberRoles1"),
+                            QStringLiteral("Titles")));
+        QCOMPARE(titles.size(), 1);
+        QCOMPARE(ids.value(titles.firstKey()), Alice);
+        QCOMPARE(titles.first(), QStringLiteral(u"🦊 Fox"));
+    }
+
+    void roomAnnouncesItsMembersNewRoles()
+    {
+        connectAndGoOnline();
+        ChannelRecorder recorder;
+        QVERIFY(recordNewChannels(&recorder));
+        Q_EMIT m_backend->messageReceived(groupMessageFrom(Alice, 1764250000123, QStringLiteral("hi all")));
+        QTRY_COMPARE(recorder.channels.size(), 1);
+        PropertiesRecorder changes;
+        QVERIFY(m_bus->connection().connect(
+            QString(), recorder.channels.first().channel.path(),
+            QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("PropertiesChanged"),
+            &changes, SLOT(propertiesChanged(QString, QVariantMap, QStringList))));
+        GroupEntry joined;
+        joined.id = Group;
+        joined.members = QStringList{Alice};
+        joined.roles = {{Alice, 1}};
+
+        Q_EMIT m_backend->groupsListed({joined});
+
+        QTRY_VERIFY(changes.interfaces.contains(
+            QStringLiteral("org.freedesktop.Telepathy.Channel.Interface.MemberRoles1")));
+    }
+
     // A group's page shows what the group is about.
     void roomOfAListedGroupHasItsDescription()
     {

@@ -287,6 +287,7 @@ SignalConnection::SignalConnection(const QDBusConnection &dbusConnection, const 
             if (TextChannel *room = existingRoom(group.id)) {
                 room->setDescription(group.description);
                 room->setMembers(handlesOf(group.members));
+                room->setMemberRoles(rolesOf(group.roles), titlesOf(group.titles));
             }
         }
         ensureRooms();
@@ -600,6 +601,7 @@ Tp::BaseChannelPtr SignalConnection::roomFor(const QVariantMap &request, Tp::DBu
         if (joined.id == group) {
             channel->setDescription(joined.description);
             channel->setMembers(handlesOf(joined.members));
+            channel->setMemberRoles(rolesOf(joined.roles), titlesOf(joined.titles));
         }
     }
     return Tp::BaseChannelPtr(channel);
@@ -622,6 +624,22 @@ TextChannel *SignalConnection::existingRoom(const QString &group)
     Tp::DBusError error;
     // Every channel of this connection comes from channelFor().
     return static_cast<TextChannel *>(getExistingChannel(request, &error).data());
+}
+
+Tp::HandleOwnerMap SignalConnection::rolesOf(const QHash<QString, uint> &roles)
+{
+    Tp::HandleOwnerMap handles;
+    for (auto role = roles.cbegin(); role != roles.cend(); ++role)
+        handles.insert(m_handles.ensure(role.key()), role.value());
+    return handles;
+}
+
+Tp::HandleIdentifierMap SignalConnection::titlesOf(const QHash<QString, QString> &titles)
+{
+    Tp::HandleIdentifierMap handles;
+    for (auto title = titles.cbegin(); title != titles.cend(); ++title)
+        handles.insert(m_handles.ensure(title.key()), title.value());
+    return handles;
 }
 
 Tp::UIntList SignalConnection::handlesOf(const QStringList &peers)

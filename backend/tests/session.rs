@@ -19,7 +19,7 @@ use signal_backend::attachment::{Media, OutgoingFile};
 use signal_backend::avatar::avatar_token;
 use signal_backend::contact::Name;
 use signal_backend::device::Device;
-use signal_backend::group::{GroupInfo, Ids, Membership, StoredGroup, group_id};
+use signal_backend::group::{GroupInfo, Ids, MemberRole, Membership, StoredGroup, group_id};
 use signal_backend::incoming::{Incoming, SavedFile};
 use signal_backend::outgoing::SendFailure;
 use signal_backend::quote::{IncomingQuote, OutgoingQuote};
@@ -1144,6 +1144,7 @@ fn groups_are_titled_once_from_the_store() {
             timer: 0,
             members: vec![],
             invited: vec![],
+            roles: vec![],
         }),
         ..Default::default()
     };
@@ -1239,6 +1240,7 @@ fn book_club() -> StoredGroup {
         timer: 0,
         members: vec![ME.into()],
         invited: vec![],
+        roles: vec![],
     }
 }
 
@@ -1371,6 +1373,7 @@ fn book_club_info(membership: Membership) -> GroupInfo {
         description: String::new(),
         membership,
         members: vec![],
+        roles: vec![],
     }
 }
 
@@ -1431,6 +1434,43 @@ fn a_linked_member_is_listed_at_their_chat() {
     );
 }
 
+// A linked member's role is theirs at the chat they are listed at.
+#[test]
+fn a_linked_members_role_is_at_their_chat() {
+    let dir = tempfile::tempdir().unwrap();
+    let links = dir.path().join("links");
+    std::fs::write(&links, format!("{PEER_PNI} {PEER}\n")).unwrap();
+    let role = |member: &str| MemberRole {
+        member: member.into(),
+        admin: true,
+        title: String::new(),
+    };
+    let signal = FakeSignal {
+        group: Some(StoredGroup {
+            members: vec![ME.into(), PEER.into()],
+            roles: vec![role(PEER)],
+            ..book_club()
+        }),
+        group_keys: vec![GROUP_KEY.to_vec()],
+        ..Default::default()
+    };
+
+    let seen = session_linking(
+        FakeOpener::Opens(signal),
+        vec![Command::Start, Command::ListGroups],
+        &links,
+    );
+
+    assert_eq!(
+        seen.last(),
+        Some(&Seen::Groups(vec![GroupInfo {
+            members: vec![PEER_PNI.into()],
+            roles: vec![role(PEER_PNI)],
+            ..book_club_info(Membership::Member)
+        }]))
+    );
+}
+
 // The group's page shows what the group is about.
 #[test]
 fn a_listed_group_has_its_description() {
@@ -1454,6 +1494,67 @@ fn a_listed_group_has_its_description() {
             description: "Weekly reads".into(),
             ..book_club_info(Membership::Member)
         }]))
+    );
+}
+
+// The group's page marks its admins, and shows the members' labels.
+#[test]
+fn a_listed_group_has_its_members_roles() {
+    let roles = vec![MemberRole {
+        member: PEER.into(),
+        admin: true,
+        title: "🦊 Fox".into(),
+    }];
+    let signal = FakeSignal {
+        group: Some(StoredGroup {
+            members: vec![ME.into(), PEER.into()],
+            roles: roles.clone(),
+            ..book_club()
+        }),
+        group_keys: vec![GROUP_KEY.to_vec()],
+        ..Default::default()
+    };
+
+    let seen = session(
+        FakeOpener::Opens(signal),
+        vec![Command::Start, Command::ListGroups],
+    );
+
+    assert_eq!(
+        seen.last(),
+        Some(&Seen::Groups(vec![GroupInfo {
+            members: vec![PEER.into()],
+            roles,
+            ..book_club_info(Membership::Member)
+        }]))
+    );
+}
+
+// Like its members, who leads a group we were only invited to is not ours
+// to see.
+#[test]
+fn an_invited_group_has_no_roles() {
+    let signal = FakeSignal {
+        group: Some(StoredGroup {
+            roles: vec![MemberRole {
+                member: PEER.into(),
+                admin: true,
+                title: String::new(),
+            }],
+            ..invited(ME)
+        }),
+        group_keys: vec![GROUP_KEY.to_vec()],
+        ..Default::default()
+    };
+
+    let seen = session(
+        FakeOpener::Opens(signal),
+        vec![Command::Start, Command::ListGroups],
+    );
+
+    assert_eq!(
+        seen.last(),
+        Some(&Seen::Groups(vec![book_club_info(Membership::Invited)]))
     );
 }
 

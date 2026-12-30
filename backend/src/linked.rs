@@ -11,7 +11,7 @@ use presage::libsignal_service::protocol::{Aci, Pni, ServiceId};
 
 use crate::contact::Name;
 use crate::device::Device;
-use crate::group::GroupInfo;
+use crate::group::{GroupInfo, MemberRole};
 use crate::incoming::Incoming;
 use crate::links::Links;
 use crate::outgoing::SendFailure;
@@ -270,6 +270,12 @@ impl<E: Events> Events for Linked<E> {
             .iter()
             .map(|group| GroupInfo {
                 members: group.members.iter().map(|m| self.chat(m)).collect(),
+                roles: (group.roles.iter())
+                    .map(|role| MemberRole {
+                        member: self.chat(&role.member),
+                        ..role.clone()
+                    })
+                    .collect(),
                 ..group.clone()
             })
             .collect();

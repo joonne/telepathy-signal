@@ -32,6 +32,7 @@ add_library(signal-cm STATIC
     src/sharedfiles.cpp
     src/textchannel.cpp
     src/roompicture.cpp
+    src/memberroles.cpp
 )
 target_include_directories(signal-cm PUBLIC src)
 target_link_libraries(signal-cm PUBLIC Qt5::Core Qt5::DBus Qt5::Contacts PkgConfig::TP PkgConfig::COMMHISTORY)

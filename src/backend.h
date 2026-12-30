@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QByteArray>
+#include <QHash>
 #include <QList>
 #include <QMap>
 #include <QObject>
@@ -110,6 +111,8 @@ struct GroupEntry
     QString description; // empty when the group has none
     Membership membership = Membership::Member;
     QStringList members; // the other members, as peers, while we are one
+    QHash<QString, uint> roles; // Member_Role of the members who have one
+    QHash<QString, QString> titles; // the members' titles, of those who have one
 };
 
 // A device on our account, as the account page lists it. The primary, this

@@ -17,6 +17,7 @@ use presage::libsignal_service::prelude::phonenumber::Mode;
 use presage::libsignal_service::prelude::{ProfileKey, Uuid};
 use presage::libsignal_service::profile_name::ProfileName;
 
+use presage::libsignal_service::groups_v2::Role;
 use presage::libsignal_service::proto::receipt_message::Type;
 use presage::libsignal_service::protocol::{Aci, ServiceId};
 use presage::libsignal_service::push_service::ServiceError;
@@ -31,7 +32,7 @@ use url::Url;
 
 use crate::contact::Name;
 use crate::device::Device;
-use crate::group::{Ids, StoredGroup};
+use crate::group::{Ids, MemberRole, StoredGroup, member_title};
 use crate::outgoing::{SendFailure, send_failure, typing_outcome};
 use crate::quote::message_in;
 use crate::receipt::read_sync;
@@ -367,6 +368,16 @@ impl Signal for Manager<SqliteStore, Registered> {
                 .pending_members
                 .iter()
                 .map(|invitee| invitee_id(invitee.uuid, &invitee.service_id_type))
+                .collect(),
+            roles: group
+                .members
+                .iter()
+                .map(|member| MemberRole {
+                    member: member.aci.service_id_string(),
+                    admin: member.role == Role::Administrator,
+                    title: member_title(member.label.as_deref(), member.label_emoji.as_deref()),
+                })
+                .filter(|role| role.admin || !role.title.is_empty())
                 .collect(),
         })
     }

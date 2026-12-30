@@ -50,6 +50,8 @@ TextChannel::TextChannel(Tp::BaseConnection *connection, Tp::HandleType targetTy
         plugInterface(m_roomConfig);
         m_picture = RoomPictureInterfacePtr(new RoomPictureInterface);
         plugInterface(Tp::AbstractChannelInterfacePtr::dynamicCast(m_picture));
+        m_memberRoles = MemberRolesInterfacePtr(new MemberRolesInterface);
+        plugInterface(Tp::AbstractChannelInterfacePtr::dynamicCast(m_memberRoles));
         m_group = Tp::BaseChannelGroupInterface::create();
         m_group->setSelfHandle(connection->selfHandle());
         plugInterface(m_group);
@@ -89,6 +91,12 @@ void TextChannel::setPicture(const QByteArray &picture)
 {
     if (m_picture)
         m_picture->setPicture(picture);
+}
+
+void TextChannel::setMemberRoles(const Tp::HandleOwnerMap &roles, const Tp::HandleIdentifierMap &titles)
+{
+    if (m_memberRoles)
+        m_memberRoles->setRoles(roles, titles);
 }
 
 void TextChannel::setMembers(const Tp::UIntList &members)
