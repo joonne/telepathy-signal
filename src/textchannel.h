@@ -1,6 +1,7 @@
 #pragma once
 
 #include <TelepathyQt/BaseChannel>
+#include "roompicture.h"
 
 #include <functional>
 #include <optional>
@@ -48,6 +49,8 @@ public:
     void setTitle(const QString &title);
     // What a room is about, which the group's page shows.
     void setDescription(const QString &description);
+    // A room's picture, which the group's page shows; empty for none.
+    void setPicture(const QByteArray &picture);
     // A room's members other than us, by their contact handles.
     void setMembers(const Tp::UIntList &members);
     // Tells that we sent a message on another way than this channel's
@@ -68,6 +71,7 @@ private:
 
     Tp::BaseChannelTextTypePtr m_text;
     Tp::BaseChannelRoomConfigInterfacePtr m_roomConfig;
+    RoomPictureInterfacePtr m_picture;
     Tp::BaseChannelGroupInterfacePtr m_group;
     Tp::BaseChannelMessagesInterfacePtr m_messages;
     Tp::BaseChannelChatStateInterfacePtr m_chatState;

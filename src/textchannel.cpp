@@ -48,6 +48,8 @@ TextChannel::TextChannel(Tp::BaseConnection *connection, Tp::HandleType targetTy
                                                            QDateTime()));
         m_roomConfig = Tp::BaseChannelRoomConfigInterface::create();
         plugInterface(m_roomConfig);
+        m_picture = RoomPictureInterfacePtr(new RoomPictureInterface);
+        plugInterface(Tp::AbstractChannelInterfacePtr::dynamicCast(m_picture));
         m_group = Tp::BaseChannelGroupInterface::create();
         m_group->setSelfHandle(connection->selfHandle());
         plugInterface(m_group);
@@ -81,6 +83,12 @@ void TextChannel::setDescription(const QString &description)
 {
     if (m_roomConfig)
         m_roomConfig->setDescription(description);
+}
+
+void TextChannel::setPicture(const QByteArray &picture)
+{
+    if (m_picture)
+        m_picture->setPicture(picture);
 }
 
 void TextChannel::setMembers(const Tp::UIntList &members)

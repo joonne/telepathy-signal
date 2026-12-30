@@ -133,6 +133,7 @@ enum Seen {
     Named(String, Name),
     /// Peer, picture token, picture.
     Avatar(String, String, Vec<u8>),
+    GroupPicture(String, String, Vec<u8>),
     Listed(Vec<String>),
     Titled(String, String),
     Groups(Vec<GroupInfo>),
@@ -198,6 +199,14 @@ impl Events for Recorder {
             .borrow_mut()
             .push(Seen::Receipt(peer.into(), sent_at, kind));
     }
+    fn group_picture(&self, group: &str, token: &str, picture: &[u8]) {
+        self.0.borrow_mut().push(Seen::GroupPicture(
+            group.into(),
+            token.into(),
+            picture.to_vec(),
+        ));
+    }
+
     fn avatar(&self, peer: &str, token: &str, picture: &[u8]) {
         self.0
             .borrow_mut()
@@ -335,6 +344,9 @@ struct FakeSignal {
     profile: Option<Rc<Profile>>,
     /// The peers' profile picture.
     picture: Option<Vec<u8>>,
+    group_picture: Option<Vec<u8>>,
+    /// The pictures the group has, fetch by fetch, before `group_picture`.
+    group_pictures: Rc<RefCell<Vec<Option<Vec<u8>>>>>,
     /// The peers in the store.
     contacts: Vec<Uuid>,
     /// The name the store keeps for every peer.
@@ -543,6 +555,15 @@ impl Signal for FakeSignal {
 
     async fn avatar(&mut self, _peer: &ServiceId) -> Option<Vec<u8>> {
         self.picture.clone()
+    }
+
+    async fn group_picture(&mut self, _master_key: &[u8]) -> Option<Vec<u8>> {
+        let mut pictures = self.group_pictures.borrow_mut();
+        if pictures.is_empty() {
+            self.group_picture.clone()
+        } else {
+            pictures.remove(0)
+        }
     }
 
     fn profile_key(&self) -> [u8; 32] {
@@ -1433,6 +1454,53 @@ fn a_listed_group_has_its_description() {
             description: "Weekly reads".into(),
             ..book_club_info(Membership::Member)
         }]))
+    );
+}
+
+// The group's page shows the group's picture.
+#[test]
+fn a_listed_group_with_a_picture_gets_it() {
+    let signal = FakeSignal {
+        group: Some(book_club()),
+        group_keys: vec![GROUP_KEY.to_vec()],
+        group_picture: Some(b"png".to_vec()),
+        ..Default::default()
+    };
+
+    let seen = session(
+        FakeOpener::Opens(signal),
+        vec![Command::Start, Command::ListGroups],
+    );
+
+    assert!(seen.contains(&Seen::GroupPicture(
+        group_id(&GROUP_KEY).unwrap(),
+        avatar_token(b"png"),
+        b"png".to_vec()
+    )));
+}
+
+// A picture the group removed leaves its page.
+#[test]
+fn a_removed_group_picture_is_none() {
+    let signal = FakeSignal {
+        group: Some(book_club()),
+        group_keys: vec![GROUP_KEY.to_vec()],
+        group_pictures: Rc::new(RefCell::new(vec![Some(b"png".to_vec()), None])),
+        ..Default::default()
+    };
+
+    let seen = session(
+        FakeOpener::Opens(signal),
+        vec![Command::Start, Command::ListGroups, Command::ListGroups],
+    );
+
+    assert_eq!(
+        seen.last(),
+        Some(&Seen::GroupPicture(
+            group_id(&GROUP_KEY).unwrap(),
+            String::new(),
+            Vec::new()
+        ))
     );
 }
 

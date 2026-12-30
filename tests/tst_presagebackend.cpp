@@ -762,6 +762,24 @@ private Q_SLOTS:
         QCOMPARE(pictured[0][2].toByteArray(), jpeg);
     }
 
+    void reportsGroupPictures()
+    {
+        PresageBackend backend(QStringLiteral("+358401234567"));
+        QSignalSpy pictured(&backend, &Backend::groupPictureReceived);
+        const SignalBackendCallbacks callbacks = fake::current()->callbacks;
+        const QByteArray group = QByteArray("0123456789abcdef").repeated(4);
+        const QByteArray png("\x89PNG picture", 12);
+
+        callbacks.group_picture(callbacks.context, group.constData(), "token",
+                                reinterpret_cast<const uint8_t *>(png.constData()),
+                                size_t(png.size()));
+
+        QTRY_COMPARE(pictured.count(), 1);
+        QCOMPARE(pictured[0][0].toString(), QString::fromLatin1(group));
+        QCOMPARE(pictured[0][1].toString(), QStringLiteral("token"));
+        QCOMPARE(pictured[0][2].toByteArray(), png);
+    }
+
     void dropsNamesOfPeersWithoutAnAci()
     {
         PresageBackend backend(QStringLiteral("+358401234567"));

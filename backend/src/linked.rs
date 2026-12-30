@@ -255,6 +255,9 @@ impl<E: Events> Events for Linked<E> {
     fn avatar(&self, peer: &str, token: &str, picture: &[u8]) {
         self.events.avatar(&self.chat(peer), token, picture);
     }
+    fn group_picture(&self, group: &str, token: &str, picture: &[u8]) {
+        self.events.group_picture(group, token, picture);
+    }
     fn listed(&self, peers: &[String]) {
         let peers: Vec<String> = peers.iter().map(|peer| self.chat(peer)).collect();
         self.events.listed(&peers);

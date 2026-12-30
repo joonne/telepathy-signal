@@ -11,11 +11,12 @@ use futures_util::stream::LocalBoxStream;
 use presage::Manager;
 use presage::libsignal_service::Profile;
 use presage::libsignal_service::content::{
-    AttachmentPointer, DataMessage, EditMessage, ReceiptMessage,
+    AttachmentPointer, DataMessage, EditMessage, GroupContextV2, ReceiptMessage,
 };
 use presage::libsignal_service::prelude::phonenumber::Mode;
 use presage::libsignal_service::prelude::{ProfileKey, Uuid};
 use presage::libsignal_service::profile_name::ProfileName;
+
 use presage::libsignal_service::proto::receipt_message::Type;
 use presage::libsignal_service::protocol::{Aci, ServiceId};
 use presage::libsignal_service::push_service::ServiceError;
@@ -275,6 +276,17 @@ impl Signal for Manager<SqliteStore, Registered> {
             .await
             .ok()
             .flatten()
+    }
+
+    async fn group_picture(&mut self, master_key: &[u8]) -> Option<Vec<u8>> {
+        let revision = Signal::group(self, master_key).await?.revision;
+        let context = GroupContextV2 {
+            master_key: Some(master_key.to_vec()),
+            revision: Some(revision),
+            ..Default::default()
+        };
+        // Presage keeps the picture it fetches until the group changes.
+        self.retrieve_group_avatar(context).await.ok().flatten()
     }
 
     fn profile_key(&self) -> [u8; 32] {

@@ -43,6 +43,7 @@ enum Seen {
     Receipt(String, u64, i32),
     Named(String, String, Option<String>),
     Avatar(String, String, Vec<u8>),
+    GroupPicture(String, String, Vec<u8>),
     Listed(Vec<String>),
     Titled(String, String),
     /// Id, title, membership and the members.
@@ -171,6 +172,24 @@ extern "C" fn avatar(
         .lock()
         .unwrap()
         .push(Seen::Avatar(string(peer), string(token), picture));
+}
+
+extern "C" fn group_picture(
+    context: *mut c_void,
+    group: *const c_char,
+    token: *const c_char,
+    data: *const u8,
+    size: usize,
+) {
+    let picture = if size == 0 {
+        Vec::new()
+    } else {
+        unsafe { std::slice::from_raw_parts(data, size) }.to_vec()
+    };
+    log(context)
+        .lock()
+        .unwrap()
+        .push(Seen::GroupPicture(string(group), string(token), picture));
 }
 
 extern "C" fn listed(context: *mut c_void, peers: *const *const c_char, count: usize) {
@@ -444,6 +463,7 @@ fn callbacks(log: &'static Log) -> SignalBackendCallbacks {
         typing: Some(typing),
         note: None,
         edited_elsewhere: Some(edited_elsewhere),
+        group_picture: Some(group_picture),
     }
 }
 
@@ -805,6 +825,23 @@ fn a_backend_without_a_store_reports_not_registered_before_free_returns() {
             Seen::SendFailed("group".into(), 16, 0),
             Seen::SendFailed("peer".into(), 17, 0),
             Seen::SendFailed("group".into(), 18, 0)
+        ]
+    );
+}
+
+#[test]
+fn group_pictures_reach_their_c_callback() {
+    let log = new_log();
+    let events = callbacks(log);
+
+    events.group_picture("group", "token", b"png");
+    events.group_picture("group", "", &[]);
+
+    assert_eq!(
+        *log.lock().unwrap(),
+        vec![
+            Seen::GroupPicture("group".into(), "token".into(), b"png".to_vec()),
+            Seen::GroupPicture("group".into(), String::new(), Vec::new()),
         ]
     );
 }

@@ -121,6 +121,8 @@ private:
     Handles m_rooms;
     // Group titles by group, for rooms opened later.
     QHash<QString, QString> m_titles;
+    // Each group's picture, by group, as the backend last told it.
+    QHash<QString, QByteArray> m_groupPictures;
     // Signal identifies a message by its sender and timestamp. Presage does not
     // replay acknowledged messages, so remembering this connection's is enough.
     QSet<QPair<QString, quint64>> m_delivered;

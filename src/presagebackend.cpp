@@ -319,6 +319,18 @@ void onAvatar(void *context, const char *peer, const char *token, const uint8_t 
         QByteArray(reinterpret_cast<const char *>(data), int(size)));
 }
 
+void onGroupPicture(void *context, const char *group, const char *token, const uint8_t *data,
+                    size_t size)
+{
+    const std::optional<QString> id = parseGroupId(QString::fromUtf8(group));
+    if (!id)
+        return;
+    // The bytes are the back end's only during the call.
+    Q_EMIT backendFor(context)->groupPictureReceived(
+        *id, QString::fromUtf8(token),
+        QByteArray(reinterpret_cast<const char *>(data), int(size)));
+}
+
 void onDevices(void *context, const SignalDevice *devices, size_t count)
 {
     QList<DeviceEntry> entries;
@@ -365,7 +377,7 @@ SignalBackendCallbacks callbacksFor(PresageBackend *backend)
             onExpiring, onTimerChanged, onMessageEdited, onMessageDeleted,  onReacted,
             onAvatar,   onDiscovered,   onLinked,        onDevices,         onDeviceLinked,
             onSentElsewhere, onReadElsewhere, onReactedElsewhere, onTyping, onNote,
-            onEditedElsewhere};
+            onEditedElsewhere, onGroupPicture};
 }
 
 } // namespace

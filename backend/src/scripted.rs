@@ -158,6 +158,10 @@ impl Signal for ScriptedSignal {
         None
     }
 
+    async fn group_picture(&mut self, _master_key: &[u8]) -> Option<Vec<u8>> {
+        None
+    }
+
     fn profile_key(&self) -> [u8; 32] {
         [0; 32]
     }

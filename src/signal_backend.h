@@ -170,6 +170,10 @@ typedef struct {
     void (*edited_elsewhere)(void *context, const char *sender, const char *group,
                              uint64_t sent_at, const char *text, uint32_t expire_timer,
                              const SignalQuote *quote);
+    // The group's picture, by its public identifier, named by its token; an
+    // empty token (and no data) when the group has none.
+    void (*group_picture)(void *context, const char *group, const char *token,
+                          const uint8_t *data, size_t size);
 } SignalBackendCallbacks;
 
 // account is the registered phone number in E.164 form.

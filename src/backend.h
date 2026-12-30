@@ -210,6 +210,9 @@ Q_SIGNALS:
     void peerNamed(const QString &peer, const PeerName &name);
     // The peer's profile picture, named by token (its SHA-256 in hex).
     void avatarReceived(const QString &peer, const QString &token, const QByteArray &picture);
+    // The group's picture, named by token; an empty token when it has none.
+    void groupPictureReceived(const QString &group, const QString &token,
+                              const QByteArray &picture);
     // Once connected: the peers who have written to us, by ACI.
     void peersListed(const QStringList &peers);
     void groupTitled(const QString &group, const QString &title);

@@ -84,6 +84,9 @@ pub trait Events {
     fn titled(&self, group: &str, title: &str);
     /// The stored groups we are in or invited to.
     fn groups(&self, groups: &[GroupInfo]);
+    /// The group's picture, by the group's public identifier, named by its
+    /// token.
+    fn group_picture(&self, group: &str, token: &str, picture: &[u8]);
     /// A peer set a chat's disappearing timer.
     fn timer_changed(&self, change: &TimerChange);
     /// The sender edited their message sent at `message.sent_at`: it now
@@ -185,6 +188,8 @@ pub trait Signal: Clone {
     async fn stored_name(&self, peer: &ServiceId) -> Option<String>;
     /// The peer's profile picture, if it has one.
     async fn avatar(&mut self, peer: &ServiceId) -> Option<Vec<u8>>;
+    /// The group's picture, if it has one.
+    async fn group_picture(&mut self, master_key: &[u8]) -> Option<Vec<u8>>;
     /// Our own profile key.
     fn profile_key(&self) -> [u8; 32];
     /// The attachment's contents, downloaded and decrypted.
@@ -394,6 +399,7 @@ pub async fn run(
                 Ok(signal) => {
                     let groups = GroupKeys::default();
                     let named = Named::default();
+                    let pictured = Pictured::default();
                     let storage = Rc::new(Notify::new());
                     let receiving = tokio::task::spawn_local(receive(
                         signal.clone(),
@@ -405,6 +411,7 @@ pub async fn run(
                             media: media.clone(),
                             book: book.clone(),
                             lookups: lookups.clone(),
+                            pictured: pictured.clone(),
                         },
                         storage.clone(),
                     ));
@@ -416,6 +423,7 @@ pub async fn run(
                         signal,
                         groups,
                         named,
+                        pictured,
                         receiving,
                         keeping,
                     });
@@ -566,6 +574,7 @@ pub async fn run(
                         connection.signal.clone(),
                         events.clone(),
                         connection.named.clone(),
+                        connection.pictured.clone(),
                     ));
                 }
             }
@@ -764,6 +773,9 @@ type GroupKeys = Rc<RefCell<HashMap<String, Vec<u8>>>>;
 
 /// The peers this connection has named, by service ID: each once.
 type Named = Rc<RefCell<HashSet<String>>>;
+/// The picture this connection last told for each group, by its token; a
+/// group not in it was told none.
+type Pictured = Rc<RefCell<HashMap<String, String>>>;
 
 /// Answers the group's invitation on the connection; offline it waits.
 fn answer<S: Signal + 'static>(
@@ -778,6 +790,7 @@ fn answer<S: Signal + 'static>(
             connection.signal.clone(),
             events.clone(),
             connection.named.clone(),
+            connection.pictured.clone(),
             key,
             accept,
         ));
@@ -791,12 +804,21 @@ struct Shared {
     media: Option<Media>,
     book: Rc<LinkBook>,
     lookups: Rc<Lookups>,
+    pictured: Pictured,
+}
+
+/// What a connection told of its groups: their titles and pictures.
+#[derive(Clone)]
+struct GroupsTold {
+    titles: Titles,
+    pictured: Pictured,
 }
 
 struct Connection<S> {
     signal: S,
     groups: GroupKeys,
     named: Named,
+    pictured: Pictured,
     receiving: tokio::task::JoinHandle<()>,
     keeping: tokio::task::JoinHandle<()>,
 }
@@ -833,6 +855,7 @@ async fn receive(
         media,
         book,
         lookups,
+        pictured,
     } = shared;
     let mut messages = match signal.messages().await {
         Ok(messages) => messages,
@@ -890,8 +913,11 @@ async fn receive(
             groups.borrow_mut().insert(group, key);
         }
     }
-    // The titles announced on this connection, by group.
-    let titles = Titles::default();
+    // The titles and pictures announced on this connection, by group.
+    let told = GroupsTold {
+        titles: Titles::default(),
+        pictured,
+    };
     let own = ServiceId::parse_from_service_id_string(&signal.own_ids().aci);
     loop {
         while let Some(arrival) = messages.next().await {
@@ -1021,7 +1047,7 @@ async fn receive(
                     signal.clone(),
                     events.clone(),
                     named.clone(),
-                    titles.clone(),
+                    told.clone(),
                     key.to_vec(),
                     group,
                     !shown,
@@ -1241,26 +1267,29 @@ async fn follow_group(
     signal: impl Signal + 'static,
     events: Rc<impl Events + 'static>,
     named: Named,
-    titles: Titles,
+    told: GroupsTold,
     key: Vec<u8>,
     group: String,
     update: bool,
 ) {
     if let Some(stored) = signal.group(&key).await
         && let Some(title) = title(&stored.title)
-        && titles.borrow().get(&group) != Some(&title)
+        && told.titles.borrow().get(&group) != Some(&title)
     {
-        titles.borrow_mut().insert(group.clone(), title.clone());
+        told.titles
+            .borrow_mut()
+            .insert(group.clone(), title.clone());
         events.titled(&group, &title);
     }
     if update {
-        list_groups(signal, events, named).await;
+        list_groups(signal, events, named, told.pictured).await;
     }
 }
 async fn list_groups(
     signal: impl Signal + 'static,
     events: Rc<impl Events + 'static>,
     named: Named,
+    pictured: Pictured,
 ) {
     let ours = signal.own_ids();
     let mut groups = Vec::new();
@@ -1278,6 +1307,13 @@ async fn list_groups(
                     tokio::task::spawn_local(name_peer(signal.clone(), events.clone(), peer));
                 }
             }
+            tokio::task::spawn_local(picture_group(
+                signal.clone(),
+                events.clone(),
+                pictured.clone(),
+                key.clone(),
+                id.clone(),
+            ));
             groups.push(GroupInfo {
                 id,
                 title: title(&stored.title).unwrap_or_default(),
@@ -1288,6 +1324,28 @@ async fn list_groups(
         }
     }
     events.groups(&groups);
+}
+
+/// Tells the group's picture when it differs from the one last told, an
+/// empty token telling that the group has none.
+async fn picture_group(
+    mut signal: impl Signal,
+    events: Rc<impl Events>,
+    pictured: Pictured,
+    key: Vec<u8>,
+    id: String,
+) {
+    let picture = signal.group_picture(&key).await.unwrap_or_default();
+    let token = if picture.is_empty() {
+        String::new()
+    } else {
+        avatar_token(&picture)
+    };
+    let told = pictured.borrow().get(&id).cloned().unwrap_or_default();
+    if token != told {
+        pictured.borrow_mut().insert(id.clone(), token.clone());
+        events.group_picture(&id, &token, &picture);
+    }
 }
 
 async fn list_devices(signal: impl Signal, events: Rc<impl Events>) {
@@ -1311,6 +1369,7 @@ async fn answer_invitation(
     mut signal: impl Signal + 'static,
     events: Rc<impl Events + 'static>,
     named: Named,
+    pictured: Pictured,
     key: Option<Vec<u8>>,
     accept: bool,
 ) {
@@ -1329,7 +1388,7 @@ async fn answer_invitation(
             (None, _) => Ok(()),
         };
     }
-    list_groups(signal, events, named).await;
+    list_groups(signal, events, named, pictured).await;
 }
 
 /// Tells how a send to the chat went: failed, or sent with a disappearing

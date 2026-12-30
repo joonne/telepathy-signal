@@ -148,6 +148,21 @@ public Q_SLOTS:
     void statusChanged(uint status, uint reason) { changes.append({status, reason}); }
 };
 
+// Records the interfaces whose properties an object announced changed.
+class PropertiesRecorder : public QObject
+{
+    Q_OBJECT
+
+public:
+    QStringList interfaces;
+
+public Q_SLOTS:
+    void propertiesChanged(const QString &interface, const QVariantMap &, const QStringList &)
+    {
+        interfaces.append(interface);
+    }
+};
+
 // Records the connection's Requests.NewChannels D-Bus signals.
 class ChannelRecorder : public QObject
 {
@@ -911,6 +926,63 @@ private Q_SLOTS:
         QCOMPARE(channelProperty(recorder.channels.first().channel,
                                  TP_QT_IFACE_CHANNEL_INTERFACE_ROOM_CONFIG, QStringLiteral("Description")),
                  QVariant(QStringLiteral("Weekly reads")));
+    }
+
+    void roomHasItsGroupsPicture()
+    {
+        connectAndGoOnline();
+        ChannelRecorder recorder;
+        QVERIFY(recordNewChannels(&recorder));
+        Q_EMIT m_backend->messageReceived(groupMessageFrom(Alice, 1764250000123, QStringLiteral("hi all")));
+        QTRY_COMPARE(recorder.channels.size(), 1);
+        const QByteArray png("\x89PNG\r\n\x1a\n picture", 16);
+
+        Q_EMIT m_backend->groupPictureReceived(Group, QStringLiteral("token"), png);
+
+        const Tp::Avatar picture = qdbus_cast<Tp::Avatar>(
+            channelProperty(recorder.channels.first().channel,
+                            QStringLiteral("org.freedesktop.Telepathy.Channel.Interface.Picture1"),
+                            QStringLiteral("Picture")));
+        QCOMPARE(picture.avatarData, png);
+        QCOMPARE(picture.MIMEType, QStringLiteral("image/png"));
+    }
+
+    void roomAnnouncesANewPicture()
+    {
+        connectAndGoOnline();
+        ChannelRecorder recorder;
+        QVERIFY(recordNewChannels(&recorder));
+        Q_EMIT m_backend->messageReceived(groupMessageFrom(Alice, 1764250000123, QStringLiteral("hi all")));
+        QTRY_COMPARE(recorder.channels.size(), 1);
+        PropertiesRecorder changes;
+        QVERIFY(m_bus->connection().connect(
+            QString(), recorder.channels.first().channel.path(),
+            QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("PropertiesChanged"),
+            &changes, SLOT(propertiesChanged(QString, QVariantMap, QStringList))));
+
+        Q_EMIT m_backend->groupPictureReceived(Group, QStringLiteral("token"),
+                                               QByteArray("\x89PNG\r\n\x1a\n picture", 16));
+
+        QTRY_VERIFY(changes.interfaces.contains(
+            QStringLiteral("org.freedesktop.Telepathy.Channel.Interface.Picture1")));
+    }
+
+    void roomOpenedLaterHasItsGroupsPicture()
+    {
+        connectAndGoOnline();
+        ChannelRecorder recorder;
+        QVERIFY(recordNewChannels(&recorder));
+        const QByteArray png("\x89PNG\r\n\x1a\n picture", 16);
+        Q_EMIT m_backend->groupPictureReceived(Group, QStringLiteral("token"), png);
+
+        Q_EMIT m_backend->messageReceived(groupMessageFrom(Alice, 1764250000123, QStringLiteral("hi all")));
+
+        QTRY_COMPARE(recorder.channels.size(), 1);
+        const Tp::Avatar picture = qdbus_cast<Tp::Avatar>(
+            channelProperty(recorder.channels.first().channel,
+                            QStringLiteral("org.freedesktop.Telepathy.Channel.Interface.Picture1"),
+                            QStringLiteral("Picture")));
+        QCOMPARE(picture.avatarData, png);
     }
 
     void roomMembersFollowTheGroup()

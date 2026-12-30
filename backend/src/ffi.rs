@@ -51,6 +51,8 @@ pub struct SignalBackendCallbacks {
     pub typing: Option<extern "C" fn(*mut c_void, *const c_char, *const c_char, bool)>,
     pub note: Option<extern "C" fn(*mut c_void, *const c_char)>,
     pub edited_elsewhere: Option<EditCallback>,
+    pub group_picture:
+        Option<extern "C" fn(*mut c_void, *const c_char, *const c_char, *const u8, usize)>,
 }
 
 /// A callback given a reaction: context, sender, group (or null), sent at,
@@ -281,6 +283,20 @@ impl Events for SignalBackendCallbacks {
         if let Some(receipt) = self.receipt {
             let peer = c_string(peer);
             receipt(self.context, peer.as_ptr(), sent_at, kind as i32);
+        }
+    }
+
+    fn group_picture(&self, group: &str, token: &str, picture: &[u8]) {
+        if let Some(group_picture) = self.group_picture {
+            let group = c_string(group);
+            let token = c_string(token);
+            group_picture(
+                self.context,
+                group.as_ptr(),
+                token.as_ptr(),
+                picture.as_ptr(),
+                picture.len(),
+            );
         }
     }
 

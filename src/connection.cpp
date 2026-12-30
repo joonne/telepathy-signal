@@ -271,6 +271,12 @@ SignalConnection::SignalConnection(const QDBusConnection &dbusConnection, const 
                 mergeLinkedChats();
             });
     connect(m_backend.get(), &Backend::groupTitled, this, &SignalConnection::onGroupTitled);
+    connect(m_backend.get(), &Backend::groupPictureReceived, this,
+            [this](const QString &group, const QString &, const QByteArray &picture) {
+                m_groupPictures.insert(group, picture);
+                if (TextChannel *room = existingRoom(group))
+                    room->setPicture(picture);
+            });
     connect(m_backend.get(), &Backend::groupsListed, this, [this](const QList<GroupEntry> &groups) {
         m_joined.clear();
         std::copy_if(groups.cbegin(), groups.cend(), std::back_inserter(m_joined),
@@ -589,6 +595,7 @@ Tp::BaseChannelPtr SignalConnection::roomFor(const QVariantMap &request, Tp::DBu
         [this](const QString &token) { onAcknowledged(token); },
         [this, group](bool started) { m_backend->sendTyping(group, started); });
     channel->setTitle(m_titles.value(group));
+    channel->setPicture(m_groupPictures.value(group));
     for (const GroupEntry &joined : std::as_const(m_joined)) {
         if (joined.id == group) {
             channel->setDescription(joined.description);
